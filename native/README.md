@@ -83,8 +83,8 @@ native/linux/build/pixvitta path/to/folder
 ```
 
 Left and Right step through the files, and Space plays or pauses a video.
-Ctrl and the wheel, or Ctrl+= and Ctrl+-, zoom an image; once it is zoomed
-in, dragging and the wheel pan it.
+To zoom an image, pinch on the touchpad, hold Ctrl and turn the wheel, or
+press Ctrl+= or Ctrl+-. Once zoomed in, drag or use the wheel to pan.
 
 ## Corpus
 
