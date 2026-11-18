@@ -14,17 +14,6 @@ Image work is deferred: video and the app come first, and nothing under
 
 ## Folder scan
 
-### A file with a media extension of the wrong kind fails to open
-
-The scan trusts a recognised extension without reading the file, so a
-`.gif` that is really an MP4 is listed as an image and the decoder refuses
-it.
-
-Proposed direction: when an image fails to decode as unsupported, look at
-its content again and treat it as a video if it is one. That needs either a
-C API call that returns a file's kind by content, or the scan correcting
-its entry.
-
 ### Some audio files are listed as videos
 
 `.ogg` is trusted as video by extension, as in the Electron app, so an

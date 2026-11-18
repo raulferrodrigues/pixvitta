@@ -106,7 +106,7 @@ pub unsafe extern "C" fn pv_folder_kind(folder: *const PvFolder, index: usize) -
     folder
         .as_ref()
         .and_then(|folder| folder.entries.get(index))
-        .map_or(0, |entry| entry.kind as c_int)
+        .map_or(0, |entry| entry.kind() as c_int)
 }
 
 #[no_mangle]

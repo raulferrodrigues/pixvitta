@@ -10,18 +10,42 @@
 //! file on a hard disk or network share, tens of seconds for a large folder,
 //! and nearly every media file has the right extension. The decoder goes by
 //! content either way, so a JPEG named `.png` still opens.
+//!
+//! For files listed by extension, `Entry::kind` checks the header on first
+//! use. An unambiguous signature overrides the extension, so an MP4 named
+//! `.gif` plays as a video. HEIF sequences keep the kind from the extension.
 
-use crate::sniff::{self, Kind};
+use crate::sniff::{self, Format, Kind};
 use std::cmp::Ordering;
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::OnceLock;
 
 pub struct Entry {
     /// NUL-terminated path bytes, handed to C as they are.
     pub path: CString,
-    pub kind: Kind,
+    /// What the scan listed the file as.
+    listed: Kind,
+    /// What the file is, once its content has been read.
+    checked: OnceLock<Kind>,
+}
+
+impl Entry {
+    /// What the file is. For a file listed by its extension, the first call
+    /// reads its first bytes; later calls don't touch the disk.
+    pub fn kind(&self) -> Kind {
+        *self.checked.get_or_init(|| {
+            let path = Path::new(OsStr::from_bytes(self.path.as_bytes()));
+            match head(path).as_deref().and_then(sniff::format) {
+                // A sequence can be opened either way. Keep playing its
+                // track for video extensions and showing its still otherwise.
+                Some(Format::HeifSequence) | None => self.listed,
+                Some(format) => format.kind(),
+            }
+        })
+    }
 }
 
 // The usual extensions of what the core opens: every format `image.rs`
@@ -40,9 +64,8 @@ fn kind_by_extension(path: &Path) -> Option<Kind> {
     }
 }
 
-fn kind_by_content(path: &Path) -> Option<Kind> {
-    let head = sniff::head(&mut File::open(path).ok()?).ok()?;
-    sniff::listed_kind(&head)
+fn head(path: &Path) -> Option<Vec<u8>> {
+    sniff::head(&mut File::open(path).ok()?).ok()
 }
 
 pub fn scan(folder: &Path) -> std::io::Result<Vec<Entry>> {
@@ -60,9 +83,15 @@ pub fn scan(folder: &Path) -> std::io::Result<Vec<Entry>> {
             if !std::fs::metadata(&path).ok()?.is_file() {
                 return None;
             }
-            let kind = by_extension.or_else(|| kind_by_content(&path))?;
+            let (listed, checked) = match by_extension {
+                Some(kind) => (kind, OnceLock::new()),
+                None => {
+                    let kind = sniff::listed_kind(&head(&path)?)?;
+                    (kind, OnceLock::from(kind))
+                }
+            };
             let path = CString::new(path.as_os_str().as_bytes()).ok()?;
-            Some((name.to_string_lossy().into_owned(), Entry { path, kind }))
+            Some((name.to_string_lossy().into_owned(), Entry { path, listed, checked }))
         })
         .collect();
     found.sort_by(|a, b| natural_cmp(&a.0, &b.0));

@@ -2,7 +2,8 @@
 //! `image::Animation`) goes by `format` alone, whatever the file is called.
 //! The folder scan uses `listed_kind` for files without a recognised
 //! extension; it refuses formats whose signature is too weak to trust on its
-//! own, so junk and camera RAW files are not listed.
+//! own, so junk and camera RAW files are not listed. For files listed by
+//! extension, the viewer checks `format` when choosing a decoder.
 
 use image::ImageFormat;
 use std::fs::File;
@@ -24,6 +25,8 @@ pub enum Format {
     Image(ImageFormat),
     /// HEIC, AVIF and other HEIF files, decoded by libheif.
     Heif,
+    /// May have both a still image and a playable track.
+    HeifSequence,
     Jxl,
     Svg,
     /// Any video container. libmpv tells them apart itself.
@@ -39,16 +42,13 @@ impl Format {
     }
 }
 
-/// The `ftyp` brands of HEIF files: those any HEIF file may carry, whatever
-/// its codec (`mif1`, `msf1`, `mif2`); AVIF's, for AV1 (`avif` for stills,
-/// `avis` for sequences, `avio` for intra-only sequences); and HEVC's
-/// (`heic` and `heix` for stills, `heix` for 10-bit, 4:2:2 and the like,
-/// `heim` and `heis` for multi-layer and scalable ones, `hevc` and the rest
-/// for sequences).
-const HEIF_BRANDS: &[&[u8; 4]] = &[
-    b"mif1", b"msf1", b"mif2", b"avif", b"avis", b"avio", b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx",
-    b"hevm", b"hevs",
-];
+/// HEIF still image brands for any codec (`mif1`, `mif2`), AV1 (`avif`)
+/// and HEVC (`heic`, `heix`, `heim`, `heis`).
+const HEIF_BRANDS: &[&[u8; 4]] = &[b"mif1", b"mif2", b"avif", b"heic", b"heix", b"heim", b"heis"];
+
+/// HEIF sequence brands for any codec (`msf1`), AV1 (`avis`, `avio`) and
+/// HEVC. Check these first because a sequence can also carry a still brand.
+const HEIF_SEQUENCE_BRANDS: &[&[u8; 4]] = &[b"msf1", b"avis", b"avio", b"hevc", b"hevx", b"hevm", b"hevs"];
 
 /// Major brands of ISO media files that hold no video: iTunes audio, audio
 /// books and protected audio, Flash audio, Audible books, and Canon's CR3
@@ -56,8 +56,8 @@ const HEIF_BRANDS: &[&[u8; 4]] = &[
 const NOT_VIDEO_BRANDS: &[&[u8; 4]] = &[b"M4A ", b"M4B ", b"M4P ", b"F4A ", b"F4B ", b"aax ", b"crx "];
 
 /// The first `HEAD_BYTES` of the file, or all of it if it is shorter, in one
-/// read. The scan calls this on every file without a recognised extension,
-/// so it costs one seek and one read on a hard disk or network share.
+/// read. The folder reads this during the scan for unknown extensions and
+/// on first use for recognised ones.
 pub fn head(file: &mut File) -> std::io::Result<Vec<u8>> {
     let mut head = vec![0; HEAD_BYTES];
     let length = loop {
@@ -127,7 +127,9 @@ fn iso_media(data: &[u8]) -> Option<Format> {
     let brands: Vec<&[u8; 4]> = std::iter::once(major)
         .chain(compatible.filter_map(|brand| brand.try_into().ok()))
         .collect();
-    if brands.iter().any(|brand| HEIF_BRANDS.contains(brand)) {
+    if brands.iter().any(|brand| HEIF_SEQUENCE_BRANDS.contains(brand)) {
+        Some(Format::HeifSequence)
+    } else if brands.iter().any(|brand| HEIF_BRANDS.contains(brand)) {
         Some(Format::Heif)
     } else if NOT_VIDEO_BRANDS.contains(&major) {
         None

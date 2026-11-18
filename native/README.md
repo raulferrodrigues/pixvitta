@@ -13,8 +13,11 @@ is listed in [`future-work.md`](future-work.md).
   view (scaled down, never up, and centred), and how it zooms and pans. A
   folder lists a file with an image or video extension as that kind without
   opening it, and reads the first bytes of every other file to tell whether
-  it is an image or a video; TIFF and ICO are only listed by extension. The decoder always goes
-  by content, so a mislabelled file still opens. It decodes JPEG,
+  it is an image or a video; TIFF and ICO are only listed by extension. A
+  file listed by extension gets a header check when first shown, so an MP4
+  named `.gif` plays as a video. For HEIF sequences that can have both a
+  still and a video track, the extension decides which to show. The image
+  decoder uses the content to identify the format. It decodes JPEG,
   PNG, GIF, WebP, BMP, TIFF, ICO, HEIC and AVIF (the primary image, grids
   included, through libheif, built from the release tarballs in
   [`core/vendor/`](core/vendor); HEVC decodes with libde265, AV1 with rav1d
