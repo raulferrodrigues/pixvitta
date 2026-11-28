@@ -2,8 +2,8 @@ name: Validate
 
 # Every PR is tested, typechecked, and built before it can reach a release.
 # The release builds run the same `pnpm validate`, but only after CI has
-# already committed the version. The native core's sample-file corpus is
-# checked on every PR too.
+# already committed the version. The native core's sample-file corpus check
+# is turned off for now.
 #
 # It also runs on every push to dev. PRs can only restore caches saved on their
 # own branch or their base branch, so this is what lets the Cargo and apt
@@ -95,6 +95,9 @@ jobs:
 
   native-corpus:
     name: Native corpus check
+    # Off for now: the native app is not shipping yet. Remove this line to
+    # turn the check back on.
+    if: false
     runs-on: ubuntu-latest
     # A clean build of the bundled video libraries takes several minutes on
     # the runner; the cache makes later runs fast.
