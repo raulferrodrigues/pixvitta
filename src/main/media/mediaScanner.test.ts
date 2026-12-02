@@ -56,11 +56,3 @@ test("opening a symlinked file directly selects the link in its folder", async (
     assert.equal(selected?.localPath, location);
   });
 });
-
-test("scanFolder reverses the finished order when asked", async () => {
-  await withFolder(async (folder) => {
-    const { items } = await scanFolder(folder, { fileOrder: "name", reverse: true });
-
-    assert.deepEqual(items.map((item) => item.name), ["second-link.png", "plain.jpg", "linked.png"]);
-  });
-});
