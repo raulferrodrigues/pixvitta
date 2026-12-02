@@ -58,6 +58,8 @@ export function sanitizeSettings(value: unknown): AppSettings {
     videoVolume: normalizeVideoVolume(raw.videoVolume),
     videoMuted: typeof raw.videoMuted === "boolean" ? raw.videoMuted : defaultSettings.videoMuted,
     fileOrder: normalizeFileOrder(raw.fileOrder) ?? defaultSettings.fileOrder,
+    reverseFileOrder:
+      typeof raw.reverseFileOrder === "boolean" ? raw.reverseFileOrder : defaultSettings.reverseFileOrder,
     wrapNavigation: typeof raw.wrapNavigation === "boolean" ? raw.wrapNavigation : defaultSettings.wrapNavigation,
     includeHidden: typeof raw.includeHidden === "boolean" ? raw.includeHidden : defaultSettings.includeHidden,
     showVideoControls:
