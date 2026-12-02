@@ -10,6 +10,7 @@ export type AppSettings = {
   videoVolume: number;
   videoMuted: boolean;
   fileOrder: FileOrder;
+  reverseFileOrder: boolean;
   wrapNavigation: boolean;
   includeHidden: boolean;
   showVideoControls: boolean;
@@ -25,6 +26,7 @@ export const defaultSettings: AppSettings = {
   videoVolume: 1,
   videoMuted: false,
   fileOrder: "name",
+  reverseFileOrder: false,
   wrapNavigation: true,
   includeHidden: false,
   showVideoControls: true,

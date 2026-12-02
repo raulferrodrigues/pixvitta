@@ -12,16 +12,21 @@ function isFileOrder(value: string): value is FileOrder {
 
 export function FileOrderMenu({
   value,
+  reversed,
   disabled = false,
-  onChange
+  onChange,
+  onReversedChange
 }: {
   value: FileOrder;
+  reversed: boolean;
   disabled?: boolean;
   onChange(value: FileOrder): void;
+  onReversedChange(reversed: boolean): void;
 }) {
   const gt = useGT();
   const selectedOption = FILE_ORDER_OPTIONS.find((option) => option.value === value);
-  const triggerLabel = gt("File order: {order}", { order: gt(selectedOption?.label ?? "Name") });
+  const order = gt(selectedOption?.label ?? "Name");
+  const triggerLabel = reversed ? gt("File order: {order}, reversed", { order }) : gt("File order: {order}", { order });
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -38,6 +43,11 @@ export function FileOrderMenu({
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>
+          <DropdownMenu.Separator className="viewer-file-order-separator" />
+          <DropdownMenu.CheckboxItem className="viewer-file-order-item" data-testid="viewer-file-order-reverse" checked={reversed} onCheckedChange={onReversedChange} textValue={gt("Reverse order")}>
+            <DropdownMenu.ItemIndicator className="viewer-file-order-indicator"><Check size={15} strokeWidth={2.4} aria-hidden /></DropdownMenu.ItemIndicator>
+            {gt("Reverse order")}
+          </DropdownMenu.CheckboxItem>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

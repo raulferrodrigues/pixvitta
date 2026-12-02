@@ -31,7 +31,17 @@ export function FileOrderButton() {
   const canSort = useViewerStore((state) => state.source?.capabilities.canSort ?? false);
   const fileOrder = useViewerStore((state) => state.settings.fileOrder);
   const isSourceLoading = useViewerStore((state) => state.isSourceLoading);
+  const reversed = useViewerStore((state) => state.settings.reverseFileOrder);
   const setFileOrder = useViewerStore((state) => state.setFileOrder);
+  const updateSettings = useViewerStore((state) => state.updateSettings);
   if (!canSort) return null;
-  return <FileOrderMenu value={fileOrder} disabled={isSourceLoading} onChange={(nextFileOrder) => void setFileOrder(nextFileOrder)} />;
+  return (
+    <FileOrderMenu
+      value={fileOrder}
+      reversed={reversed}
+      disabled={isSourceLoading}
+      onChange={(nextFileOrder) => void setFileOrder(nextFileOrder)}
+      onReversedChange={(reverseFileOrder) => void updateSettings({ reverseFileOrder })}
+    />
+  );
 }

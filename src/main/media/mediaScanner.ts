@@ -39,6 +39,8 @@ export type FolderScanResult = {
 
 export type ScanOptions = {
   fileOrder?: FileOrder;
+  // Flips the finished order, so every file order can run either way.
+  reverse?: boolean;
   includeHidden?: boolean;
   randomSeed?: string;
 };
@@ -141,6 +143,7 @@ export async function scanFolder(folderPath: string, options: ScanOptions = {}):
     })
   ).then((results) => results.flat());
   sortMediaItems(items, options.fileOrder ?? "name", options.randomSeed);
+  if (options.reverse) items.reverse();
 
   return {
     folderPath,
