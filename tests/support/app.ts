@@ -73,9 +73,12 @@ export async function launchPixvitta({ sandbox, dialogs = [], args = [] }: Launc
   // Registered at the session level rather than by patching a function, so it
   // covers everything that goes through the session, including the renderer.
   // Providers' own partitions, such as a sign-in window's, are created later,
-  // so every new session is routed too.
+  // so every new session is routed too. The default session can announce itself
+  // through session-created after it was already routed here, and handling
+  // https twice throws in main, where Electron's error box would freeze the app.
   await app.evaluate(({ app: electronApp, net, session }, port) => {
     const route = (target: Electron.Session) => {
+      if (target.protocol.isProtocolHandled("https")) return;
       target.protocol.handle("https", (request) => {
         const url = new URL(request.url);
         return net.fetch(`http://127.0.0.1:${port}/${url.hostname}${url.pathname}${url.search}`, {
