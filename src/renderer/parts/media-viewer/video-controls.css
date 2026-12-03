@@ -22,8 +22,8 @@
 .video-controls:has(:focus-visible) .video-controls-bar { transform: none; transition-duration: 160ms; pointer-events: auto; }
 
 /* An idle pointer over a playing video disappears with the bar. */
-.media-viewer-interaction:has(> .video-controls:not(.is-revealed)),
-.continuous-item:has(> .video-controls:not(.is-revealed)) { cursor: none; }
+.media-viewer-interaction:has(> .video-controls:not(.is-revealed)):not(:has(> .video-controls :focus-visible)),
+.continuous-item:has(> .video-controls:not(.is-revealed)):not(:has(> .video-controls :focus-visible)) { cursor: none; }
 
 .video-controls-row { display: flex; height: 36px; align-items: center; gap: 2px; }
 .video-controls-button { display: inline-flex; width: 34px; height: 34px; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--pix-text); cursor: pointer; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 50%)); transition: background-color 90ms ease, transform 90ms ease; }

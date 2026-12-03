@@ -31,7 +31,7 @@ function frameSize(item: MediaItem, natural: NaturalSize | undefined, columnWidt
 }
 
 function isKeyboardInputTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [role='dialog'], dialog") !== null;
+  return target instanceof Element && target.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [role='dialog'], [role='slider'], dialog") !== null;
 }
 
 function scrollBehavior(): ScrollBehavior {

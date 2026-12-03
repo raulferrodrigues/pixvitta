@@ -109,8 +109,9 @@ export function VideoControls({ video }: { video: HTMLVideoElement }) {
     if (isStarting) {
       setResumesAfterScrub(!video.paused);
       video.pause();
-    } else if (resumesAfterScrub) {
-      void video.play().catch(() => undefined);
+    } else {
+      // A scrub to the very end stops there, as playing would restart it.
+      if (resumesAfterScrub && !video.ended) void video.play().catch(() => undefined);
       setResumesAfterScrub(false);
     }
     setIsScrubbing(isStarting);
@@ -266,7 +267,7 @@ function Slider({ label, value, valueText, keyStep, buffered, className, testId,
         <div className="video-slider-thumb" style={{ left: `${shownValue * 100}%` }} />
       </div>
       {preview && (dragValue ?? hoverValue) !== null ? (
-        <div className="video-slider-preview" style={{ "--at": `${(dragValue ?? hoverValue ?? 0) * 100}%` } as CSSProperties}>{preview(dragValue ?? hoverValue ?? 0)}</div>
+        <div className="video-slider-preview" aria-hidden style={{ "--at": `${(dragValue ?? hoverValue ?? 0) * 100}%` } as CSSProperties}>{preview(dragValue ?? hoverValue ?? 0)}</div>
       ) : null}
     </div>
   );
