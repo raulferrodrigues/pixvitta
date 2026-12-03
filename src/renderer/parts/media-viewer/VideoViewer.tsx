@@ -4,9 +4,11 @@ import { classNames } from "../../ui/classNames";
 import { useViewerStore } from "../../state/ViewerStoreProvider";
 import { MediaLoadingOverlay } from "./MediaLoadingOverlay";
 import { useMediaSource } from "./useMediaSource";
+import { VideoControls } from "./VideoControls";
 
 export function VideoViewer({ item }: { item: MediaItem }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
   const [loadedItemId, setLoadedItemId] = useState<string | null>(null);
   const settings = useViewerStore((state) => state.settings);
   const mediaErrors = useViewerStore((state) => state.mediaErrors);
@@ -19,6 +21,7 @@ export function VideoViewer({ item }: { item: MediaItem }) {
 
   const setVideoRef = useCallback((element: HTMLVideoElement | null) => {
     videoRef.current = element;
+    setVideoElement(element);
     attachVideoElement(element);
   }, [attachVideoElement]);
 
@@ -59,7 +62,6 @@ export function VideoViewer({ item }: { item: MediaItem }) {
         )}
         data-testid="video-media"
         src={source.src}
-        controls={settings.showVideoControls}
         autoPlay={settings.videoAutoplay}
         loop={isVideoLooping}
         playsInline
@@ -72,6 +74,7 @@ export function VideoViewer({ item }: { item: MediaItem }) {
         }}
         onError={source.handleError}
       />
+      {settings.showVideoControls && videoElement ? <VideoControls key={`${item.id}:controls`} video={videoElement} /> : null}
     </div>
   );
 }

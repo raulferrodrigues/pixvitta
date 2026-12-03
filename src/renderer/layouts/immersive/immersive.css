@@ -81,6 +81,7 @@
 
 @media (prefers-reduced-motion: reduce) { .immersive-zone { transition: none; } }
 
-/* Keep the filename flash and the download badge above the filmstrip tray. */
-.immersive-stage:has(.immersive-zone-filmstrip) .media-filename-overlay { padding-bottom: 106px; }
-.immersive-stage:has(.immersive-zone-filmstrip) .media-download-activity { bottom: 110px; }
+/* Keep the filename flash, the download badge, and the video controls above
+   the filmstrip tray. Continuous view's videos each sit in their own frame. */
+.immersive-stage:has(.immersive-zone-filmstrip) .media-viewer { --media-bottom-inset: 92px; }
+.immersive-stage .continuous-item { --media-bottom-inset: 0px; }

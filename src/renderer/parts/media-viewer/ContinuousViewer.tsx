@@ -8,6 +8,7 @@ import { classNames } from "../../ui/classNames";
 import { MediaLoadingOverlay } from "./MediaLoadingOverlay";
 import { prefetchUrl } from "./prefetchUrl";
 import { useMediaSource } from "./useMediaSource";
+import { VideoControls } from "./VideoControls";
 
 const ITEM_GAP_PX = 8;
 const OVERSCAN = 2;
@@ -293,6 +294,7 @@ type ContinuousVideoProps = {
 
 function ContinuousVideo({ item, src, isCurrent, isLoaded, onNaturalSize, onLoaded, onError }: ContinuousVideoProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
   const settings = useViewerStore((state) => state.settings);
   const isVideoLooping = useViewerStore((state) => state.isVideoLooping);
   const attachVideoElement = useViewerStore((state) => state.attachVideoElement);
@@ -319,22 +321,29 @@ function ContinuousVideo({ item, src, isCurrent, isLoaded, onNaturalSize, onLoad
     };
   }, [attachVideoElement, isCurrent, setVideoPlaying, settings.videoAutoplay]);
 
+  const setVideoRef = useCallback((element: HTMLVideoElement | null) => {
+    videoRef.current = element;
+    setVideoElement(element);
+  }, []);
+
   return (
-    <video
-      ref={videoRef}
-      className={classNames("continuous-media", !isLoaded && "is-media-loading")}
-      src={src}
-      controls={settings.showVideoControls}
-      loop={isVideoLooping}
-      playsInline
-      preload="auto"
-      onLoadedMetadata={(event) => onNaturalSize(item.id, event.currentTarget.videoWidth, event.currentTarget.videoHeight)}
-      onLoadedData={onLoaded}
-      onPlay={() => { if (isCurrent) setVideoPlaying(true); }}
-      onPause={() => { if (isCurrent) setVideoPlaying(false); }}
-      onEnded={() => { if (isCurrent) setVideoPlaying(false); }}
-      onVolumeChange={(event) => setVideoAudio(event.currentTarget.volume, event.currentTarget.muted)}
-      onError={onError}
+    <>
+      <video
+        ref={setVideoRef}
+        className={classNames("continuous-media", !isLoaded && "is-media-loading")}
+        src={src}
+        loop={isVideoLooping}
+        playsInline
+        preload="auto"
+        onLoadedMetadata={(event) => onNaturalSize(item.id, event.currentTarget.videoWidth, event.currentTarget.videoHeight)}
+        onLoadedData={onLoaded}
+        onPlay={() => { if (isCurrent) setVideoPlaying(true); }}
+        onPause={() => { if (isCurrent) setVideoPlaying(false); }}
+        onEnded={() => { if (isCurrent) setVideoPlaying(false); }}
+        onVolumeChange={(event) => setVideoAudio(event.currentTarget.volume, event.currentTarget.muted)}
+        onError={onError}
     />
+      {settings.showVideoControls && videoElement ? <VideoControls video={videoElement} /> : null}
+    </>
   );
 }

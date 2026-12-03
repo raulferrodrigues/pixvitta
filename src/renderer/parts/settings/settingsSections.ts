@@ -50,7 +50,7 @@ export const settingSections = [
     rows: [
       { kind: "switch", setting: "videoAutoplay", testId: "setting-video-autoplay", label: "Autoplay videos", description: "Start playback when a video becomes current." },
       { kind: "switch", setting: "videoLoopByDefault", testId: "setting-video-loop-default", label: "Loop videos by default", description: "Start video media with looping enabled." },
-      { kind: "switch", setting: "showVideoControls", testId: "setting-video-controls", label: "Show native video controls", description: "Keep the browser video controls visible." },
+      { kind: "switch", setting: "showVideoControls", testId: "setting-video-controls", label: "Show video controls", description: "Show playback controls over videos when the pointer moves." },
       {
         kind: "select",
         setting: "mediaScaleMode",

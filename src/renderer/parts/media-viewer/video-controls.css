@@ -1,0 +1,71 @@
+/* The bar sits at the bottom of the video's frame over a soft scrim, and
+   lifts by --media-bottom-inset where a layout floats something there. */
+.video-controls {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  padding: 56px 12px calc(var(--media-bottom-inset, 0px) + 6px);
+  background: linear-gradient(to top, rgb(0 0 0 / 72%), rgb(0 0 0 / 44%) 40%, rgb(0 0 0 / 14%) 74%, transparent);
+  color: var(--pix-text);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 320ms ease;
+  user-select: none;
+  container-type: inline-size;
+}
+.video-controls.is-revealed,
+.video-controls:has(:focus-visible) { opacity: 1; transition-duration: 120ms; }
+.video-controls-bar { transform: translateY(6px); transition: transform 320ms ease; }
+.video-controls.is-revealed .video-controls-bar,
+.video-controls:has(:focus-visible) .video-controls-bar { transform: none; transition-duration: 160ms; pointer-events: auto; }
+
+/* An idle pointer over a playing video disappears with the bar. */
+.media-viewer-interaction:has(> .video-controls:not(.is-revealed)),
+.continuous-item:has(> .video-controls:not(.is-revealed)) { cursor: none; }
+
+.video-controls-row { display: flex; height: 36px; align-items: center; gap: 2px; }
+.video-controls-button { display: inline-flex; width: 34px; height: 34px; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--pix-text); cursor: pointer; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 50%)); transition: background-color 90ms ease, transform 90ms ease; }
+.video-controls-button:hover { background: rgb(255 255 255 / 12%); }
+.video-controls-button:active { transform: scale(0.9); }
+.video-controls-button:focus-visible { outline: 2px solid var(--pix-accent); outline-offset: 0; }
+.video-controls-end { margin-left: auto; }
+
+.video-controls-time { margin-left: 8px; overflow: hidden; color: var(--pix-text); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 600; text-overflow: ellipsis; text-shadow: 0 1px 2px rgb(0 0 0 / 60%); white-space: nowrap; }
+.video-controls-duration { color: rgb(245 247 249 / 62%); font-weight: 500; }
+
+/* The volume slider slides out from the mute button on hover. */
+.video-controls-volume { display: flex; align-items: center; }
+.video-controls-volume-slider { width: 0; opacity: 0; transition: width 160ms ease, opacity 120ms ease, margin 160ms ease; }
+.video-controls-volume:hover .video-controls-volume-slider,
+.video-controls-volume-slider:focus-visible,
+.video-controls-volume-slider.is-dragging { width: 72px; margin: 0 4px 0 2px; opacity: 1; }
+
+.video-slider { position: relative; display: flex; height: 16px; align-items: center; cursor: pointer; outline: none; touch-action: none; }
+.video-slider-track { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgb(255 255 255 / 24%); transition: height 100ms ease; }
+.video-slider-buffered,
+.video-slider-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: inherit; }
+.video-slider-buffered { background: rgb(255 255 255 / 28%); }
+.video-slider-fill { background: var(--pix-accent); }
+.video-controls-volume-slider .video-slider-fill { background: var(--pix-text); }
+.video-slider-thumb { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 999px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 50%); transform: translate(-50%, -50%) scale(0); transition: transform 100ms ease; }
+.video-slider:hover .video-slider-track,
+.video-slider.is-dragging .video-slider-track { height: 6px; }
+.video-slider:hover .video-slider-thumb,
+.video-slider.is-dragging .video-slider-thumb,
+.video-slider:focus-visible .video-slider-thumb { transform: translate(-50%, -50%) scale(1); }
+/* The playhead is an accent ball that glows, and swells while it is held. */
+.video-controls-seek .video-slider-thumb { background: var(--pix-accent); box-shadow: 0 0 0 3px rgb(140 215 255 / 16%), 0 0 10px 1px rgb(140 215 255 / 55%); transform: translate(-50%, -50%) scale(0.85); transition: transform 100ms ease, box-shadow 140ms ease; }
+.video-controls-seek:hover .video-slider-thumb { transform: translate(-50%, -50%) scale(1.1); }
+.video-controls-seek.is-dragging .video-slider-thumb { box-shadow: 0 0 0 5px rgb(140 215 255 / 20%), 0 0 16px 3px rgb(140 215 255 / 65%); transform: translate(-50%, -50%) scale(1.2); }
+.video-slider:focus-visible .video-slider-track { outline: 2px solid var(--pix-accent); outline-offset: 3px; }
+
+.video-slider-preview { position: absolute; bottom: 20px; left: clamp(22px, var(--at), calc(100% - 22px)); padding: 4px 7px; border: 1px solid var(--pix-border); border-radius: 6px; background: rgb(23 25 27 / 94%); box-shadow: 0 6px 18px rgb(0 0 0 / 40%); color: var(--pix-text); font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1; pointer-events: none; transform: translateX(-50%); white-space: nowrap; }
+
+/* A small video in continuous view keeps only the buttons and the track. */
+@container (max-width: 260px) { .video-controls-time { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .video-controls, .video-controls-bar, .video-controls-volume-slider, .video-slider-track, .video-slider-thumb { transition: none; }
+}
