@@ -1,7 +1,7 @@
 import type { AppSettings } from "../../../shared/settings";
 import { FILE_ORDER_OPTIONS } from "../../settings/fileOrderOptions";
 
-type SwitchSettingKey = "videoAutoplay" | "videoLoopByDefault" | "showVideoControls" | "wrapNavigation" | "includeHidden" | "glowEffects";
+type SwitchSettingKey = "videoAutoplay" | "videoLoopByDefault" | "showVideoControls" | "wrapNavigation" | "includeHidden" | "glowEffects" | "reverseFileOrder";
 type SelectSettingKey = "viewerLayout" | "mediaScaleMode" | "fileOrder";
 
 export type SwitchSettingRow = {
@@ -68,6 +68,7 @@ export const settingSections = [
     label: "Navigation",
     rows: [
       { kind: "select", setting: "fileOrder", testId: "setting-file-order", label: "File order", description: "Choose how files are sorted in the viewer.", options: FILE_ORDER_OPTIONS },
+      { kind: "switch", setting: "reverseFileOrder", testId: "setting-reverse-file-order", label: "Reverse file order", description: "Show files in the opposite order." },
       { kind: "switch", setting: "wrapNavigation", testId: "setting-wrap-navigation", label: "Wrap at folder ends", description: "Continue from last to first, and first to last." },
       { kind: "switch", setting: "includeHidden", testId: "setting-include-hidden", label: "Include hidden files", description: "Show supported dotfiles in the current folder." }
     ]

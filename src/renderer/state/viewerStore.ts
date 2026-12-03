@@ -186,7 +186,11 @@ function applyCollection(state: ViewerState, collection: MediaCollection): Parti
 }
 
 function settingsRequireSourceRefresh(previousSettings: AppSettings, nextSettings: AppSettings): boolean {
-  return previousSettings.fileOrder !== nextSettings.fileOrder || previousSettings.includeHidden !== nextSettings.includeHidden;
+  return (
+    previousSettings.fileOrder !== nextSettings.fileOrder ||
+    previousSettings.reverseFileOrder !== nextSettings.reverseFileOrder ||
+    previousSettings.includeHidden !== nextSettings.includeHidden
+  );
 }
 
 export function createViewerStore(

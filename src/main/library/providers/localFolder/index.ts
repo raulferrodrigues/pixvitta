@@ -53,6 +53,7 @@ export class LocalFolderProvider implements MediaProvider {
     );
     const result = await scanFolder(folderPath, {
       fileOrder: request.settings.fileOrder,
+      reverse: request.settings.reverseFileOrder,
       includeHidden:
         request.settings.includeHidden ||
         (!!selectedFile && path.basename(selectedFile).startsWith(".")),
