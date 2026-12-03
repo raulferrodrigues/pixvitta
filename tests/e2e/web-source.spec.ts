@@ -93,10 +93,16 @@ test("HTTP 429 stops every request, tells the user, and quits", async ({ launch,
     });
   });
 
-  await viewer.openLocation(thread.pageUrl);
+  await viewer.fillLocation(thread.pageUrl);
+  // The app can quit before Playwright hears back from the key press. That
+  // quit is what this test expects, so only a closed page is let through.
+  const submitted = viewer.submitLocation().catch((error: unknown) => {
+    if (!String(error).includes("has been closed")) throw error;
+  });
 
   expect(await haltMessage).toContain("rate-limited");
   expect(await exited, "The app quits cleanly rather than crashing.").toBe(0);
+  await submitted;
   const onWire = web.requests.filter((request) => request.status === 429);
   expect(onWire.map((request) => request.url)).toEqual([thread.mediaUrls[0]]);
   const after = web.requests.slice(web.requests.indexOf(onWire[0]) + 1);
