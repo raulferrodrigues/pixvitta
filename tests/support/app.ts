@@ -70,6 +70,17 @@ export async function launchPixvitta({ sandbox, dialogs = [], args = [] }: Launc
     childProcess.once("exit", (code) => resolve(code));
   });
 
+  // Without a listener, Electron answers an uncaught exception in main with a
+  // modal error box, which nobody can dismiss on a virtual display: the app
+  // freezes and the test times out with no clue. Printing the error and exiting
+  // instead fails the test at once, with the error in its diagnostics.
+  await app.evaluate(() => {
+    process.on("uncaughtException", (error) => {
+      console.error(`[uncaught] ${error.stack ?? String(error)}`);
+      process.exit(1);
+    });
+  });
+
   // Registered at the session level rather than by patching a function, so it
   // covers everything that goes through the session, including the renderer.
   // Providers' own partitions, such as a sign-in window's, are created later,
