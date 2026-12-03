@@ -342,8 +342,10 @@ function ContinuousVideo({ item, src, isCurrent, isLoaded, onNaturalSize, onLoad
         onEnded={() => { if (isCurrent) setVideoPlaying(false); }}
         onVolumeChange={(event) => setVideoAudio(event.currentTarget.volume, event.currentTarget.muted)}
         onError={onError}
-    />
-      {settings.showVideoControls && videoElement ? <VideoControls video={videoElement} /> : null}
+      />
+      {/* A video that stops being current is paused, so its controls start
+          over: a scrub in progress can't resume it beside the new current one. */}
+      {settings.showVideoControls && videoElement ? <VideoControls key={isCurrent ? "current" : "other"} video={videoElement} /> : null}
     </>
   );
 }

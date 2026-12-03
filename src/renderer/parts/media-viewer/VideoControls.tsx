@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useGT } from "gt-react";
 import { Maximize, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
+import { VIDEO_SEEK_SECONDS } from "../../app/useAppLifecycle";
 import { useViewerStore } from "../../state/ViewerStoreProvider";
 import { classNames } from "../../ui/classNames";
 import "./video-controls.css";
 
 const IDLE_FADE_MS = 1200;
 const VIDEO_EVENTS = ["play", "pause", "ended", "emptied", "durationchange", "loadedmetadata", "progress", "timeupdate", "seeking", "seeked", "volumechange"] as const;
-
-type VideoState = ReturnType<typeof readVideo>;
 
 function readVideo(video: HTMLVideoElement) {
   const duration = Number.isFinite(video.duration) ? video.duration : 0;
@@ -33,11 +32,12 @@ function togglePlayback(video: HTMLVideoElement) {
 }
 
 // Follows the video's playback, and while it plays and the bar shows, follows
-// the playhead every frame so the progress bar moves smoothly.
-function useVideoState(video: HTMLVideoElement, isShown: boolean): VideoState {
+// the playhead every frame so the progress bar moves smoothly. It reads the
+// video before paint, so a new video never shows the last one's state.
+function useVideoState(video: HTMLVideoElement, isShown: boolean) {
   const [state, setState] = useState(() => readVideo(video));
   const followsFrames = isShown && !state.isPaused;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const update = () => setState(readVideo(video));
     update();
     for (const name of VIDEO_EVENTS) video.addEventListener(name, update);
@@ -142,9 +142,11 @@ export function VideoControls({ video }: { video: HTMLVideoElement }) {
             <ControlButton label={audibleVolume === 0 ? gt("Unmute") : gt("Mute")} onClick={toggleMute}>
               <VolumeIcon size={18} aria-hidden />
             </ControlButton>
-            <Slider className="video-controls-volume-slider" label={gt("Volume")} value={audibleVolume} valueText={`${Math.round(audibleVolume * 100)}%`} onChange={setVolume} />
+            <Slider className="video-controls-volume-slider" label={gt("Volume")} value={audibleVolume} valueText={`${Math.round(audibleVolume * 100)}%`} keyStep={0.05} onChange={setVolume} />
           </div>
-          <span className="video-controls-time" data-testid="video-controls-time">
+          {/* The seek slider names the time for assistive tech; this text
+              changes too often to sit in the viewer's live region. */}
+          <span className="video-controls-time" data-testid="video-controls-time" aria-hidden>
             {formatTime(state.currentTime)}
             <span className="video-controls-duration"> / {formatTime(state.duration)}</span>
           </span>
@@ -158,9 +160,10 @@ export function VideoControls({ video }: { video: HTMLVideoElement }) {
           value={state.duration > 0 ? state.currentTime / state.duration : 0}
           buffered={state.duration > 0 ? state.bufferedEnd / state.duration : 0}
           valueText={`${formatTime(state.currentTime)} / ${formatTime(state.duration)}`}
+          keyStep={state.duration > 0 ? VIDEO_SEEK_SECONDS / state.duration : 0}
           preview={state.duration > 0 ? (fraction) => formatTime(fraction * state.duration) : undefined}
           onChange={(fraction) => { if (state.duration > 0) video.currentTime = fraction * state.duration; }}
-          onScrub={scrub}
+          onScrub={state.duration > 0 ? scrub : undefined}
           testId="video-controls-seek"
         />
       </div>
@@ -182,6 +185,8 @@ type SliderProps = {
   label: string;
   value: number;
   valueText: string;
+  // How far Up and Down move it. Left and Right stay with navigation.
+  keyStep: number;
   buffered?: number;
   className: string;
   testId?: string;
@@ -193,7 +198,7 @@ type SliderProps = {
 
 // A horizontal track that follows the pointer while it is pressed. It shows
 // the dragged position right away, before the video catches up with it.
-function Slider({ label, value, valueText, buffered, className, testId, preview, onChange, onScrub }: SliderProps) {
+function Slider({ label, value, valueText, keyStep, buffered, className, testId, preview, onChange, onScrub }: SliderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [dragValue, setDragValue] = useState<number | null>(null);
   const [hoverValue, setHoverValue] = useState<number | null>(null);
@@ -229,7 +234,7 @@ function Slider({ label, value, valueText, buffered, className, testId, preview,
   }
 
   function step(event: ReactKeyboardEvent) {
-    const delta = event.key === "ArrowRight" || event.key === "ArrowUp" ? 0.05 : event.key === "ArrowLeft" || event.key === "ArrowDown" ? -0.05 : 0;
+    const delta = event.key === "ArrowUp" ? keyStep : event.key === "ArrowDown" ? -keyStep : 0;
     if (delta === 0) return;
     event.preventDefault();
     event.stopPropagation();
