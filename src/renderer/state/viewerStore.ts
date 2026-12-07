@@ -253,11 +253,14 @@ export function createViewerStore(
     };
 
     // Main loaded the collection with its folder's settings, so they apply
-    // without a refresh.
+    // without a refresh. A refresh of the open folder keeps what the renderer
+    // has, which may be newer than what main read when the refresh began.
     const applyOpenedCollection = (collection: MediaCollection) => {
       sourceRequestRevision += 1;
-      openFolder = collection.source.folder ?? null;
-      const viewMode = openFolder?.settings.viewMode;
+      const folder = collection.source.folder ?? null;
+      const isSameFolder = folder !== null && folder.location === openFolder?.location;
+      openFolder = isSameFolder ? openFolder : folder;
+      const viewMode = isSameFolder ? undefined : openFolder?.settings.viewMode;
       set((state) => ({
         ...applyCollection(state, collection),
         settings: withFolderSettings(appSettings, openFolder?.settings),
@@ -704,17 +707,20 @@ export function createViewerStore(
         );
         openFolder = nextFolder;
         if (!waitsForSave) applySettingsState(nextAppSettings);
+        let isFolderSaved = nextFolder === previousFolder;
         try {
           // The folder first: saving the app settings is what refreshes.
-          if (nextFolder && nextFolder !== previousFolder) {
+          if (!isFolderSaved && nextFolder) {
             await api.rememberFolderSettings(nextFolder.location, folderChanges);
+            isFolderSaved = true;
           }
           const savedSettings = await api.saveSettings(nextAppSettings);
           if (revision === settingsSaveRevision) applySettingsState(savedSettings);
         } catch (error) {
           if (revision !== settingsSaveRevision) return;
           console.error(error);
-          if (openFolder === nextFolder) openFolder = previousFolder;
+          // What main saved for the folder stays, so the folder shows it.
+          if (!isFolderSaved && openFolder === nextFolder) openFolder = previousFolder;
           if (!waitsForSave) applySettingsState(previousAppSettings);
         }
       },

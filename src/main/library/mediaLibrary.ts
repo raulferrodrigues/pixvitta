@@ -485,9 +485,30 @@ export class MediaLibrary {
       member.collection.viewing?.deactivate();
       return ALREADY_MEMBER;
     }
+    // A folder sorted by its own order rejoins in the app order, as a mix
+    // follows the app settings.
+    const settings = await this.dependencies.getSettings();
+    const members = await this.loadMembers(
+      active.members.map((kept) => {
+        const remembered = kept.collection.folderSettings;
+        const hasOwnOrder =
+          remembered?.fileOrder !== undefined || remembered?.reverseFileOrder !== undefined;
+        return {
+          kept,
+          load: hasOwnOrder
+            ? () =>
+                kept.provider.load({
+                  location: kept.collection.canonicalLocation,
+                  refresh: true,
+                  settings
+                })
+            : null
+        };
+      })
+    );
     return {
       collectionId: active.catalog.collection.source.id,
-      members: [...active.members, member],
+      members: [...members, member],
       selectedKey: active.catalog.selectedKey,
       rememberedMember: member.collection.remember ? member : null,
       // The second source starts the session; later ones continue it.

@@ -39,9 +39,12 @@ test("a folder open on its own loads with the settings it remembers, and a mix w
   assert.equal(await harness.refresh(), true);
   assert.deepEqual(harness.collection.items.map((item) => item.name), ["a.png", "b.png", "c.png"]);
 
-  harness.rememberFolder(remembering, { reverseFileOrder: false });
-  assert.equal(await harness.add(other), "added");
+  harness.rememberFolder(remembering, { fileOrder: "modified", reverseFileOrder: false });
   assert.equal(await harness.refresh(), true);
+  assert.deepEqual(harness.collection.items.map((item) => item.name), ["c.png", "b.png", "a.png"]);
+
+  // Adding a source reorders the folder by the app order straight away.
+  assert.equal(await harness.add(other), "added");
   assert.deepEqual(harness.collection.items.map((item) => item.name), ["a.png", "x.png", "b.png", "c.png"]);
   assert.equal(harness.collection.source.folder, undefined);
 

@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from "electron";
-import type { AppSettings, FolderSettings } from "../../shared/settings";
+import path from "node:path";
+import type { AppSettings } from "../../shared/settings";
 import {
   getFolderSettings,
   getSettings as getStoredSettings,
@@ -59,7 +60,9 @@ ipcMain.handle("settings:save", (_event, settings: AppSettings) => {
 
 // The renderer remembers a change for the folder open on its own; the next
 // load of that folder reads it back.
-ipcMain.handle("settings:remember-folder", (_event, folderPath: unknown, changes: FolderSettings) => {
-  if (typeof folderPath !== "string" || !folderPath) throw new Error("A folder path is required.");
-  return rememberFolderSettings(folderPath, changes);
+ipcMain.handle("settings:remember-folder", (event, folderPath: unknown, changes: unknown) => {
+  if (typeof folderPath !== "string" || !path.isAbsolute(folderPath)) {
+    throw new Error("An absolute folder path is required.");
+  }
+  return rememberFolderSettings(path.resolve(folderPath), changes);
 });

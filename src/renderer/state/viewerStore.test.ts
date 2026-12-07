@@ -224,6 +224,11 @@ test("a folder open on its own shows and remembers its settings, over app settin
   store.getState().toggleViewMode();
   assert.deepEqual(remembered.at(-1), ["/photos", { viewMode: "single" }]);
 
+  // A refresh that read the folder before those changes does not undo them.
+  store.getState().openCollection(collection("photos", { location: "/photos", settings: { viewerLayout: "immersive", viewMode: "continuous" } }));
+  assert.equal(store.getState().viewMode, "single");
+  assert.equal(store.getState().settings.fileOrder, "size");
+
   // A folder that remembers nothing follows the app settings; a mix remembers nothing.
   store.getState().openCollection(collection("other", { location: "/other", settings: {} }));
   assert.equal(store.getState().settings.viewerLayout, "classic");

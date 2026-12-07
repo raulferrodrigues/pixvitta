@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { FolderSettings } from "../../shared/settings";
 import { isMediaScaleMode, isViewerLayout, normalizeFileOrder } from "./settings";
@@ -28,6 +28,8 @@ export function sanitizeFolderSettings(value: unknown): FolderSettings {
 export class FolderSettingsStore {
   // In the order folders last changed, oldest first.
   private folders = new Map<string, FolderSettings>();
+  // Writes run one after another, so an older one never lands last.
+  private writing: Promise<void> = Promise.resolve();
 
   constructor(private readonly storePath: string) {}
 
@@ -49,7 +51,7 @@ export class FolderSettingsStore {
   }
 
   // Merges changes into what the folder remembers and returns the result.
-  async remember(folderPath: string, changes: FolderSettings): Promise<FolderSettings> {
+  async remember(folderPath: string, changes: unknown): Promise<FolderSettings> {
     const settings = { ...this.get(folderPath), ...sanitizeFolderSettings(changes) };
     this.folders.delete(folderPath);
     this.folders.set(folderPath, settings);
@@ -57,8 +59,18 @@ export class FolderSettingsStore {
       if (this.folders.size <= maxRememberedFolders) break;
       this.folders.delete(oldest);
     }
-    await mkdir(path.dirname(this.storePath), { recursive: true });
-    await writeFile(this.storePath, `${JSON.stringify(Object.fromEntries(this.folders), null, 2)}\n`);
+    const contents = `${JSON.stringify(Object.fromEntries(this.folders), null, 2)}\n`;
+    const write = this.writing.catch(() => {}).then(() => this.write(contents));
+    this.writing = write;
+    await write;
     return settings;
+  }
+
+  // Through a temporary file, so a crash mid-write leaves the old file whole.
+  private async write(contents: string): Promise<void> {
+    const temporaryPath = `${this.storePath}.tmp`;
+    await mkdir(path.dirname(this.storePath), { recursive: true });
+    await writeFile(temporaryPath, contents);
+    await rename(temporaryPath, this.storePath);
   }
 }

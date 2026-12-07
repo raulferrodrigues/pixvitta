@@ -84,7 +84,7 @@ export async function getFolderSettings(folderPath: string): Promise<FolderSetti
   return getFolderSettingsStore().get(folderPath);
 }
 
-export async function rememberFolderSettings(folderPath: string, changes: FolderSettings): Promise<FolderSettings> {
+export async function rememberFolderSettings(folderPath: string, changes: unknown): Promise<FolderSettings> {
   await ensureFolderSettingsLoaded();
   return getFolderSettingsStore().remember(folderPath, changes);
 }
