@@ -1,6 +1,6 @@
 import type { MediaItem, OpenSourceError } from "../../../shared/media";
 import type { RecentSourceKind } from "../../../shared/recentSources";
-import type { AppSettings } from "../../../shared/settings";
+import type { AppSettings, FolderSettings } from "../../../shared/settings";
 import type { RequestPriority } from "../../requestBroker";
 
 export type MediaResource = {
@@ -49,6 +49,8 @@ export type ProviderCollection = {
     canDownloadCollection: boolean;
   };
   remember: boolean;
+  // What a local folder that loaded on its own remembers, which it loaded with.
+  folderSettings?: FolderSettings;
   items: ProviderMediaItem[];
   selectedKey: string | null;
 };
@@ -57,6 +59,9 @@ export type ProviderLoadRequest = {
   location: string;
   refresh: boolean;
   settings: AppSettings;
+  // Present when a local folder loads on its own rather than into a mix: what
+  // the folder remembers, which overrides settings.
+  folderSettings?: (folderPath: string) => Promise<FolderSettings>;
 };
 
 // An account a provider signs in to. isSignedIn reads what is stored on this

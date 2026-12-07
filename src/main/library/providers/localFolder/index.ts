@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { createMediaFileResponse } from "../../../media/mediaResponses";
 import { scanFolder } from "../../../media/mediaScanner";
+import { withFolderSettings } from "../../../../shared/settings";
 import { isSupportedMediaPath } from "../../../utils/mediaTypes";
 import {
   ProviderError,
@@ -46,14 +47,16 @@ export class LocalFolderProvider implements MediaProvider {
       throw new ProviderError("unsupported-location", "The local path is not a directory or media file.");
     }
 
+    const folderSettings = await request.folderSettings?.(folderPath);
+    const settings = withFolderSettings(request.settings, folderSettings);
     const randomSeed = this.randomSeedFor(
       folderPath,
-      request.settings.fileOrder,
+      settings.fileOrder,
       request.refresh
     );
     const result = await scanFolder(folderPath, {
-      fileOrder: request.settings.fileOrder,
-      reverse: request.settings.reverseFileOrder,
+      fileOrder: settings.fileOrder,
+      reverse: settings.reverseFileOrder,
       includeHidden:
         request.settings.includeHidden ||
         (!!selectedFile && path.basename(selectedFile).startsWith(".")),
@@ -77,6 +80,7 @@ export class LocalFolderProvider implements MediaProvider {
         canDownloadCollection: false
       },
       remember: true,
+      ...(folderSettings ? { folderSettings } : {}),
       items: result.items.map((item) => ({
         key: item.id,
         name: item.name,

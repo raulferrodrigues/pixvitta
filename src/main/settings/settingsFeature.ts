@@ -1,6 +1,11 @@
 import { BrowserWindow, ipcMain } from "electron";
-import type { AppSettings } from "../../shared/settings";
-import { getSettings as getStoredSettings, saveSettings as saveStoredSettings } from "../stores";
+import type { AppSettings, FolderSettings } from "../../shared/settings";
+import {
+  getFolderSettings,
+  getSettings as getStoredSettings,
+  rememberFolderSettings,
+  saveSettings as saveStoredSettings
+} from "../stores";
 
 /*
  * Settings are an app-level main-process capability. Callers should ask for the
@@ -26,6 +31,8 @@ function broadcastSettings(settings: AppSettings): void {
   }
 }
 
+export { getFolderSettings };
+
 export async function getSettings(): Promise<AppSettings> {
   return getStoredSettings();
 }
@@ -48,4 +55,11 @@ ipcMain.handle("settings:get", () => {
 
 ipcMain.handle("settings:save", (_event, settings: AppSettings) => {
   return saveSettings(settings);
+});
+
+// The renderer remembers a change for the folder open on its own; the next
+// load of that folder reads it back.
+ipcMain.handle("settings:remember-folder", (_event, folderPath: unknown, changes: FolderSettings) => {
+  if (typeof folderPath !== "string" || !folderPath) throw new Error("A folder path is required.");
+  return rememberFolderSettings(folderPath, changes);
 });

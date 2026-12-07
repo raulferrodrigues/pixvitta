@@ -1,0 +1,64 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { FolderSettings } from "../../shared/settings";
+import { isMediaScaleMode, isViewerLayout, normalizeFileOrder } from "./settings";
+
+/*
+ * What each local folder remembers, as JSON keyed by the folder's path. A
+ * folder gets an entry the first time one of its settings changes while it is
+ * open on its own; the oldest entries go once the store is full.
+ */
+
+export const maxRememberedFolders = 1000;
+
+// Treat stored or received folder settings as untrusted input: keep only the
+// known keys with valid values.
+export function sanitizeFolderSettings(value: unknown): FolderSettings {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const fileOrder = normalizeFileOrder(raw.fileOrder);
+  return {
+    ...(fileOrder ? { fileOrder } : {}),
+    ...(typeof raw.reverseFileOrder === "boolean" ? { reverseFileOrder: raw.reverseFileOrder } : {}),
+    ...(isViewerLayout(raw.viewerLayout) ? { viewerLayout: raw.viewerLayout } : {}),
+    ...(isMediaScaleMode(raw.mediaScaleMode) ? { mediaScaleMode: raw.mediaScaleMode } : {}),
+    ...(raw.viewMode === "single" || raw.viewMode === "continuous" ? { viewMode: raw.viewMode } : {})
+  };
+}
+
+export class FolderSettingsStore {
+  // In the order folders last changed, oldest first.
+  private folders = new Map<string, FolderSettings>();
+
+  constructor(private readonly storePath: string) {}
+
+  // A missing or unreadable file means no folder remembers anything yet.
+  async load(): Promise<void> {
+    try {
+      const stored: unknown = JSON.parse(await readFile(this.storePath, "utf8"));
+      const entries = stored && typeof stored === "object" ? Object.entries(stored) : [];
+      this.folders = new Map(
+        entries.slice(-maxRememberedFolders).map(([folderPath, settings]) => [folderPath, sanitizeFolderSettings(settings)])
+      );
+    } catch {
+      this.folders = new Map();
+    }
+  }
+
+  get(folderPath: string): FolderSettings {
+    return this.folders.get(folderPath) ?? {};
+  }
+
+  // Merges changes into what the folder remembers and returns the result.
+  async remember(folderPath: string, changes: FolderSettings): Promise<FolderSettings> {
+    const settings = { ...this.get(folderPath), ...sanitizeFolderSettings(changes) };
+    this.folders.delete(folderPath);
+    this.folders.set(folderPath, settings);
+    for (const oldest of this.folders.keys()) {
+      if (this.folders.size <= maxRememberedFolders) break;
+      this.folders.delete(oldest);
+    }
+    await mkdir(path.dirname(this.storePath), { recursive: true });
+    await writeFile(this.storePath, `${JSON.stringify(Object.fromEntries(this.folders), null, 2)}\n`);
+    return settings;
+  }
+}

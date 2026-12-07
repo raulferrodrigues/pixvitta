@@ -36,7 +36,7 @@ export const settingSections = [
         setting: "viewerLayout",
         testId: "setting-viewer-layout",
         label: "Layout",
-        description: "Choose how controls are arranged around the media.",
+        description: "Choose how controls are arranged around the media. Each folder remembers its own.",
         options: [
           { value: "classic", label: "Classic" },
           { value: "immersive", label: "Immersive" }
@@ -56,7 +56,7 @@ export const settingSections = [
         setting: "mediaScaleMode",
         testId: "setting-media-scale-mode",
         label: "Media size",
-        description: "Controls how images, GIFs, and videos fit the viewer.",
+        description: "Controls how images, GIFs, and videos fit the viewer. Each folder remembers its own.",
         options: [
           { value: "native-or-smaller", label: "Native or smaller" },
           { value: "fit-window", label: "Fit window" }
@@ -67,8 +67,8 @@ export const settingSections = [
   {
     label: "Navigation",
     rows: [
-      { kind: "select", setting: "fileOrder", testId: "setting-file-order", label: "File order", description: "Choose how files are sorted in the viewer.", options: FILE_ORDER_OPTIONS },
-      { kind: "switch", setting: "reverseFileOrder", testId: "setting-reverse-file-order", label: "Reverse file order", description: "Show files in the opposite order." },
+      { kind: "select", setting: "fileOrder", testId: "setting-file-order", label: "File order", description: "Choose how files are sorted in the viewer. Each folder remembers its own.", options: FILE_ORDER_OPTIONS },
+      { kind: "switch", setting: "reverseFileOrder", testId: "setting-reverse-file-order", label: "Reverse file order", description: "Show files in the opposite order. Each folder remembers its own." },
       { kind: "switch", setting: "wrapNavigation", testId: "setting-wrap-navigation", label: "Wrap at folder ends", description: "Continue from last to first, and first to last." },
       { kind: "switch", setting: "includeHidden", testId: "setting-include-hidden", label: "Include hidden files", description: "Show supported dotfiles in the current folder." }
     ]

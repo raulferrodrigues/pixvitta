@@ -11,7 +11,7 @@ import type {
 } from "../../shared/media";
 import type { PixvittaApi, PixvittaCommand, WindowChromeState } from "../../shared/pixvittaApi";
 import { isRecentMix, mixTitle, type RecentEntry } from "../../shared/recentSources";
-import { defaultSettings, type AppSettings } from "../../shared/settings";
+import { defaultSettings, type AppSettings, type FolderSettings } from "../../shared/settings";
 import { createUpdateState, type UpdateState } from "../../shared/updates";
 
 /*
@@ -77,6 +77,7 @@ export function createStage(): { api: PixvittaApi; controls: StageControls } {
   const violations: string[] = [];
   const sources = new Map<string, StageSource>();
   let settings: AppSettings = defaultSettings;
+  const folderSettings = new Map<string, FolderSettings>();
   let recentSources: RecentEntry[] = [];
   let downloadActivity = EMPTY_DOWNLOADS;
   let updateState: UpdateState = createUpdateState("0.0.0-stage", "latest", null);
@@ -277,6 +278,12 @@ export function createStage(): { api: PixvittaApi; controls: StageControls } {
       record("saveSettings", next);
       settings = next;
       return settings;
+    },
+    async rememberFolderSettings(folderPath, changes) {
+      record("rememberFolderSettings", folderPath, changes);
+      const remembered = { ...folderSettings.get(folderPath), ...changes };
+      folderSettings.set(folderPath, remembered);
+      return remembered;
     },
     async downloadMedia(mediaId) {
       record("downloadMedia", mediaId);

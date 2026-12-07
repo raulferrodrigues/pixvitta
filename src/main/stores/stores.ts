@@ -5,7 +5,8 @@ import type {
   RecentSourceInput,
   SavedMixInput
 } from "../../shared/recentSources";
-import type { AppSettings } from "../../shared/settings";
+import type { AppSettings, FolderSettings } from "../../shared/settings";
+import { FolderSettingsStore } from "./folderSettings";
 import { RecentSourcesStore } from "./recentSources";
 import { SettingsStore } from "./settings";
 
@@ -24,6 +25,9 @@ import { SettingsStore } from "./settings";
 let settingsStore: SettingsStore | null = null;
 let settingsLoadPromise: Promise<AppSettings> | null = null;
 
+let folderSettingsStore: FolderSettingsStore | null = null;
+let folderSettingsLoadPromise: Promise<void> | null = null;
+
 let recentSourcesStore: RecentSourcesStore | null = null;
 let recentSourcesLoadPromise: Promise<RecentEntry[]> | null = null;
 
@@ -37,6 +41,16 @@ function getSettingsStore(): SettingsStore {
 async function ensureSettingsLoaded(): Promise<AppSettings> {
   settingsLoadPromise ??= getSettingsStore().load();
   return settingsLoadPromise;
+}
+
+function getFolderSettingsStore(): FolderSettingsStore {
+  folderSettingsStore ??= new FolderSettingsStore(path.join(app.getPath("userData"), "folder-settings.json"));
+  return folderSettingsStore;
+}
+
+async function ensureFolderSettingsLoaded(): Promise<void> {
+  folderSettingsLoadPromise ??= getFolderSettingsStore().load();
+  return folderSettingsLoadPromise;
 }
 
 function getRecentSourcesStore(): RecentSourcesStore {
@@ -63,6 +77,16 @@ export async function getSettings(): Promise<AppSettings> {
 export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
   await ensureSettingsLoaded();
   return getSettingsStore().save(settings);
+}
+
+export async function getFolderSettings(folderPath: string): Promise<FolderSettings> {
+  await ensureFolderSettingsLoaded();
+  return getFolderSettingsStore().get(folderPath);
+}
+
+export async function rememberFolderSettings(folderPath: string, changes: FolderSettings): Promise<FolderSettings> {
+  await ensureFolderSettingsLoaded();
+  return getFolderSettingsStore().remember(folderPath, changes);
 }
 
 export async function getRecentSources(): Promise<RecentEntry[]> {
