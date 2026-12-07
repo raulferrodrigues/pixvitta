@@ -9,11 +9,11 @@ import { isMediaScaleMode, isViewerLayout, normalizeFileOrder } from "./settings
  * open on its own; the oldest entries go once the store is full.
  */
 
-export const maxRememberedFolders = 1000;
+const maxRememberedFolders = 1000;
 
 // Treat stored or received folder settings as untrusted input: keep only the
 // known keys with valid values.
-export function sanitizeFolderSettings(value: unknown): FolderSettings {
+function sanitizeFolderSettings(value: unknown): FolderSettings {
   const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const fileOrder = normalizeFileOrder(raw.fileOrder);
   return {
@@ -50,9 +50,11 @@ export class FolderSettingsStore {
     return this.folders.get(folderPath) ?? {};
   }
 
-  // Merges changes into what the folder remembers and returns the result.
+  // Merges changes into what the folder remembers and returns the result. A
+  // failed write leaves the folder as it was.
   async remember(folderPath: string, changes: unknown): Promise<FolderSettings> {
-    const settings = { ...this.get(folderPath), ...sanitizeFolderSettings(changes) };
+    const previous = this.folders.get(folderPath);
+    const settings = { ...previous, ...sanitizeFolderSettings(changes) };
     this.folders.delete(folderPath);
     this.folders.set(folderPath, settings);
     for (const oldest of this.folders.keys()) {
@@ -62,7 +64,15 @@ export class FolderSettingsStore {
     const contents = `${JSON.stringify(Object.fromEntries(this.folders), null, 2)}\n`;
     const write = this.writing.catch(() => {}).then(() => this.write(contents));
     this.writing = write;
-    await write;
+    try {
+      await write;
+    } catch (error) {
+      if (this.folders.get(folderPath) === settings) {
+        if (previous) this.folders.set(folderPath, previous);
+        else this.folders.delete(folderPath);
+      }
+      throw error;
+    }
     return settings;
   }
 

@@ -486,24 +486,22 @@ export class MediaLibrary {
       return ALREADY_MEMBER;
     }
     // A folder sorted by its own order rejoins in the app order, as a mix
-    // follows the app settings.
+    // follows the app settings. If it cannot reload, it keeps its order.
     const settings = await this.dependencies.getSettings();
-    const members = await this.loadMembers(
-      active.members.map((kept) => {
+    const members = await Promise.all(
+      active.members.map(async (kept): Promise<LibraryMember> => {
         const remembered = kept.collection.folderSettings;
-        const hasOwnOrder =
-          remembered?.fileOrder !== undefined || remembered?.reverseFileOrder !== undefined;
-        return {
-          kept,
-          load: hasOwnOrder
-            ? () =>
-                kept.provider.load({
-                  location: kept.collection.canonicalLocation,
-                  refresh: true,
-                  settings
-                })
-            : null
-        };
+        if (remembered?.fileOrder === undefined && remembered?.reverseFileOrder === undefined) return kept;
+        try {
+          const collection = await kept.provider.load({
+            location: kept.collection.canonicalLocation,
+            refresh: true,
+            settings
+          });
+          return { id: kept.id, provider: kept.provider, collection };
+        } catch {
+          return kept;
+        }
       })
     );
     return {

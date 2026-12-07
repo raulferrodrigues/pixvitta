@@ -19,6 +19,7 @@ import {
   withFolderSettings,
   type AppSettings,
   type FileOrder,
+  type FolderSettings,
   type ViewMode
 } from "../../shared/settings";
 import type { UpdateState } from "../../shared/updates";
@@ -192,6 +193,19 @@ function applyCollection(state: ViewerState, collection: MediaCollection): Parti
     ...(state.source?.id === collection.source.id ? {} : { replaceConfirmation: null }),
     loadState: collection.items.length > 0 ? "ready" : "empty"
   };
+}
+
+// The open folder with the given changes undone, back to what the previous
+// folder had for them. Other changes made since then stay.
+function withoutFolderChanges(
+  folder: MediaSource["folder"] | null,
+  previous: MediaSource["folder"] | null,
+  changes: FolderSettings
+): MediaSource["folder"] | null {
+  if (!folder || folder.location !== previous?.location) return folder;
+  const kept = Object.entries(folder.settings).filter(([key]) => !(key in changes));
+  const restored = Object.entries(previous.settings).filter(([key]) => key in changes);
+  return { ...folder, settings: Object.fromEntries([...kept, ...restored]) as FolderSettings };
 }
 
 function settingsRequireSourceRefresh(previousSettings: AppSettings, nextSettings: AppSettings): boolean {
@@ -719,9 +733,9 @@ export function createViewerStore(
         } catch (error) {
           if (revision !== settingsSaveRevision) return;
           console.error(error);
-          // What main saved for the folder stays, so the folder shows it.
-          if (!isFolderSaved && openFolder === nextFolder) openFolder = previousFolder;
-          if (!waitsForSave) applySettingsState(previousAppSettings);
+          // What main saved for the folder stays, and shows now.
+          if (!isFolderSaved) openFolder = withoutFolderChanges(openFolder, previousFolder, folderChanges);
+          if (!waitsForSave || isFolderSaved) applySettingsState(previousAppSettings);
         }
       },
 
