@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PixvittaApi } from "../../shared/pixvittaApi";
-import type { OpenSourceRequest } from "../../shared/media";
+import type { MediaSource, OpenSourceRequest } from "../../shared/media";
+import type { AppSettings, FolderSettings } from "../../shared/settings";
 import { createViewerStore } from "./viewerStore";
 
 const gallery = "https://exhentai.org/g/42/abcdef1234/";
@@ -186,4 +187,54 @@ test("signing in for a failed member refreshes the collection it belongs to, and
   await replaced;
   assert.equal(refreshes, 1);
   assert.deepEqual(requests, []);
+});
+
+test("a folder open on its own shows and remembers its settings, over app settings that follow the last change", async () => {
+  const saved: AppSettings[] = [];
+  const remembered: Array<[string, FolderSettings]> = [];
+  let refreshes = 0;
+  const api = {
+    async saveSettings(settings: AppSettings) { saved.push(settings); return settings; },
+    async rememberFolderSettings(folderPath: string, changes: FolderSettings) { remembered.push([folderPath, changes]); return changes; },
+    refreshSource() { refreshes += 1; }
+  } satisfies Pick<PixvittaApi, "saveSettings" | "rememberFolderSettings" | "refreshSource">;
+  const store = createViewerStore(api as unknown as PixvittaApi);
+  const collection = (id: string, folder?: MediaSource["folder"]) => ({
+    source: {
+      id,
+      title: id,
+      capabilities: { canRefresh: true, canSort: true, canDownload: false, canDownloadCollection: false, canOpenOrigin: false },
+      members: [{ id: "source-1", title: id, kind: "folder" as const, itemCount: 1 }],
+      ...(folder ? { folder } : {})
+    },
+    items: [],
+    selectedId: null
+  });
+
+  store.getState().openCollection(collection("photos", { location: "/photos", settings: { viewerLayout: "immersive", viewMode: "continuous" } }));
+  assert.equal(store.getState().settings.viewerLayout, "immersive");
+  assert.equal(store.getState().viewMode, "continuous");
+
+  await store.getState().updateSettings({ fileOrder: "size", videoAutoplay: true });
+  assert.deepEqual(remembered, [["/photos", { fileOrder: "size" }]]);
+  assert.equal(saved.at(-1)?.fileOrder, "size");
+  assert.equal(saved.at(-1)?.viewerLayout, "classic", "The folder's layout stays the folder's.");
+  assert.equal(refreshes, 1);
+
+  store.getState().toggleViewMode();
+  assert.deepEqual(remembered.at(-1), ["/photos", { viewMode: "single" }]);
+
+  // A refresh that read the folder before those changes does not undo them.
+  store.getState().openCollection(collection("photos", { location: "/photos", settings: { viewerLayout: "immersive", viewMode: "continuous" } }));
+  assert.equal(store.getState().viewMode, "single");
+  assert.equal(store.getState().settings.fileOrder, "size");
+
+  // A folder that remembers nothing follows the app settings; a mix remembers nothing.
+  store.getState().openCollection(collection("other", { location: "/other", settings: {} }));
+  assert.equal(store.getState().settings.viewerLayout, "classic");
+  assert.equal(store.getState().settings.fileOrder, "size");
+  store.getState().openCollection(collection("mix"));
+  await store.getState().updateSettings({ viewerLayout: "immersive" });
+  assert.equal(remembered.length, 2);
+  assert.equal(saved.at(-1)?.viewerLayout, "immersive");
 });

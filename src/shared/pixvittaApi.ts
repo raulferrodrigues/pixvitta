@@ -10,7 +10,7 @@ import type {
   ReplaceConfirmation
 } from "./media";
 import type { RecentEntry } from "./recentSources";
-import type { AppSettings } from "./settings";
+import type { AppSettings, FolderSettings } from "./settings";
 import type { UpdateState } from "./updates";
 
 export type PixvittaCommand =
@@ -62,6 +62,8 @@ export type PixvittaApi = {
   showSavedMixMenu(id: string, position?: { x: number; y: number }): void;
   getSettings(): Promise<AppSettings>;
   saveSettings(settings: AppSettings): Promise<AppSettings>;
+  // Remembers changes for a folder open on its own, and returns all it remembers.
+  rememberFolderSettings(folderPath: string, changes: FolderSettings): Promise<FolderSettings>;
   downloadMedia(mediaId: string): Promise<boolean>;
   downloadCollection(
     collectionName: string,
