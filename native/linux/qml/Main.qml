@@ -6,6 +6,9 @@ Window {
 
     required property MediaFolder folder
 
+    // How far J and L move a video.
+    readonly property int seekSeconds: 5
+
     width: 1280
     height: 800
     visible: true
@@ -75,8 +78,16 @@ Window {
     VideoItem {
         id: video
         anchors.fill: parent
-        visible: window.folder.isVideo
+        // Hides after the player has stopped, not before: hiding ends a drag
+        // on the seek bar, which would set the video playing again.
+        visible: source !== ""
         source: window.folder.isVideo ? window.folder.pathId : ""
+
+        VideoControls {
+            anchors.fill: parent
+            anchors.bottomMargin: bar.height
+            player: video
+        }
     }
 
     Text {
@@ -105,11 +116,6 @@ Window {
             BarButton {
                 label: "Previous"
                 onClicked: window.folder.previous()
-            }
-            BarButton {
-                label: video.paused ? "Play" : "Pause"
-                enabled: window.folder.isVideo
-                onClicked: video.paused = !video.paused
             }
             BarButton {
                 label: "Next"
@@ -151,6 +157,8 @@ Window {
         focus: true
         Keys.onPressed: (event) => {
             // Ctrl alone, on either the main keys or the keypad.
+            const modifiers = event.modifiers & ~(Qt.KeypadModifier | Qt.ShiftModifier)
+            const videoKeys = modifiers === Qt.NoModifier && window.folder.isVideo
             const zoomKeys = (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier
                 && !window.folder.isVideo
             if (event.key === Qt.Key_Right) {
@@ -159,6 +167,12 @@ Window {
                 window.folder.previous()
             } else if (event.key === Qt.Key_Space && window.folder.isVideo) {
                 video.paused = !video.paused
+            } else if (videoKeys && event.key === Qt.Key_K) {
+                video.paused = !video.paused
+            } else if (videoKeys && event.key === Qt.Key_J) {
+                video.seekBy(-window.seekSeconds)
+            } else if (videoKeys && event.key === Qt.Key_L) {
+                video.seekBy(window.seekSeconds)
             } else if (zoomKeys && (event.key === Qt.Key_Equal || event.key === Qt.Key_Plus)) {
                 image.zoomIn()
             } else if (zoomKeys && event.key === Qt.Key_Minus) {

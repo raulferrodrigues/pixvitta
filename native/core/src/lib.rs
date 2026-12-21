@@ -364,6 +364,49 @@ pub unsafe extern "C" fn pv_player_set_paused(player: *mut PvPlayer, paused: boo
         .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_paused(paused)))
 }
 
+/// `out` gets zeros if there is no player.
+#[no_mangle]
+pub unsafe extern "C" fn pv_player_playback(player: *mut PvPlayer, out: *mut player::Playback) -> c_int {
+    if out.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    let player = player.as_ref();
+    *out = player.map(|player| player.0.playback()).unwrap_or_default();
+    if player.is_some() {
+        PV_OK
+    } else {
+        PV_ERROR_INVALID_ARGUMENT
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_player_seek(player: *mut PvPlayer, position: f64) -> c_int {
+    player
+        .as_ref()
+        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.seek(position)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_player_seek_by(player: *mut PvPlayer, seconds: f64) -> c_int {
+    player
+        .as_ref()
+        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.seek_by(seconds)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_player_set_volume(player: *mut PvPlayer, volume: f64) -> c_int {
+    player
+        .as_ref()
+        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_volume(volume)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_player_set_muted(player: *mut PvPlayer, muted: bool) -> c_int {
+    player
+        .as_ref()
+        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_muted(muted)))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn pv_video_renderer_create(
     player: *mut PvPlayer,
