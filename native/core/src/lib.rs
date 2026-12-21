@@ -15,12 +15,16 @@ mod folder;
 mod heif;
 mod image;
 mod jxl;
+mod library;
 mod mpv;
 mod player;
 #[cfg(target_os = "linux")]
 mod render_node;
+mod scroll;
 mod sniff;
 mod svg;
+mod thumbnail;
+mod video_frame;
 mod view;
 
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -35,6 +39,7 @@ pub const PV_ERROR_IO: c_int = -2;
 pub const PV_ERROR_UNSUPPORTED: c_int = -3;
 pub const PV_ERROR_DECODE: c_int = -4;
 pub const PV_ERROR_MPV: c_int = -5;
+pub const PV_ERROR_NOT_FOUND: c_int = -6;
 
 #[no_mangle]
 pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
@@ -45,6 +50,7 @@ pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
         PV_ERROR_UNSUPPORTED => c"unsupported format",
         PV_ERROR_DECODE => c"could not decode the file",
         PV_ERROR_MPV => c"libmpv error",
+        PV_ERROR_NOT_FOUND => c"not found",
         _ => c"unknown error",
     };
     message.as_ptr()
@@ -64,49 +70,229 @@ unsafe fn path_from<'a>(path: *const c_char) -> Option<&'a Path> {
     Some(Path::new(std::ffi::OsStr::from_bytes(CStr::from_ptr(path).to_bytes())))
 }
 
-// Folders
+// Library
 
-pub struct PvFolder {
-    entries: Vec<folder::Entry>,
+pub struct PvLibrary(library::Library);
+
+/// Matches `pv_settings` in pixvitta.h, where enums are ints: a value from C
+/// need not be one of an enum's.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PvSettings {
+    file_order: c_int,
+    layout: c_int,
+    media_size: c_int,
+    view_mode: c_int,
+    reverse_file_order: bool,
+    include_hidden: bool,
+    wrap_navigation: bool,
+    auto_hide_controls: bool,
+    video_controls: bool,
+    video_autoplay: bool,
+    video_loop: bool,
+    video_muted: bool,
+    video_volume: f64,
+}
+
+/// The value a C int stands for, if it is one of `values`.
+fn value_from<T: Copy>(number: c_int, values: &[(T, c_int)]) -> Option<T> {
+    values.iter().find(|(_, value)| *value == number).map(|(value, _)| *value)
+}
+
+fn media_size_from(number: c_int) -> Option<view::MediaSize> {
+    use view::MediaSize::*;
+    value_from(number, &[NativeOrSmaller, FitWindow].map(|value| (value, value as c_int)))
+}
+
+impl PvSettings {
+    fn from(settings: library::Settings) -> PvSettings {
+        PvSettings {
+            file_order: settings.file_order as c_int,
+            layout: settings.layout as c_int,
+            media_size: settings.media_size as c_int,
+            view_mode: settings.view_mode as c_int,
+            reverse_file_order: settings.reverse_file_order,
+            include_hidden: settings.include_hidden,
+            wrap_navigation: settings.wrap_navigation,
+            auto_hide_controls: settings.auto_hide_controls,
+            video_controls: settings.video_controls,
+            video_autoplay: settings.video_autoplay,
+            video_loop: settings.video_loop,
+            video_muted: settings.video_muted,
+            video_volume: settings.video_volume,
+        }
+    }
+
+    fn settings(&self) -> Option<library::Settings> {
+        use folder::Order::*;
+        let orders = [Name, Kind, LastOpened, DateAdded, Modified, Created, Size, Random];
+        let layouts = [library::Layout::Classic, library::Layout::Immersive];
+        let modes = [library::ViewMode::Single, library::ViewMode::Continuous];
+        Some(library::Settings {
+            file_order: value_from(self.file_order, &orders.map(|value| (value, value as c_int)))?,
+            layout: value_from(self.layout, &layouts.map(|value| (value, value as c_int)))?,
+            media_size: media_size_from(self.media_size)?,
+            view_mode: value_from(self.view_mode, &modes.map(|value| (value, value as c_int)))?,
+            reverse_file_order: self.reverse_file_order,
+            include_hidden: self.include_hidden,
+            wrap_navigation: self.wrap_navigation,
+            auto_hide_controls: self.auto_hide_controls,
+            video_controls: self.video_controls,
+            video_autoplay: self.video_autoplay,
+            video_loop: self.video_loop,
+            video_muted: self.video_muted,
+            video_volume: self.video_volume,
+        })
+    }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_open(path: *const c_char, out: *mut *mut PvFolder) -> c_int {
+pub unsafe extern "C" fn pv_library_open(config_directory: *const c_char) -> *mut PvLibrary {
+    Box::into_raw(Box::new(PvLibrary(library::Library::open(path_from(config_directory)))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_close(library: *mut PvLibrary) {
+    if !library.is_null() {
+        drop(Box::from_raw(library));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_save(library: *mut PvLibrary) -> c_int {
+    library
+        .as_ref()
+        .map_or(PV_ERROR_INVALID_ARGUMENT, |library| if library.0.save().is_ok() { PV_OK } else { PV_ERROR_IO })
+}
+
+/// `out` gets the defaults if there is no library.
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_settings(library: *const PvLibrary, out: *mut PvSettings) {
+    if !out.is_null() {
+        *out = PvSettings::from(library.as_ref().map(|library| library.0.settings()).unwrap_or_default());
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_change_settings(library: *mut PvLibrary, settings: *const PvSettings) -> c_int {
+    let settings = settings.as_ref().and_then(PvSettings::settings);
+    let (Some(library), Some(settings)) = (library.as_ref(), settings) else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    library.0.change_settings(settings);
+    PV_OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_scan(
+    library: *const PvLibrary,
+    path: *const c_char,
+    out: *mut *mut PvFolder,
+) -> c_int {
     if out.is_null() {
         return PV_ERROR_INVALID_ARGUMENT;
     }
     *out = ptr::null_mut();
-    let Some(path) = path_from(path) else {
+    let (Some(library), Some(path)) = (library.as_ref(), path_from(path)) else {
         return PV_ERROR_INVALID_ARGUMENT;
     };
-    catching_panics(|| match folder::scan(path) {
-        Ok(entries) => {
-            *out = Box::into_raw(Box::new(PvFolder { entries }));
+    catching_panics(|| scanned(library.0.scan(path), out))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_rescan(
+    library: *const PvLibrary,
+    folder: *const PvFolder,
+    index: usize,
+    out: *mut *mut PvFolder,
+) -> c_int {
+    if out.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    *out = ptr::null_mut();
+    let (Some(library), Some(folder)) = (library.as_ref(), folder.as_ref()) else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    catching_panics(|| scanned(library.0.rescan(&folder.0, index), out))
+}
+
+unsafe fn scanned(result: Result<folder::Folder, folder::OpenError>, out: *mut *mut PvFolder) -> c_int {
+    match result {
+        Ok(folder) => {
+            *out = Box::into_raw(Box::new(PvFolder(folder)));
             PV_OK
         }
-        Err(_) => PV_ERROR_IO,
-    })
+        Err(folder::OpenError::NotFound) => PV_ERROR_NOT_FOUND,
+        Err(folder::OpenError::Io) => PV_ERROR_IO,
+        Err(folder::OpenError::Unsupported) => PV_ERROR_UNSUPPORTED,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_show(library: *mut PvLibrary, folder: *const PvFolder) {
+    if let (Some(library), Some(folder)) = (library.as_ref(), folder.as_ref()) {
+        library.0.show(&folder.0);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_recent_count(library: *const PvLibrary) -> usize {
+    library.as_ref().map_or(0, |library| library.0.recent_count())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_recent_path(library: *const PvLibrary, index: usize) -> *const c_char {
+    library.as_ref().map_or(ptr::null(), |library| library.0.recent(index))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_forget_recent(library: *mut PvLibrary, index: usize) {
+    if let Some(library) = library.as_ref() {
+        library.0.forget_recent(index);
+    }
+}
+
+// Folders
+
+pub struct PvFolder(folder::Folder);
+
+unsafe fn entry<'a>(folder: *const PvFolder, index: usize) -> Option<&'a folder::Entry> {
+    folder.as_ref().and_then(|folder| folder.0.entries.get(index))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_folder_location(folder: *const PvFolder) -> *const c_char {
+    folder.as_ref().map_or(ptr::null(), |folder| folder.0.location.as_ptr())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_folder_selected(folder: *const PvFolder) -> usize {
+    folder.as_ref().map_or(0, |folder| folder.0.selected)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_folder_stamp(folder: *const PvFolder, index: usize) -> u64 {
+    entry(folder, index).map_or(0, |entry| entry.stamp)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_folder_listed_kind(folder: *const PvFolder, index: usize) -> c_int {
+    entry(folder, index).map_or(0, |entry| entry.listed() as c_int)
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_folder_count(folder: *const PvFolder) -> usize {
-    folder.as_ref().map_or(0, |folder| folder.entries.len())
+    folder.as_ref().map_or(0, |folder| folder.0.entries.len())
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_folder_path(folder: *const PvFolder, index: usize) -> *const c_char {
-    folder
-        .as_ref()
-        .and_then(|folder| folder.entries.get(index))
-        .map_or(ptr::null(), |entry| entry.path.as_ptr())
+    entry(folder, index).map_or(ptr::null(), |entry| entry.path.as_ptr())
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_folder_kind(folder: *const PvFolder, index: usize) -> c_int {
-    folder
-        .as_ref()
-        .and_then(|folder| folder.entries.get(index))
-        .map_or(0, |entry| entry.kind() as c_int)
+    entry(folder, index).map_or(0, |entry| entry.kind() as c_int)
 }
 
 #[no_mangle]
@@ -138,13 +324,7 @@ pub unsafe extern "C" fn pv_image_decode(path: *const c_char, out: *mut *mut PvI
     let Some(path) = path_from(path) else {
         return PV_ERROR_INVALID_ARGUMENT;
     };
-    catching_panics(|| match image::decode(path) {
-        Ok(decoded) => {
-            *out = image_from(decoded);
-            PV_OK
-        }
-        Err(error) => decode_error(error),
-    })
+    catching_panics(|| decoded(image::decode(path), out))
 }
 
 fn image_from(decoded: image::Decoded) -> *mut PvImage {
@@ -172,6 +352,88 @@ pub unsafe extern "C" fn pv_image_release(image: *mut PvImage) {
     if !image.is_null() {
         drop(Box::from_raw(image));
     }
+}
+
+/// Hands out a decoded picture, or says why there is none.
+unsafe fn decoded(result: Result<image::Decoded, image::DecodeError>, out: *mut *mut PvImage) -> c_int {
+    match result {
+        Ok(decoded) => {
+            *out = image_from(decoded);
+            PV_OK
+        }
+        Err(error) => decode_error(error),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_video_first_frame(path: *const c_char, out: *mut *mut PvImage) -> c_int {
+    if out.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    *out = ptr::null_mut();
+    let Some(path) = path_from(path) else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    catching_panics(|| decoded(video_frame::decode(path), out))
+}
+
+// Thumbnails
+
+pub struct PvThumbnailer(thumbnail::Thumbnailer);
+
+/// Matches `pv_thumbnail` in pixvitta.h.
+#[repr(C)]
+pub struct PvThumbnail {
+    image: *mut PvImage,
+    source_width: u32,
+    source_height: u32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_thumbnailer_create(cache_directory: *const c_char) -> *mut PvThumbnailer {
+    Box::into_raw(Box::new(PvThumbnailer(thumbnail::Thumbnailer::new(path_from(cache_directory)))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_thumbnailer_release(thumbnailer: *mut PvThumbnailer) {
+    if !thumbnailer.is_null() {
+        drop(Box::from_raw(thumbnailer));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_thumbnailer_load(
+    thumbnailer: *const PvThumbnailer,
+    path: *const c_char,
+    only_cached: bool,
+    out: *mut PvThumbnail,
+) -> c_int {
+    if out.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    *out = PvThumbnail { image: ptr::null_mut(), source_width: 0, source_height: 0 };
+    let (Some(thumbnailer), Some(path)) = (thumbnailer.as_ref(), path_from(path)) else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    catching_panics(|| {
+        let thumbnail = if only_cached {
+            match thumbnailer.0.cached(path) {
+                Some(thumbnail) => thumbnail,
+                None => return PV_ERROR_NOT_FOUND,
+            }
+        } else {
+            match thumbnailer.0.load(path) {
+                Ok(thumbnail) => thumbnail,
+                Err(error) => return decode_error(error),
+            }
+        };
+        *out = PvThumbnail {
+            source_width: thumbnail.width,
+            source_height: thumbnail.height,
+            image: image_from(thumbnail.picture),
+        };
+        PV_OK
+    })
 }
 
 // Animations
@@ -243,47 +505,63 @@ pub unsafe extern "C" fn pv_animation_release(animation: *mut PvAnimation) {
 
 // View
 
-#[no_mangle]
-pub extern "C" fn pv_view_fit(content: view::Size, view: view::Size) -> view::Rect {
-    view::fit(content, view)
+/// Matches `pv_view` in pixvitta.h.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PvView {
+    width: f64,
+    height: f64,
+    media_size: c_int,
+}
+
+impl PvView {
+    fn view(&self) -> view::View {
+        let media_size = media_size_from(self.media_size).unwrap_or_default();
+        view::View { width: self.width, height: self.height, media_size }
+    }
 }
 
 #[no_mangle]
-pub extern "C" fn pv_view_zoomed(content: view::Size, view: view::Size, zoom: view::Zoom) -> view::Rect {
-    view::zoomed(content, view, zoom)
+pub extern "C" fn pv_view_fit(content: view::Size, view: PvView) -> view::Rect {
+    view::fit(content, view.view())
+}
+
+#[no_mangle]
+pub extern "C" fn pv_view_zoomed(content: view::Size, view: PvView, zoom: view::Zoom) -> view::Rect {
+    view::zoomed(content, view.view(), zoom)
 }
 
 #[no_mangle]
 pub extern "C" fn pv_view_zoom_by(
     content: view::Size,
-    view: view::Size,
+    view: PvView,
     zoom: view::Zoom,
     factor: f64,
     x: f64,
     y: f64,
 ) -> view::Zoom {
-    view::zoom_by(content, view, zoom, factor, x, y)
+    view::zoom_by(content, view.view(), zoom, factor, x, y)
 }
 
 #[no_mangle]
 pub extern "C" fn pv_view_pan_by(
     content: view::Size,
-    view: view::Size,
+    view: PvView,
     zoom: view::Zoom,
     dx: f64,
     dy: f64,
 ) -> view::Zoom {
-    view::pan_by(content, view, zoom, dx, dy)
+    view::pan_by(content, view.view(), zoom, dx, dy)
 }
 
 #[no_mangle]
 pub extern "C" fn pv_view_step_zoom(
     content: view::Size,
-    view: view::Size,
+    view: PvView,
     zoom: view::Zoom,
     steps: c_int,
 ) -> view::Zoom {
-    view::step_zoom(content, view, zoom, steps)
+    view::step_zoom(content, view.view(), zoom, steps)
 }
 
 #[no_mangle]
@@ -294,6 +572,59 @@ pub extern "C" fn pv_view_wheel_zoom_factor(notches: f64) -> f64 {
 #[no_mangle]
 pub extern "C" fn pv_view_touchpad_zoom_factor(pixels: f64) -> f64 {
     view::touchpad_zoom_factor(pixels)
+}
+
+// Continuous scroll
+
+pub struct PvScroll(scroll::Scroll);
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_create(folder: *const PvFolder) -> *mut PvScroll {
+    let entries = folder.as_ref().map_or(&[][..], |folder| &folder.0.entries);
+    Box::into_raw(Box::new(PvScroll(scroll::Scroll::new(entries.iter().map(folder::Entry::listed)))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_release(scroll: *mut PvScroll) {
+    if !scroll.is_null() {
+        drop(Box::from_raw(scroll));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_set_view(scroll: *mut PvScroll, width: f64, column: f64, media_size: c_int) {
+    if let Some(scroll) = scroll.as_mut() {
+        scroll.0.set_view(width, column, media_size_from(media_size).unwrap_or_default());
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_set_item_size(scroll: *mut PvScroll, index: usize, size: view::Size) {
+    if let Some(scroll) = scroll.as_mut() {
+        scroll.0.set_item_size(index, size);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_height(scroll: *const PvScroll) -> f64 {
+    scroll.as_ref().map_or(0.0, |scroll| scroll.0.height())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_item(scroll: *const PvScroll, index: usize) -> view::Rect {
+    scroll
+        .as_ref()
+        .map_or(view::Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }, |scroll| scroll.0.item(index))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_item_at(scroll: *const PvScroll, y: f64) -> usize {
+    scroll.as_ref().map_or(0, |scroll| scroll.0.item_at(y))
+}
+
+#[no_mangle]
+pub extern "C" fn pv_scroll_step_column(column: f64, steps: c_int) -> f64 {
+    scroll::step_column(column, steps)
 }
 
 // Video
@@ -343,9 +674,9 @@ fn status(ok: bool) -> c_int {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_player_load(player: *mut PvPlayer, path: *const c_char) -> c_int {
+pub unsafe extern "C" fn pv_player_load(player: *mut PvPlayer, path: *const c_char, paused: bool) -> c_int {
     match (player.as_ref(), path.is_null()) {
-        (Some(player), false) => status(player.0.load(CStr::from_ptr(path))),
+        (Some(player), false) => status(player.0.load(CStr::from_ptr(path), paused)),
         _ => PV_ERROR_INVALID_ARGUMENT,
     }
 }
@@ -362,6 +693,13 @@ pub unsafe extern "C" fn pv_player_set_paused(player: *mut PvPlayer, paused: boo
     player
         .as_ref()
         .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_paused(paused)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_player_set_looping(player: *mut PvPlayer, looping: bool) -> c_int {
+    player
+        .as_ref()
+        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_looping(looping)))
 }
 
 /// `out` gets zeros if there is no player.

@@ -12,6 +12,26 @@ pub struct Size {
     pub height: f64,
 }
 
+/// How content fits a view. Matches `pv_media_size` in pixvitta.h.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MediaSize {
+    /// Scaled down to fit, never up.
+    #[default]
+    NativeOrSmaller = 0,
+    /// Scaled up too, to fill the view one way.
+    FitWindow = 1,
+}
+
+/// The area content is shown in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub width: f64,
+    pub height: f64,
+    pub media_size: MediaSize,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -36,7 +56,7 @@ pub const MAX_ZOOM: f64 = 10.0;
 pub const UNZOOMED: Zoom = Zoom { scale: MIN_ZOOM, pan_x: 0.0, pan_y: 0.0 };
 
 /// One keyboard zoom step.
-const ZOOM_STEP: f64 = 1.35;
+pub const ZOOM_STEP: f64 = 1.35;
 /// One wheel notch, as in the Electron app: Chromium gives a notch 24 pixels
 /// or more, and it zooms 2.4% a pixel up to 24.
 const WHEEL_NOTCH_ZOOM: f64 = 1.576;
@@ -45,19 +65,22 @@ const TOUCHPAD_PIXEL_ZOOM: f64 = 1.024;
 
 const EMPTY: Rect = Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
 
-fn usable(size: Size) -> bool {
-    [size.width, size.height].into_iter().all(|side| side.is_finite() && side > 0.0)
+fn usable(content: Size, view: View) -> bool {
+    [content.width, content.height, view.width, view.height].into_iter().all(|side| side.is_finite() && side > 0.0)
 }
 
-/// Where content is drawn in a view: scaled down to fit with its aspect
-/// ratio kept, never scaled up (the Electron app's default, "native or
-/// smaller"), and centred. Any size that is not finite and positive gives
+/// Where content is drawn in a view: scaled to fit with its aspect ratio
+/// kept, up only if the view's `media_size` says so, and centred. Any size that is not finite and positive gives
 /// an empty rect at the origin.
-pub fn fit(content: Size, view: Size) -> Rect {
-    if !usable(content) || !usable(view) {
+pub fn fit(content: Size, view: View) -> Rect {
+    if !usable(content, view) {
         return EMPTY;
     }
-    let scale = (view.width / content.width).min(view.height / content.height).min(1.0);
+    let largest = match view.media_size {
+        MediaSize::NativeOrSmaller => 1.0,
+        MediaSize::FitWindow => f64::INFINITY,
+    };
+    let scale = (view.width / content.width).min(view.height / content.height).min(largest);
     let width = content.width * scale;
     let height = content.height * scale;
     Rect { x: (view.width - width) / 2.0, y: (view.height - height) / 2.0, width, height }
@@ -65,7 +88,7 @@ pub fn fit(content: Size, view: Size) -> Rect {
 
 /// Where content is drawn in a view at the given zoom. The zoom is used as
 /// it is; keep it within its limits with `zoom_by` and `pan_by`.
-pub fn zoomed(content: Size, view: Size, zoom: Zoom) -> Rect {
+pub fn zoomed(content: Size, view: View, zoom: Zoom) -> Rect {
     let fitted = fit(content, view);
     if fitted == EMPTY {
         return EMPTY;
@@ -85,8 +108,8 @@ pub fn zoomed(content: Size, view: Size, zoom: Zoom) -> Rect {
 /// the pan limits allow. Zoom by wheel or pinch around the pointer.
 /// Unusable sizes give `UNZOOMED`; a factor that is not finite and positive,
 /// or a point that is not finite, only keeps the zoom within its limits.
-pub fn zoom_by(content: Size, view: Size, zoom: Zoom, factor: f64, x: f64, y: f64) -> Zoom {
-    if !usable(content) || !usable(view) {
+pub fn zoom_by(content: Size, view: View, zoom: Zoom, factor: f64, x: f64, y: f64) -> Zoom {
+    if !usable(content, view) {
         return UNZOOMED;
     }
     if !(factor.is_finite() && factor > 0.0 && x.is_finite() && y.is_finite()) {
@@ -113,7 +136,7 @@ pub fn zoom_by(content: Size, view: Size, zoom: Zoom, factor: f64, x: f64, y: f6
 
 /// Zooms in by `steps` keyboard steps (out if negative) around the view's
 /// centre.
-pub fn step_zoom(content: Size, view: Size, zoom: Zoom, steps: i32) -> Zoom {
+pub fn step_zoom(content: Size, view: View, zoom: Zoom, steps: i32) -> Zoom {
     zoom_by(content, view, zoom, ZOOM_STEP.powi(steps), view.width / 2.0, view.height / 2.0)
 }
 
@@ -121,8 +144,8 @@ pub fn step_zoom(content: Size, view: Size, zoom: Zoom, steps: i32) -> Zoom {
 /// edge never comes inside the view's, and content smaller than the view
 /// stays centred. Call it with no movement after the view or content
 /// changes size, to bring the pan back within the new limits.
-pub fn pan_by(content: Size, view: Size, zoom: Zoom, dx: f64, dy: f64) -> Zoom {
-    if !usable(content) || !usable(view) {
+pub fn pan_by(content: Size, view: View, zoom: Zoom, dx: f64, dy: f64) -> Zoom {
+    if !usable(content, view) {
         return UNZOOMED;
     }
     let dx = if dx.is_finite() { dx } else { 0.0 };
@@ -130,7 +153,7 @@ pub fn pan_by(content: Size, view: Size, zoom: Zoom, dx: f64, dy: f64) -> Zoom {
     clamp(content, view, Zoom { pan_x: zoom.pan_x + dx, pan_y: zoom.pan_y + dy, ..zoom })
 }
 
-fn clamp(content: Size, view: Size, zoom: Zoom) -> Zoom {
+fn clamp(content: Size, view: View, zoom: Zoom) -> Zoom {
     let scale = if zoom.scale.is_finite() { zoom.scale.clamp(MIN_ZOOM, MAX_ZOOM) } else { MIN_ZOOM };
     let fitted = fit(content, view);
     let limit_x = ((fitted.width * scale - view.width) / 2.0).max(0.0);
@@ -176,7 +199,11 @@ mod tests {
         Zoom { scale, pan_x, pan_y }
     }
 
-    const VIEW: Size = Size { width: 800.0, height: 600.0 };
+    const fn view(width: f64, height: f64) -> View {
+        View { width, height, media_size: MediaSize::NativeOrSmaller }
+    }
+
+    const VIEW: View = view(800.0, 600.0);
     // Fits the view as 800 x 400.
     const WIDE: Size = Size { width: 2000.0, height: 1000.0 };
 
@@ -201,13 +228,20 @@ mod tests {
     }
 
     #[test]
+    fn smaller_than_the_view_grows_when_asked_to() {
+        let view = View { media_size: MediaSize::FitWindow, ..VIEW };
+        assert_eq!(fit(size(200.0, 100.0), view), rect(0.0, 100.0, 800.0, 400.0));
+        assert_eq!(fit(WIDE, view), fit(WIDE, VIEW));
+    }
+
+    #[test]
     fn degenerate_sizes_give_an_empty_rect_and_no_zoom() {
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             for (content, view) in [
                 (size(bad, 100.0), VIEW),
                 (size(100.0, bad), VIEW),
-                (WIDE, size(bad, 600.0)),
-                (WIDE, size(800.0, bad)),
+                (WIDE, view(bad, 600.0)),
+                (WIDE, view(800.0, bad)),
             ] {
                 assert_eq!(fit(content, view), EMPTY);
                 assert_eq!(zoomed(content, view, zoom(2.0, 10.0, 10.0)), EMPTY);
@@ -311,10 +345,10 @@ mod tests {
         let before = zoom(2.0, 400.0, 100.0);
         // A wider view fits the content as 1000 x 500; at 2x it pans 500
         // sideways and 200 up or down within 1000 x 600.
-        assert_eq!(pan_by(WIDE, size(1000.0, 600.0), before, 0.0, 0.0), before);
+        assert_eq!(pan_by(WIDE, view(1000.0, 600.0), before, 0.0, 0.0), before);
         // A smaller view fits it as 400 x 200 in 400 x 600: 200 sideways,
         // none up or down.
-        assert_eq!(pan_by(WIDE, size(400.0, 600.0), before, 0.0, 0.0), zoom(2.0, 200.0, 0.0));
+        assert_eq!(pan_by(WIDE, view(400.0, 600.0), before, 0.0, 0.0), zoom(2.0, 200.0, 0.0));
     }
 
     #[test]

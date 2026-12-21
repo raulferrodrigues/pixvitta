@@ -24,6 +24,11 @@ rav1d = "1.1.0"
 # Without "memmap-fonts": font files are read, not mapped, so one changing
 # on disk can't crash the app.
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "svgz", "raster-images"] }
+# The library's file (library.rs).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Names cached thumbnails.
+sha2 = "0.10"
 
 [build-dependencies]
 # build.rs builds libde265 and libheif from the tarballs in vendor/ with

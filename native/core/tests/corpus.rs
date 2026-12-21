@@ -13,8 +13,9 @@ use std::process::ExitCode;
 use std::ptr;
 
 use pixvitta_core::{
-    pv_animation_next_frame, pv_animation_open, pv_animation_release, pv_folder_count, pv_folder_kind, pv_folder_open,
-    pv_folder_path, pv_folder_release, pv_image_decode, pv_image_release, PvAnimation, PvFolder, PvImage, PV_OK,
+    pv_animation_next_frame, pv_animation_open, pv_animation_release, pv_folder_count, pv_folder_kind, pv_folder_path,
+    pv_folder_release, pv_image_decode, pv_image_release, pv_library_close, pv_library_open, pv_library_scan,
+    pv_video_first_frame, PvAnimation, PvFolder, PvImage, PV_OK,
 };
 
 fn corpus() -> PathBuf {
@@ -237,6 +238,18 @@ fn check_video(path: &CStr, sample: &toml::Table) -> Result<(), String> {
         check_size(width, height, sample)?;
         check_duration(duration, sample)?;
     }
+    // The first frame, as thumbnails show it.
+    let mut image: *mut PvImage = ptr::null_mut();
+    let status = unsafe { pv_video_first_frame(path.as_ptr(), &mut image) };
+    if status != PV_OK {
+        return Err(format!("no picture of its first frame (error {status})"));
+    }
+    let picture = unsafe { take(image) };
+    check_size(picture.width as i64, picture.height as i64, sample)?;
+    let first = picture.rgba[..4].to_vec();
+    if picture.rgba.chunks_exact(4).all(|pixel| pixel == first) {
+        return Err("its first frame is a single colour".into());
+    }
     Ok(())
 }
 
@@ -256,7 +269,9 @@ fn check_scan(entries: &[toml::Value]) -> Vec<String> {
     unsafe {
         let path = CString::new(folder.clone().into_os_string().into_encoded_bytes()).unwrap();
         let mut handle: *mut PvFolder = ptr::null_mut();
-        let status = pv_folder_open(path.as_ptr(), &mut handle);
+        let library = pv_library_open(ptr::null());
+        let status = pv_library_scan(library, path.as_ptr(), &mut handle);
+        pv_library_close(library);
         if status != PV_OK {
             println!("FAIL      scan/: does not open (error {status})");
             return vec!["scan/".into()];

@@ -33,14 +33,22 @@ struct Wakeup {
 
 unsafe impl Send for Wakeup {}
 
-/// Where playback is, in seconds. Both are 0 until a loaded file starts
-/// playing, and the duration also while it isn't known. Matches `pv_playback` in
-/// pixvitta.h.
+/// Matches `pv_playback` in pixvitta.h.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Playback {
+    /// In seconds. Both are 0 until a loaded file starts playing, and the
+    /// duration also while it isn't known.
     pub position: f64,
     pub duration: f64,
+    /// The size the video is meant to be shown at. 0 until it starts.
+    pub width: u32,
+    pub height: u32,
+    pub paused: bool,
+    /// It stopped at its end.
+    pub ended: bool,
+    /// The file can't be played.
+    pub failed: bool,
 }
 
 /// What mpv has reported.
@@ -64,6 +72,8 @@ pub struct Player {
 // Ids of the observed properties, returned with each change.
 const POSITION: u64 = 1;
 const DURATION: u64 = 2;
+const PAUSED: u64 = 3;
+const ENDED: u64 = 4;
 
 pub struct Renderer {
     context: *mut mpv::RenderContext,
@@ -106,8 +116,13 @@ impl Player {
             if mpv::mpv_initialize(handle) < 0 {
                 return None;
             }
-            for (id, name) in [(POSITION, c"time-pos"), (DURATION, c"duration")] {
-                if mpv::mpv_observe_property(handle, id, name.as_ptr(), mpv::FORMAT_DOUBLE) < 0 {
+            for (id, name, format) in [
+                (POSITION, c"time-pos", mpv::FORMAT_DOUBLE),
+                (DURATION, c"duration", mpv::FORMAT_DOUBLE),
+                (PAUSED, c"pause", mpv::FORMAT_FLAG),
+                (ENDED, c"eof-reached", mpv::FORMAT_FLAG),
+            ] {
+                if mpv::mpv_observe_property(handle, id, name.as_ptr(), format) < 0 {
                     return None;
                 }
             }
@@ -138,9 +153,9 @@ impl Player {
         }
     }
 
-    pub fn load(&self, path: &CStr) -> bool {
+    pub fn load(&self, path: &CStr, paused: bool) -> bool {
         self.leave_file();
-        self.set(c"pause", c"no") && self.command(&[c"loadfile", path, c"replace"])
+        self.pause(paused) && self.command(&[c"loadfile", path, c"replace"])
     }
 
     pub fn stop(&self) -> bool {
@@ -155,14 +170,36 @@ impl Player {
         let mut reported = self.lock_reported();
         reported.opened = false;
         reported.started = false;
+        reported.playback.ended = false;
+        reported.playback.failed = false;
     }
 
+    /// Playing a video that stopped at its end starts it again.
     pub fn set_paused(&self, paused: bool) -> bool {
-        self.set(c"pause", if paused { c"yes" } else { c"no" })
+        if !paused && self.playback().ended && !self.seek(0.0) {
+            return false;
+        }
+        self.pause(paused)
+    }
+
+    fn pause(&self, paused: bool) -> bool {
+        // Takes in what mpv has already reported, so it can't undo this.
+        self.playback();
+        let done = self.set(c"pause", if paused { c"yes" } else { c"no" });
+        if done {
+            self.lock_reported().playback.paused = paused;
+        }
+        done
+    }
+
+    /// Whether a video starts again at its end, or stops there.
+    pub fn set_looping(&self, looping: bool) -> bool {
+        self.set(c"loop-file", if looping { c"inf" } else { c"no" })
     }
 
     /// Where playback is now. Call it after a wake-up: it takes in what mpv
-    /// has reported since the last call, and never waits for mpv.
+    /// has reported since the last call. It asks mpv itself only for a new
+    /// video's size, when that video starts.
     pub fn playback(&self) -> Playback {
         let mut reported = self.lock_reported();
         loop {
@@ -171,26 +208,61 @@ impl Player {
             let event = unsafe { &*mpv::mpv_wait_event(self.core.0, 0.0) };
             match event.event_id {
                 mpv::EVENT_NONE if reported.started => return reported.playback,
-                mpv::EVENT_NONE => return Playback::default(),
+                mpv::EVENT_NONE => {
+                    let Playback { paused, failed, .. } = reported.playback;
+                    return Playback { paused, failed, ..Playback::default() };
+                }
                 mpv::EVENT_START_FILE => reported.opened = true,
+                mpv::EVENT_END_FILE => {
+                    let end = unsafe { &*(event.data as *const mpv::EventEndFile) };
+                    if reported.opened && end.reason == mpv::END_FILE_REASON_ERROR {
+                        reported.started = false;
+                        reported.playback.failed = true;
+                    }
+                }
                 // Before that, it is a seek finishing in the previous file.
-                mpv::EVENT_PLAYBACK_RESTART => reported.started = reported.opened,
+                mpv::EVENT_PLAYBACK_RESTART if reported.opened && !reported.started => {
+                    reported.started = true;
+                    self.read_size(&mut reported.playback);
+                }
+                mpv::EVENT_VIDEO_RECONFIG if reported.started => self.read_size(&mut reported.playback),
                 mpv::EVENT_PROPERTY_CHANGE => {
                     let property = unsafe { &*(event.data as *const mpv::EventProperty) };
-                    let value = if property.format == mpv::FORMAT_DOUBLE {
-                        unsafe { *(property.data as *const f64) }.max(0.0)
-                    } else {
-                        0.0
+                    let number = match property.format {
+                        mpv::FORMAT_DOUBLE => unsafe { *(property.data as *const f64) }.max(0.0),
+                        _ => 0.0,
                     };
+                    let flag = property.format == mpv::FORMAT_FLAG && unsafe { *(property.data as *const c_int) } != 0;
                     match event.reply_userdata {
-                        POSITION => reported.playback.position = value,
-                        DURATION => reported.playback.duration = value,
+                        POSITION => reported.playback.position = number,
+                        DURATION => reported.playback.duration = number,
+                        PAUSED => reported.playback.paused = flag,
+                        ENDED => reported.playback.ended = flag,
                         _ => {}
                     }
                 }
                 _ => {}
             }
         }
+    }
+
+    /// Asked for rather than observed: mpv reports changes, so a video the
+    /// size of the previous one would get none, and one of another size
+    /// would first be shown in the shape of the previous one.
+    fn read_size(&self, playback: &mut Playback) {
+        let side = |name| u32::try_from(self.number(name)).unwrap_or(0);
+        let (width, height) = (side(c"video-out-params/dw"), side(c"video-out-params/dh"));
+        // mpv turns the picture as it draws it.
+        let turned = self.number(c"video-out-params/rotate") % 180 == 90;
+        (playback.width, playback.height) = if turned { (height, width) } else { (width, height) };
+    }
+
+    /// 0 if the property has no value.
+    fn number(&self, name: &CStr) -> i64 {
+        let mut value = 0i64;
+        let data = (&mut value as *mut i64).cast();
+        unsafe { mpv::mpv_get_property(self.core.0, name.as_ptr(), mpv::FORMAT_INT64, data) };
+        value
     }
 
     /// Moves to `position` seconds, exactly rather than to a keyframe. mpv
@@ -436,10 +508,12 @@ mod tests {
         }
     }
 
-    /// Loads a sample of 2 seconds at 10 frames a second, paused.
+    /// 2 seconds at 10 frames a second.
+    const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../corpus/samples/video/h264.mp4");
+
+    /// Loads the sample, paused.
     fn load_sample(player: &Player, wakeups: &Receiver<()>) {
-        let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../corpus/samples/video/h264.mp4");
-        assert!(player.load(&CString::new(sample).unwrap()) && player.set_paused(true));
+        assert!(player.load(&CString::new(SAMPLE).unwrap(), true));
         wait_for(player, wakeups, |playback| near(playback.duration, 2.0));
     }
 
@@ -474,10 +548,45 @@ mod tests {
         assert!(near(player.playback().position, 0.0));
 
         assert!(player.stop());
-        assert_eq!(player.playback(), Playback::default());
+        let nothing = Playback { paused: true, ..Playback::default() };
+        assert_eq!(player.playback(), nothing);
         // With no file there is nowhere to move.
         assert!(player.seek(1.0));
-        assert_eq!(player.playback(), Playback::default());
+        assert_eq!(player.playback(), nothing);
+    }
+
+    #[test]
+    fn a_video_that_does_not_loop_stops_at_its_end_and_plays_again() {
+        let (sender, wakeups) = channel();
+        let player = silent_player(&sender);
+        assert!(player.set_looping(false));
+        load_sample(&player, &wakeups);
+        assert!(player.playback().paused);
+        assert!(player.seek(1.8) && player.set_paused(false));
+        wait_for(&player, &wakeups, |playback| playback.ended && playback.paused);
+        assert!(player.set_paused(false));
+        wait_for(&player, &wakeups, |playback| !playback.ended && !playback.paused && playback.position > 0.2);
+        assert!(player.playback().position < 1.5);
+    }
+
+    #[test]
+    fn reports_a_file_it_cannot_play() {
+        let (sender, wakeups) = channel();
+        let player = silent_player(&sender);
+        assert!(player.load(c"/nowhere/missing.mp4", false));
+        wait_for(&player, &wakeups, |playback| playback.failed);
+        load_sample(&player, &wakeups);
+        assert!(!player.playback().failed);
+    }
+
+    #[test]
+    fn reports_the_size_of_a_video_as_it_starts() {
+        let (sender, wakeups) = channel();
+        let player = silent_player(&sender);
+        load_sample(&player, &wakeups);
+        let Playback { width, height, .. } = player.playback();
+        let frame = crate::video_frame::decode(std::path::Path::new(SAMPLE)).ok().unwrap();
+        assert_eq!((width, height), (frame.width, frame.height));
     }
 
     #[test]

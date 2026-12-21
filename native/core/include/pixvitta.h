@@ -30,10 +30,102 @@ enum {
     PV_ERROR_UNSUPPORTED = -3,
     PV_ERROR_DECODE = -4,
     PV_ERROR_MPV = -5,
+    PV_ERROR_NOT_FOUND = -6,
 };
 
 /* A static string. Never free it. */
 const char *pv_error_string(int code);
+
+/* Library ---------------------------------------------------------------- */
+
+/* What the app remembers between runs: its settings, what each folder
+ * overrides, and the recent folders. */
+
+/* The order a folder's files are in. */
+typedef enum pv_file_order {
+    PV_ORDER_NAME = 0, /* natural: 2 before 10 */
+    PV_ORDER_KIND = 1,
+    PV_ORDER_LAST_OPENED = 2,
+    PV_ORDER_DATE_ADDED = 3,
+    PV_ORDER_DATE_MODIFIED = 4,
+    PV_ORDER_DATE_CREATED = 5,
+    PV_ORDER_SIZE = 6,
+    PV_ORDER_RANDOM = 7,
+} pv_file_order;
+
+typedef enum pv_layout {
+    PV_LAYOUT_CLASSIC = 0,
+    PV_LAYOUT_IMMERSIVE = 1,
+} pv_layout;
+
+typedef enum pv_view_mode {
+    PV_VIEW_SINGLE = 0,
+    PV_VIEW_CONTINUOUS = 1,
+} pv_view_mode;
+
+typedef enum pv_media_size {
+    PV_MEDIA_NATIVE_OR_SMALLER = 0, /* never scaled up */
+    PV_MEDIA_FIT_WINDOW = 1,        /* scaled up to fill the view too */
+} pv_media_size;
+
+typedef struct pv_settings {
+    int file_order; /* a pv_file_order */
+    int layout;     /* a pv_layout */
+    int media_size; /* a pv_media_size */
+    int view_mode;  /* a pv_view_mode */
+    bool reverse_file_order;
+    bool include_hidden;
+    bool wrap_navigation; /* going past either end comes back at the other */
+    bool auto_hide_controls;
+    bool video_controls;
+    bool video_autoplay;
+    bool video_loop;
+    bool video_muted;
+    double video_volume; /* from 0 to 1 */
+} pv_settings;
+
+typedef struct pv_library pv_library;
+typedef struct pv_folder pv_folder;
+
+/* Reads the library from the app's configuration folder, which need not
+ * exist. Whatever is missing or damaged there has its default. NULL keeps
+ * the library in memory only. */
+pv_library *pv_library_open(const char *config_directory);
+/* Closing does not save. */
+void pv_library_close(pv_library *library);
+/* Writes what has changed since the last save, if anything has. Nothing else
+ * writes, so call it soon after a change and before closing. */
+int pv_library_save(pv_library *library);
+
+/* The settings in effect: the app's, with what the open folder remembers on
+ * top. */
+void pv_library_settings(const pv_library *library, pv_settings *out);
+/* Takes on the settings that differ from the ones in effect. File order,
+ * layout, media size and view mode are also remembered by the open folder.
+ * Changing how files are listed doesn't change the open pv_folder: call
+ * pv_library_rescan. */
+int pv_library_change_settings(pv_library *library, const pv_settings *settings);
+
+/* Lists the media files at the top level of a folder, in the order that
+ * folder remembers. The path may also be a file: its folder is listed, with
+ * the file selected. It changes nothing in the library, so it can run on any
+ * thread, and its result can be dropped; pass it to pv_library_show to open
+ * it. PV_ERROR_NOT_FOUND if the path doesn't exist, PV_ERROR_UNSUPPORTED for
+ * a file that is not an image or a video. */
+int pv_library_scan(const pv_library *library, const char *path, pv_folder **out);
+/* Lists an open folder again, with the settings now in effect. The file at
+ * `index` stays selected, or the one that takes its place if it is gone. */
+int pv_library_rescan(const pv_library *library, const pv_folder *folder, size_t index,
+                      pv_folder **out);
+/* Makes a scanned folder the open one: its settings take effect, and it
+ * becomes the most recent folder. The library doesn't keep the pointer. */
+void pv_library_show(pv_library *library, const pv_folder *folder);
+
+/* The folders opened before, newest first. */
+size_t pv_library_recent_count(const pv_library *library);
+/* NULL out of range. Valid until the list changes. */
+const char *pv_library_recent_path(const pv_library *library, size_t index);
+void pv_library_forget_recent(pv_library *library, size_t index);
 
 /* Folders ---------------------------------------------------------------- */
 
@@ -42,19 +134,24 @@ typedef enum pv_media_kind {
     PV_MEDIA_VIDEO = 2,
 } pv_media_kind;
 
-typedef struct pv_folder pv_folder;
+/* A pv_folder is a snapshot from pv_library_scan or pv_library_rescan; it
+ * does not follow changes on disk. All calls are safe from any thread. */
 
-/* Lists the media files at the top level of a folder, in natural name order.
- * Hidden files are skipped. The list is a snapshot; it does not follow
- * changes on disk. */
-int pv_folder_open(const char *path, pv_folder **out);
+/* The folder's absolute path. */
+const char *pv_folder_location(const pv_folder *folder);
 size_t pv_folder_count(const pv_folder *folder);
+/* The file to show first. 0 in an empty folder. */
+size_t pv_folder_selected(const pv_folder *folder);
 /* Owned by the folder; valid until pv_folder_release. NULL out of range. */
 const char *pv_folder_path(const pv_folder *folder, size_t index);
+/* Differs between versions of a file with the same path. */
+uint64_t pv_folder_stamp(const pv_folder *folder, size_t index);
 /* A pv_media_kind, or 0 out of range. The first call for an entry may
  * read its header. Unambiguous content takes precedence over the extension.
- * Call when about to show a file. Safe to call from any thread. */
+ * Call when about to show a file. */
 int pv_folder_kind(const pv_folder *folder, size_t index);
+/* The kind as far as it is known without reading the file. For lists. */
+int pv_folder_listed_kind(const pv_folder *folder, size_t index);
 void pv_folder_release(pv_folder *folder);
 
 /* Images ----------------------------------------------------------------- */
@@ -71,8 +168,32 @@ typedef struct pv_image {
 /* Decodes a still image (the first frame of an animated one). Safe to call
  * from any thread. */
 int pv_image_decode(const char *path, pv_image **out);
+/* Decodes the first frame of a video, turned upright. It starts a decoder of
+ * its own, so it takes longer than an image. Safe to call from any thread, but
+ * libmpv needs LC_NUMERIC set to "C". */
+int pv_video_first_frame(const char *path, pv_image **out);
 /* Frees the pixels. Call it from any thread once the UI is done with them. */
 void pv_image_release(pv_image *image);
+
+/* Thumbnails ------------------------------------------------------------- */
+
+typedef struct pv_thumbnailer pv_thumbnailer;
+
+typedef struct pv_thumbnail {
+    pv_image *image;                      /* release it with pv_image_release */
+    uint32_t source_width, source_height; /* of the image or video itself */
+} pv_thumbnail;
+
+/* Keeps thumbnails in the given folder, which need not exist, within a size
+ * limit. NULL keeps none. */
+pv_thumbnailer *pv_thumbnailer_create(const char *cache_directory);
+void pv_thumbnailer_release(pv_thumbnailer *thumbnailer);
+/* A small picture of an image or a video, from the cache or made now. A file
+ * that has changed gets a new one. With `only_cached` it never decodes the
+ * file: PV_ERROR_NOT_FOUND if there is no thumbnail yet. Safe to call from
+ * several threads at once. */
+int pv_thumbnailer_load(const pv_thumbnailer *thumbnailer, const char *path, bool only_cached,
+                        pv_thumbnail *out);
 
 /* Animations ------------------------------------------------------------- */
 
@@ -120,33 +241,39 @@ typedef struct pv_zoom {
     double scale, pan_x, pan_y;
 } pv_zoom;
 
-/* Where content of the given size is drawn in a view of the given size:
- * scaled down to fit with its aspect ratio kept, never scaled up, and
+/* The area content is shown in. */
+typedef struct pv_view {
+    double width, height;
+    int media_size; /* a pv_media_size */
+} pv_view;
+
+/* Where content of the given size is drawn in a view: scaled down to fit with
+ * its aspect ratio kept, scaled up only with PV_MEDIA_FIT_WINDOW, and
  * centred. If any size is zero, negative, NaN or infinite, the result is an
  * empty rect at the origin, and the zoom calls below return {1, 0, 0}. */
-pv_rect pv_view_fit(pv_size content, pv_size view);
+pv_rect pv_view_fit(pv_size content, pv_view view);
 
 /* Where content is drawn at the given zoom: the fit, scaled around the
  * view's centre and moved by the pan. */
-pv_rect pv_view_zoomed(pv_size content, pv_size view, pv_zoom zoom);
+pv_rect pv_view_zoomed(pv_size content, pv_view view, pv_zoom zoom);
 
 /* Multiplies the zoom by `factor`, kept between 1 and 10, so that the
  * content under the point (x, y) of the view stays there, as far as the pan
  * limits allow. Zoom by wheel or pinch around the pointer. A factor that is
  * not finite and positive, or a point that is not finite, only keeps the
  * zoom within its limits. */
-pv_zoom pv_view_zoom_by(pv_size content, pv_size view, pv_zoom zoom, double factor, double x,
+pv_zoom pv_view_zoom_by(pv_size content, pv_view view, pv_zoom zoom, double factor, double x,
                         double y);
 
 /* Moves the content by (dx, dy), stopping where its edge would come inside
  * the view's; content narrower or shorter than the view stays centred that
  * way. Call it with (0, 0) when the view or the content changes size, to
  * bring the pan back within the new limits. */
-pv_zoom pv_view_pan_by(pv_size content, pv_size view, pv_zoom zoom, double dx, double dy);
+pv_zoom pv_view_pan_by(pv_size content, pv_view view, pv_zoom zoom, double dx, double dy);
 
 /* Zooms in by `steps` keyboard steps (out if negative) around the view's
  * centre. */
-pv_zoom pv_view_step_zoom(pv_size content, pv_size view, pv_zoom zoom, int steps);
+pv_zoom pv_view_step_zoom(pv_size content, pv_view view, pv_zoom zoom, int steps);
 
 /* The zoom factors for pv_view_zoom_by from a wheel turn of `notches` (Qt's
  * angle delta divided by 120) and from a touchpad scroll of `pixels`,
@@ -154,6 +281,30 @@ pv_zoom pv_view_step_zoom(pv_size content, pv_size view, pv_zoom zoom, int steps
  * the device splits it into events. */
 double pv_view_wheel_zoom_factor(double notches);
 double pv_view_touchpad_zoom_factor(double pixels);
+
+/* Continuous scroll ------------------------------------------------------ */
+
+/* Lays a folder's items out in one column, one under another, for a view
+ * that scrolls through them. An item's height is a guess until its size is
+ * set, so setting one moves the items below it: keep the item on screen in
+ * place by moving the scroll position along. One thread at a time. */
+typedef struct pv_scroll pv_scroll;
+
+/* Doesn't keep the folder. NULL makes an empty one. */
+pv_scroll *pv_scroll_create(const pv_folder *folder);
+void pv_scroll_release(pv_scroll *scroll);
+/* `column` is how much of the width the column takes, from 0.3 to 1. */
+void pv_scroll_set_view(pv_scroll *scroll, double width, double column, int media_size);
+/* An item's own size, once known. */
+void pv_scroll_set_item_size(pv_scroll *scroll, size_t index, pv_size size);
+/* Of the whole column. */
+double pv_scroll_height(const pv_scroll *scroll);
+/* Where an item is, from the top of the column. */
+pv_rect pv_scroll_item(const pv_scroll *scroll, size_t index);
+/* The item at a height, or the nearest one. */
+size_t pv_scroll_item_at(const pv_scroll *scroll, double y);
+/* The column made wider by `steps` keyboard steps (narrower if negative). */
+double pv_scroll_step_column(double column, int steps);
 
 /* Video ------------------------------------------------------------------ */
 
@@ -174,26 +325,36 @@ void pv_player_destroy(pv_player *player);
 typedef void (*pv_wakeup_fn)(void *ctx);
 void pv_player_set_wakeup_callback(pv_player *player, pv_wakeup_fn callback, void *ctx);
 
-/* Starts playing a file from the beginning, unpaused, looping. Create the
- * player's renderer first: libmpv drops the video track of a file loaded
+/* Loads a file from its beginning, playing or paused on its first frame.
+ * Create the player's renderer first: libmpv drops the video track of a file loaded
  * while it has none, and plays its sound only. */
-int pv_player_load(pv_player *player, const char *path);
+int pv_player_load(pv_player *player, const char *path, bool paused);
 int pv_player_stop(pv_player *player);
+/* Unpausing a video that ended plays it again from the beginning. */
 int pv_player_set_paused(pv_player *player, bool paused);
+/* Whether videos start again at their end, which they do unless told not to.
+ * One that doesn't pauses on its last frame. Stays as set when another file
+ * loads. */
+int pv_player_set_looping(pv_player *player, bool looping);
 
-/* Where playback is, in seconds. Both are 0 until a loaded file starts
- * playing, and duration also while it isn't known. */
 typedef struct pv_playback {
+    /* In seconds. Both are 0 until a loaded file starts playing, and duration
+     * also while it isn't known. */
     double position, duration;
+    /* The size the video is meant to be shown at. 0 until it starts. */
+    uint32_t width, height;
+    bool paused;
+    bool ended;  /* paused at its end */
+    bool failed; /* the file can't be played */
 } pv_playback;
 
-/* The state as of the last wake-up. Never waits for the player. */
+/* The state as of the last wake-up. */
 int pv_player_playback(pv_player *player, pv_playback *out);
 
 /* Move playback to a position, or by a number of seconds (back if negative),
  * exactly rather than to a keyframe. Moving before the start goes to the
- * start; moving past the end starts again from the beginning, or shows the
- * last frame while paused. They return before the player has moved, and do
+ * start; moving past the end starts again from the beginning when looping, or
+ * shows the last frame while paused. They return before the player has moved, and do
  * nothing while no file is loaded. pv_player_playback gives the position of
  * a pv_player_seek at once. A drag can send one for every movement. */
 int pv_player_seek(pv_player *player, double position);
