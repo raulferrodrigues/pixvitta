@@ -210,7 +210,12 @@ impl Player {
             // the lock keeps to one thread at a time.
             let event = unsafe { &*mpv::mpv_wait_event(self.core.0, 0.0) };
             match event.event_id {
-                mpv::EVENT_NONE if reported.started => return reported.playback,
+                mpv::EVENT_NONE if reported.started => {
+                    let playback = reported.playback;
+                    // mpv stays at the start of the last frame.
+                    let position = if playback.ended { playback.duration } else { playback.position };
+                    return Playback { position, ..playback };
+                }
                 mpv::EVENT_NONE => {
                     let Playback { paused, failed, .. } = reported.playback;
                     return Playback { paused, failed, ..Playback::default() };
@@ -567,6 +572,7 @@ mod tests {
         assert!(player.playback().paused);
         assert!(player.seek(1.8) && player.set_paused(false));
         wait_for(&player, &wakeups, |playback| playback.ended && playback.paused);
+        assert_eq!(player.playback().position, player.playback().duration);
         assert!(player.set_paused(false));
         wait_for(&player, &wakeups, |playback| !playback.ended && !playback.paused && playback.position > 0.2);
         assert!(player.playback().position < 1.5);
