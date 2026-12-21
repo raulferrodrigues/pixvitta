@@ -3,7 +3,8 @@
 The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-plan.md).
 For now it is a thin slice: open a folder, show its images fitted to the
 window (scaled down, never up; animated GIF and WebP play), step through
-them, and play videos through libmpv. What is known to be missing or wrong
+them, and play videos through libmpv, with controls to seek and set the
+volume. What is known to be missing or wrong
 is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
@@ -85,7 +86,10 @@ Run it on a folder:
 native/linux/build/pixvitta path/to/folder
 ```
 
-Left and Right step through the files, and Space plays or pauses a video.
+Left and Right step through the files. Space, K or a click plays or pauses a
+video, and J and L go back and forward 5 seconds. The bar over the video has
+the volume and a seek bar; it fades while the video plays and the pointer
+rests.
 To zoom an image, pinch on the touchpad, hold Ctrl and turn the wheel, or
 press Ctrl+= or Ctrl+-. Once zoomed in, drag or use the wheel to pan.
 

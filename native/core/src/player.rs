@@ -8,7 +8,7 @@
 //! before the core; the shared `Arc` guarantees that.
 
 use crate::mpv;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
@@ -33,10 +33,25 @@ struct Wakeup {
 
 unsafe impl Send for Wakeup {}
 
+/// Where playback is, in seconds. Both are 0 while no file is loaded, and
+/// the duration also while it isn't known. Matches `pv_playback` in
+/// pixvitta.h.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Playback {
+    pub position: f64,
+    pub duration: f64,
+}
+
 pub struct Player {
     core: Arc<Core>,
     wakeup: Arc<Mutex<Wakeup>>,
+    playback: Mutex<Playback>,
 }
+
+// Ids of the observed properties, returned with each change.
+const POSITION: u64 = 1;
+const DURATION: u64 = 2;
 
 pub struct Renderer {
     context: *mut mpv::RenderContext,
@@ -79,20 +94,36 @@ impl Player {
             if mpv::mpv_initialize(handle) < 0 {
                 return None;
             }
+            for (id, name) in [(POSITION, c"time-pos"), (DURATION, c"duration")] {
+                if mpv::mpv_observe_property(handle, id, name.as_ptr(), mpv::FORMAT_DOUBLE) < 0 {
+                    return None;
+                }
+            }
+            let wakeup = Arc::new(Mutex::new(Wakeup {
+                callback: None,
+                ctx: ptr::null_mut(),
+            }));
+            // The pointer stays valid because whichever of the player and the
+            // renderer drops the mpv core last still holds this Arc then.
+            mpv::mpv_set_wakeup_callback(handle, Some(on_wakeup), Arc::as_ptr(&wakeup) as *mut c_void);
             Some(Player {
                 core,
-                wakeup: Arc::new(Mutex::new(Wakeup {
-                    callback: None,
-                    ctx: ptr::null_mut(),
-                })),
+                wakeup,
+                playback: Mutex::new(Playback::default()),
             })
         }
     }
 
+    /// Also calls a new callback once. mpv wakes a client up only once until
+    /// its events are read, so a wake-up from before the callback was set
+    /// would otherwise be the last.
     pub fn set_wakeup(&self, callback: Option<WakeupCallback>, ctx: *mut c_void) {
         let mut wakeup = self.wakeup.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         wakeup.callback = callback;
         wakeup.ctx = ctx;
+        if let Some(callback) = callback {
+            unsafe { callback(ctx) };
+        }
     }
 
     pub fn load(&self, path: &CStr) -> bool {
@@ -107,14 +138,84 @@ impl Player {
         self.set(c"pause", if paused { c"yes" } else { c"no" })
     }
 
+    /// Where playback is now. Call it after a wake-up: it takes in what mpv
+    /// has reported since the last call, and never waits for mpv.
+    pub fn playback(&self) -> Playback {
+        let mut playback = self.playback.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            // The event is valid until the next mpv_wait_event call, which
+            // the lock keeps to one thread at a time.
+            let event = unsafe { &*mpv::mpv_wait_event(self.core.0, 0.0) };
+            match event.event_id {
+                mpv::EVENT_NONE => return *playback,
+                mpv::EVENT_PROPERTY_CHANGE => {
+                    let property = unsafe { &*(event.data as *const mpv::EventProperty) };
+                    let value = if property.format == mpv::FORMAT_DOUBLE {
+                        unsafe { *(property.data as *const f64) }.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    match event.reply_userdata {
+                        POSITION => playback.position = value,
+                        DURATION => playback.duration = value,
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Moves to `position` seconds, exactly rather than to a keyframe. mpv
+    /// skips seeks it falls behind on, so a drag can send one per movement.
+    pub fn seek(&self, position: f64) -> bool {
+        // mpv counts a negative time from the end.
+        self.seek_command(if position < 0.0 { 0.0 } else { position }, c"absolute+exact")
+    }
+
+    /// Moves by `seconds`, back if negative, stopping at the start. Seeks
+    /// sent in quick succession add up.
+    pub fn seek_by(&self, seconds: f64) -> bool {
+        self.seek_command(seconds, c"relative+exact")
+    }
+
+    fn seek_command(&self, seconds: f64, flags: &CStr) -> bool {
+        if !seconds.is_finite() {
+            return false;
+        }
+        let seconds = CString::new(format!("{seconds:.6}")).unwrap();
+        self.command_async(&[c"seek", &seconds, flags])
+    }
+
+    /// `volume` goes from 0 to 1. mpv follows a cubic curve, so equal steps
+    /// sound about equal. It stays set for the files loaded later, as muting
+    /// does.
+    pub fn set_volume(&self, volume: f64) -> bool {
+        if !volume.is_finite() {
+            return false;
+        }
+        let percent = CString::new(format!("{:.3}", volume.clamp(0.0, 1.0) * 100.0)).unwrap();
+        self.set(c"volume", &percent)
+    }
+
+    pub fn set_muted(&self, muted: bool) -> bool {
+        self.set(c"mute", if muted { c"yes" } else { c"no" })
+    }
+
     fn set(&self, name: &CStr, value: &CStr) -> bool {
         unsafe { mpv::mpv_set_property_string(self.core.0, name.as_ptr(), value.as_ptr()) >= 0 }
     }
 
     fn command(&self, args: &[&CStr]) -> bool {
-        let mut pointers: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
-        pointers.push(ptr::null());
+        let mut pointers = argument_pointers(args);
         unsafe { mpv::mpv_command(self.core.0, pointers.as_mut_ptr()) >= 0 }
+    }
+
+    /// Queues a command without waiting for mpv to run it. Returns whether it
+    /// was queued, not whether it worked.
+    fn command_async(&self, args: &[&CStr]) -> bool {
+        let mut pointers = argument_pointers(args);
+        unsafe { mpv::mpv_command_async(self.core.0, 0, pointers.as_mut_ptr()) >= 0 }
     }
 
     /// Must run on the UI's render thread with its OpenGL context current.
@@ -165,12 +266,12 @@ impl Player {
             if mpv::mpv_render_context_create(&mut context, self.core.0, params.as_mut_ptr()) < 0 || context.is_null() {
                 return None;
             }
-            // mpv calls this from its own threads. It is the core's one
-            // wake-up callback: it carries no data and only asks the UI to
-            // redraw. The pointer stays valid because the renderer holds the
-            // Arc until the render context is freed.
+            // mpv calls this from its own threads when a frame is ready. It is
+            // the same wake-up as for playback changes. The pointer stays
+            // valid because the renderer holds the Arc until the render
+            // context is freed.
             let wakeup = Arc::as_ptr(&self.wakeup) as *mut c_void;
-            mpv::mpv_render_context_set_update_callback(context, Some(on_render_update), wakeup);
+            mpv::mpv_render_context_set_update_callback(context, Some(on_wakeup), wakeup);
         }
         Some(Renderer {
             context,
@@ -190,7 +291,14 @@ impl Drop for Player {
     }
 }
 
-unsafe extern "C" fn on_render_update(ctx: *mut c_void) {
+/// mpv takes a command as a null-terminated array of strings.
+fn argument_pointers(args: &[&CStr]) -> Vec<*const c_char> {
+    args.iter().map(|arg| arg.as_ptr()).chain([ptr::null()]).collect()
+}
+
+/// The core's one wake-up callback, called from mpv's threads. It carries no
+/// data; the UI redraws and asks for the playback state.
+unsafe extern "C" fn on_wakeup(ctx: *mut c_void) {
     let wakeup = &*(ctx as *const Mutex<Wakeup>);
     let wakeup = wakeup.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(callback) = wakeup.callback {
@@ -235,5 +343,88 @@ impl Drop for Renderer {
         // Runs before the fields drop, so the mpv core outlives its render
         // context, as libmpv requires.
         unsafe { mpv::mpv_render_context_free(self.context) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{channel, Sender};
+    use std::time::Duration;
+
+    unsafe extern "C" fn wake(ctx: *mut c_void) {
+        let _ = (*(ctx as *const Sender<()>)).send(());
+    }
+
+    fn property(player: &Player, name: &CStr) -> String {
+        extern "C" {
+            fn mpv_get_property_string(handle: *mut mpv::Handle, name: *const c_char) -> *mut c_char;
+            fn mpv_free(data: *mut c_void);
+        }
+        unsafe {
+            let value = mpv_get_property_string(player.core.0, name.as_ptr());
+            assert!(!value.is_null(), "{name:?} has no value");
+            let text = CStr::from_ptr(value).to_str().unwrap().to_string();
+            mpv_free(value.cast());
+            text
+        }
+    }
+
+    #[test]
+    fn reports_and_moves_the_position() {
+        let (sender, wakeups) = channel::<()>();
+        let player = Player::new().unwrap();
+        // No renderer here, and no sound on the machine running the tests.
+        assert!(player.set(c"vo", c"null") && player.set(c"ao", c"null"));
+        player.set_wakeup(Some(wake), &sender as *const Sender<()> as *mut c_void);
+        // Follows wake-ups, as a UI does, until the state is as expected. The
+        // timeout means mpv went quiet.
+        let wait_for = |expected: &dyn Fn(Playback) -> bool| loop {
+            let playback = player.playback();
+            if expected(playback) {
+                return;
+            }
+            if wakeups.recv_timeout(Duration::from_secs(20)).is_err() {
+                panic!("still at {playback:?}");
+            }
+        };
+        let near = |value: f64, expected: f64| (value - expected).abs() < 0.1;
+
+        assert_eq!(player.playback(), Playback::default());
+        // Two seconds long.
+        let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../corpus/samples/video/h264.mp4");
+        assert!(player.load(&CString::new(sample).unwrap()) && player.set_paused(true));
+        wait_for(&|playback| near(playback.duration, 2.0));
+
+        assert!(player.seek(1.5));
+        wait_for(&|playback| near(playback.position, 1.5));
+        assert!(player.seek_by(-0.5) && player.seek_by(-0.5));
+        wait_for(&|playback| near(playback.position, 0.5));
+        // Before the start is the start.
+        assert!(player.seek_by(-5.0));
+        wait_for(&|playback| near(playback.position, 0.0));
+        assert!(player.seek(1.0));
+        wait_for(&|playback| near(playback.position, 1.0));
+        assert!(!player.seek(f64::NAN));
+        // Past the end is the last frame, while paused.
+        assert!(player.seek_by(30.0));
+        wait_for(&|playback| playback.position > 1.8);
+
+        assert!(player.stop());
+        wait_for(&|playback| playback == Playback::default());
+    }
+
+    #[test]
+    fn volume_and_mute_outlive_the_file() {
+        let player = Player::new().unwrap();
+        assert!(player.set_volume(0.5) && player.set_muted(true));
+        assert!(player.stop());
+        assert_eq!(property(&player, c"volume"), "50.000000");
+        assert_eq!(property(&player, c"mute"), "yes");
+        // Out of range is the nearest end.
+        assert!(player.set_volume(7.0) && player.set_muted(false));
+        assert_eq!(property(&player, c"volume"), "100.000000");
+        assert_eq!(property(&player, c"mute"), "no");
+        assert!(!player.set_volume(f64::NAN));
     }
 }

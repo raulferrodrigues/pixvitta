@@ -77,12 +77,12 @@ VideoItem::VideoItem(QQuickItem *parent)
         qWarning("Could not start the video player: %s", pv_error_string(status));
         return;
     }
-    // The core's wake-up callback runs on libmpv's threads. It only asks the
-    // GUI thread for a redraw, which in turn has Qt call render().
+    // The core's wake-up callback runs on libmpv's threads, so it only passes
+    // the wake-up on to the GUI thread.
     pv_player_set_wakeup_callback(
         m_player,
         [](void *ctx) {
-            QMetaObject::invokeMethod(static_cast<VideoItem *>(ctx), &QQuickItem::update,
+            QMetaObject::invokeMethod(static_cast<VideoItem *>(ctx), &VideoItem::wake,
                                       Qt::QueuedConnection);
         },
         this);
@@ -91,6 +91,25 @@ VideoItem::VideoItem(QQuickItem *parent)
 VideoItem::~VideoItem()
 {
     pv_player_destroy(m_player);
+}
+
+// Takes in what the core has to show: a frame, which Qt draws by calling
+// render(), and where playback is.
+void VideoItem::wake()
+{
+    update();
+    pv_playback playback;
+    if (pv_player_playback(m_player, &playback) == PV_OK)
+        setPlayback(playback.position, playback.duration);
+}
+
+void VideoItem::setPlayback(double position, double duration)
+{
+    if (position == m_position && duration == m_duration)
+        return;
+    m_position = position;
+    m_duration = duration;
+    emit playbackChanged();
 }
 
 QQuickFramebufferObject::Renderer *VideoItem::createRenderer() const
@@ -140,4 +159,40 @@ void VideoItem::setPaused(bool paused)
     if (m_player)
         pv_player_set_paused(m_player, paused);
     emit pausedChanged();
+}
+
+void VideoItem::seek(double position)
+{
+    // Until a waiting load runs, the core still has the previous file.
+    if (!m_player || m_loadPending)
+        return;
+    pv_player_seek(m_player, position);
+    // Shown at once; the core reports the new position a moment later.
+    setPlayback(position, m_duration);
+}
+
+void VideoItem::seekBy(double seconds)
+{
+    if (m_player && !m_loadPending)
+        pv_player_seek_by(m_player, seconds);
+}
+
+void VideoItem::setVolume(double volume)
+{
+    if (volume == m_volume)
+        return;
+    m_volume = volume;
+    if (m_player)
+        pv_player_set_volume(m_player, volume);
+    emit volumeChanged();
+}
+
+void VideoItem::setMuted(bool muted)
+{
+    if (muted == m_muted)
+        return;
+    m_muted = muted;
+    if (m_player)
+        pv_player_set_muted(m_player, muted);
+    emit mutedChanged();
 }

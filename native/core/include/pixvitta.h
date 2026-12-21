@@ -167,9 +167,10 @@ int pv_player_create(pv_player **out);
 void pv_player_destroy(pv_player *player);
 
 /* Called from any thread, including the core's own, when the UI should wake
- * up; for now that only means a new video frame is ready to draw. It must
- * return quickly and must not call into the core: schedule the work on the
- * UI's own thread instead. NULL removes the callback. */
+ * up: a new video frame is ready to draw, or playback has moved. Redraw and
+ * call pv_player_playback. The callback must return quickly and must not call
+ * into the core: schedule the work on the UI's own thread instead. Setting a
+ * callback also calls it once. NULL removes it. */
 typedef void (*pv_wakeup_fn)(void *ctx);
 void pv_player_set_wakeup_callback(pv_player *player, pv_wakeup_fn callback, void *ctx);
 
@@ -179,6 +180,29 @@ void pv_player_set_wakeup_callback(pv_player *player, pv_wakeup_fn callback, voi
 int pv_player_load(pv_player *player, const char *path);
 int pv_player_stop(pv_player *player);
 int pv_player_set_paused(pv_player *player, bool paused);
+
+/* Where playback is, in seconds. Both are 0 while no file is loaded, and
+ * duration also while it isn't known. */
+typedef struct pv_playback {
+    double position, duration;
+} pv_playback;
+
+/* The state as of the last wake-up. Never waits for the player. */
+int pv_player_playback(pv_player *player, pv_playback *out);
+
+/* Move playback to a position, or by a number of seconds (back if negative),
+ * exactly rather than to a keyframe. Moving before the start goes to the
+ * start; moving past the end starts again from the beginning, or shows the
+ * last frame while paused. They return before the player has moved, and do
+ * nothing while no file is loaded. A drag can send one for every movement. */
+int pv_player_seek(pv_player *player, double position);
+int pv_player_seek_by(pv_player *player, double seconds);
+
+/* The volume goes from 0 to 1 and starts at 1; equal steps sound about equal.
+ * Volume and mute are the player's, not the file's: they stay as set when
+ * another file loads. */
+int pv_player_set_volume(pv_player *player, double volume);
+int pv_player_set_muted(pv_player *player, bool muted);
 
 /* Video is drawn with OpenGL into the UI's own framebuffer. The three
  * renderer calls must run on the UI's render thread with its OpenGL context

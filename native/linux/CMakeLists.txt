@@ -109,6 +109,7 @@ qt_add_qml_module(pixvitta
     RESOURCE_PREFIX /qt/qml
     QML_FILES
         qml/Main.qml
+        qml/VideoControls.qml
     SOURCES
         src/imageitem.h src/imageitem.cpp
         src/mediafolder.h src/mediafolder.cpp

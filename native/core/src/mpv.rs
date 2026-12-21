@@ -47,6 +47,29 @@ pub struct DrmParamsV2 {
     pub render_fd: c_int,
 }
 
+#[repr(C)]
+pub struct Event {
+    pub event_id: c_int,
+    pub error: c_int,
+    /// For a property change, the id given to `mpv_observe_property`.
+    pub reply_userdata: u64,
+    pub data: *mut c_void,
+}
+
+/// The `data` of an `EVENT_PROPERTY_CHANGE`. `format` is `FORMAT_NONE` and
+/// `data` null while the property has no value.
+#[repr(C)]
+pub struct EventProperty {
+    pub name: *const c_char,
+    pub format: c_int,
+    pub data: *mut c_void,
+}
+
+pub const EVENT_NONE: c_int = 0;
+pub const EVENT_PROPERTY_CHANGE: c_int = 22;
+
+pub const FORMAT_DOUBLE: c_int = 5;
+
 pub const PARAM_INVALID: c_int = 0;
 pub const PARAM_API_TYPE: c_int = 1;
 pub const PARAM_OPENGL_INIT_PARAMS: c_int = 2;
@@ -63,6 +86,14 @@ extern "C" {
     pub fn mpv_set_option_string(handle: *mut Handle, name: *const c_char, data: *const c_char) -> c_int;
     pub fn mpv_set_property_string(handle: *mut Handle, name: *const c_char, data: *const c_char) -> c_int;
     pub fn mpv_command(handle: *mut Handle, args: *mut *const c_char) -> c_int;
+    pub fn mpv_command_async(handle: *mut Handle, reply_userdata: u64, args: *mut *const c_char) -> c_int;
+    pub fn mpv_observe_property(handle: *mut Handle, id: u64, name: *const c_char, format: c_int) -> c_int;
+    pub fn mpv_wait_event(handle: *mut Handle, timeout: f64) -> *mut Event;
+    pub fn mpv_set_wakeup_callback(
+        handle: *mut Handle,
+        callback: Option<unsafe extern "C" fn(*mut c_void)>,
+        callback_ctx: *mut c_void,
+    );
     pub fn mpv_render_context_create(
         out: *mut *mut RenderContext,
         handle: *mut Handle,
