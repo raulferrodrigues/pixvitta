@@ -4,8 +4,7 @@ What is known to be missing or wrong in the native app as built so far. Each
 entry records the problem and the proposed direction, so it can be picked up
 without repeating the investigation. Steps of
 [the plan](../docs/native-app-plan.md#order) that have not been started (the
-macOS UI, web sources, downloads, thumbnails, packaging, updates) are not
-repeated here.
+macOS UI, web sources, downloads, packaging, updates) are not repeated here.
 
 Remove an entry when it is done.
 
@@ -21,21 +20,23 @@ audio-only `.ogg` is listed and has no picture. An MP4 audio file with a
 generic brand (`isom`, `mp42`) and no extension is listed as video too,
 because the brands can't tell them apart.
 
-## View
+## Linux interface
 
-### Only the default fit is in the core
+### Parts of the Electron app's interface that are missing
 
-`pv_view_fit` does the Electron app's default, "native or smaller": scaled
-down to fit, never up. The Electron app also has a "Fit window" setting
-(`mediaScaleMode` in `src/shared/settings.ts`) that scales small images up.
+- Mixes, which open several folders as one collection.
+- Interface zoom (Shift+Ctrl+= and Shift+Ctrl+-).
+- The glow around the media.
+- Translations. The text is wrapped in `qsTr`, but there are no
+  translation files.
+- Blur behind menus and dialogs. Qt's blur needs a newer version than 6.4,
+  so they are more opaque instead.
+- Ctrl and the wheel to change the column width in continuous scroll.
+  Ctrl+= and Ctrl+- do it.
 
-Proposed direction: a mode argument on `pv_view_fit` when settings reach
-the native app.
+### Touchscreens can't scroll or zoom
 
-### Scroll layout is not in the core yet
-
-The plan puts the item sizes for continuous scroll in the core, with tests,
-next to fitting, zoom and pan.
+The gestures are for a mouse or a touchpad.
 
 ## Video
 
@@ -71,6 +72,8 @@ separate process would contain it but is a large change.
 
 ## Not yet seen working
 
+- The Linux interface on Qt 6.4, the oldest version it accepts, and under
+  Wayland. It has only run on Qt 6.10 under X11.
 - VA-API decoding of any kind, zero-copy (Wayland) or `vaapi-copy` (X11).
   Only NVDEC has been seen working, on an NVIDIA card. Under EGL the render
   node reaches libva, which found no VA-API driver on that machine.

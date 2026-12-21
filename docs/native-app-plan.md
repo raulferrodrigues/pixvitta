@@ -2,7 +2,8 @@
 
 ## Status
 
-The Linux thin slice is being built in `native/` (see `native/README.md`).
+The Linux app in `native/` views local folders (see `native/README.md`). Web
+sources, mixes, downloads and packaging are not started.
 The Electron app keeps shipping while this is worked out. `pixvitta-rs` (Rust, Slint, libmpv) was an earlier throwaway
 experiment; its libmpv and image decoding code is a starting point, not the
 architecture.
