@@ -4,7 +4,7 @@ import type { AccountState } from "../../shared/accounts";
 import type { AddSourceRequest, AddSourceResult, OpenSourceRequest } from "../../shared/media";
 import { isRecentMix, type RecentEntry, type RecentMix } from "../../shared/recentSources";
 import { parseDialogResponses } from "../app";
-import { getSettings } from "../settings";
+import { getFolderSettings, getSettings } from "../settings";
 import {
   getRecentSources as getStoredRecentSources,
   getSavedMix,
@@ -39,6 +39,7 @@ const providers = createProviderRegistry();
 const mediaLibrary = new MediaLibrary({
   providers,
   getSettings,
+  folderSettings: getFolderSettings,
   remember: async (source) => {
     publishMainWindowRecentSources(await saveRecentSource(source));
   },

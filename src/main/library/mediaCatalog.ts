@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   MediaCollection,
   MediaItem,
+  MediaSource,
   MediaSourceMember
 } from "../../shared/media";
 import {
@@ -34,7 +35,8 @@ export class MediaCatalog {
     collectionId: string,
     providerCollection: ProviderCollection,
     members: MediaSourceMember[],
-    mixId?: string
+    mixId?: string,
+    folder?: MediaSource["folder"]
   ) {
     this.viewing = providerCollection.viewing;
     const registeredItems: RegisteredMediaItem[] = [];
@@ -96,7 +98,8 @@ export class MediaCatalog {
           canOpenOrigin: !!providerCollection.origin
         },
         members,
-        ...(mixId ? { mixId } : {})
+        ...(mixId ? { mixId } : {}),
+        ...(folder ? { folder } : {})
       },
       items,
       selectedId:

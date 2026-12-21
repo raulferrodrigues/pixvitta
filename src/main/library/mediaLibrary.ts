@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 import type {
   AddSourceResult,
   MediaCollection,
+  MediaSource,
   OpenSourceError,
   ReplaceConfirmation
 } from "../../shared/media";
 import type { RecentSourceInput, SavedMixInput } from "../../shared/recentSources";
-import type { AppSettings } from "../../shared/settings";
+import type { AppSettings, FolderSettings } from "../../shared/settings";
 import { MediaCatalog } from "./mediaCatalog";
 import { mergedItemKey, mergeSources } from "./mergedSources";
 import type { RegisteredMediaItem } from "./mediaRegistry";
@@ -14,6 +15,7 @@ import type {
   MediaProvider,
   MediaResource,
   ProviderCollection,
+  ProviderLoadRequest,
   ProviderRegistry
 } from "./providers";
 import { ProviderError } from "./providers/provider";
@@ -56,6 +58,8 @@ type PendingRecents = {
 type MediaLibraryDependencies = {
   providers: ProviderRegistry;
   getSettings(): Promise<AppSettings>;
+  // What a local folder remembers, for a folder that loads on its own.
+  folderSettings?(folderPath: string): Promise<FolderSettings>;
   remember(source: RecentSourceInput): Promise<void>;
   // Writes a session's mix as it now is: its remembered members in order.
   // With fewer than two, recents take it out of the list.
@@ -307,6 +311,7 @@ export class MediaLibrary {
       }
 
       const settings = await this.dependencies.getSettings();
+      const isAlone = active.mixId === null && active.members.length === 1;
       // Members that cannot refresh are reused as they are.
       const members = await this.loadMembers(
         active.members.map((member) => ({
@@ -316,7 +321,8 @@ export class MediaLibrary {
                 member.provider.load({
                   location: member.collection.canonicalLocation,
                   refresh: true,
-                  settings
+                  settings,
+                  ...(isAlone ? this.folderSettingsRequest() : {})
                 })
             : null
         }))
@@ -419,7 +425,7 @@ export class MediaLibrary {
   }
 
   private async loadOpen(location: string): Promise<LoadedCandidate> {
-    const member = await this.loadMember(location);
+    const member = await this.loadMember(location, true);
     return {
       collectionId: this.createCollectionId(),
       members: [member],
@@ -479,9 +485,28 @@ export class MediaLibrary {
       member.collection.viewing?.deactivate();
       return ALREADY_MEMBER;
     }
+    // A folder sorted by its own order rejoins in the app order, as a mix
+    // follows the app settings. If it cannot reload, it keeps its order.
+    const settings = await this.dependencies.getSettings();
+    const members = await Promise.all(
+      active.members.map(async (kept): Promise<LibraryMember> => {
+        const remembered = kept.collection.folderSettings;
+        if (remembered?.fileOrder === undefined && remembered?.reverseFileOrder === undefined) return kept;
+        try {
+          const collection = await kept.provider.load({
+            location: kept.collection.canonicalLocation,
+            refresh: true,
+            settings
+          });
+          return { id: kept.id, provider: kept.provider, collection };
+        } catch {
+          return kept;
+        }
+      })
+    );
     return {
       collectionId: active.catalog.collection.source.id,
-      members: [...active.members, member],
+      members: [...members, member],
       selectedKey: active.catalog.selectedKey,
       rememberedMember: member.collection.remember ? member : null,
       // The second source starts the session; later ones continue it.
@@ -522,7 +547,8 @@ export class MediaLibrary {
     throw failure ? failure.reason : new ProviderError("no-supported-media", "No source has any media.");
   }
 
-  private async loadMember(location: string): Promise<LibraryMember> {
+  // A source loading alone, not into a mix, loads with what it remembers.
+  private async loadMember(location: string, isAlone = false): Promise<LibraryMember> {
     if (!location.trim()) {
       throw new ProviderError("invalid-location", "Enter a media location.");
     }
@@ -541,9 +567,15 @@ export class MediaLibrary {
     const collection = await provider.load({
       location: normalizedLocation,
       refresh: false,
-      settings: await this.dependencies.getSettings()
+      settings: await this.dependencies.getSettings(),
+      ...(isAlone ? this.folderSettingsRequest() : {})
     });
     return { id: this.nextMemberId(), provider, collection };
+  }
+
+  private folderSettingsRequest(): Pick<ProviderLoadRequest, "folderSettings"> {
+    const { folderSettings } = this.dependencies;
+    return folderSettings ? { folderSettings: (folderPath) => folderSettings(folderPath) } : {};
   }
 
   private nextMemberId(): string {
@@ -577,7 +609,8 @@ export class MediaLibrary {
           ? { recentLocation: member.collection.canonicalLocation }
           : {})
       })),
-      candidate.mixId ?? undefined
+      candidate.mixId ?? undefined,
+      this.loneFolder(candidate)
     );
     const previous = this.active;
 
@@ -626,6 +659,14 @@ export class MediaLibrary {
         `Could not publish the committed collection: ${String(error)}`
       );
     }
+  }
+
+  // The folder a collection is, when it is one local folder open on its own.
+  private loneFolder(candidate: LoadedCandidate): MediaSource["folder"] {
+    const [member, ...others] = candidate.members;
+    const settings = member?.collection.folderSettings;
+    if (others.length > 0 || candidate.mixId !== null || !settings) return undefined;
+    return { location: member.collection.canonicalLocation, settings };
   }
 
   private startAcknowledgementTimer(): void {

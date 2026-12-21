@@ -49,7 +49,15 @@ export class Viewer {
 
   /** Pastes a location into the source picker, which is showing when nothing is open. */
   async openLocation(location: string): Promise<void> {
+    await this.fillLocation(location);
+    await this.submitLocation();
+  }
+
+  async fillLocation(location: string): Promise<void> {
     await this.page.locator("#source-location").fill(location);
+  }
+
+  async submitLocation(): Promise<void> {
     await this.page.locator("#source-location").press("Enter");
   }
 

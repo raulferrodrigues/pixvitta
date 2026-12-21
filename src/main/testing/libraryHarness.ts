@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { DownloadActivitySnapshot, MediaCollection, MediaItem, OpenSourceError } from "../../shared/media";
-import { type AppSettings, defaultSettings } from "../../shared/settings";
+import type { AddSourceResult, DownloadActivitySnapshot, MediaCollection, MediaItem, OpenSourceError } from "../../shared/media";
+import { type AppSettings, defaultSettings, type FolderSettings } from "../../shared/settings";
 import { MediaLibrary } from "../library/mediaLibrary";
 import { FourChanProvider } from "../library/providers/fourChan";
 import { LocalFolderProvider } from "../library/providers/localFolder";
@@ -64,10 +64,12 @@ export async function createLibraryHarness(context: { after(callback: () => void
   const remembered: string[] = [];
   let settledDownloads: Array<() => void> = [];
   let settings: AppSettings = defaultSettings;
+  const folderSettings = new Map<string, FolderSettings>();
 
   const library = new MediaLibrary({
     providers: new ProviderRegistry([new FourChanProvider(), new NHentaiProvider(), new LocalFolderProvider()]),
     getSettings: async () => settings,
+    folderSettings: async (folderPath) => folderSettings.get(folderPath) ?? {},
     remember: async (source) => { remembered.push(source.location); },
     saveMix: async () => {},
     savedMix: async () => null,
@@ -130,6 +132,18 @@ export async function createLibraryHarness(context: { after(callback: () => void
     /** Changes settings the way the settings view does; refresh to apply source ones. */
     changeSettings(changes: Partial<AppSettings>): void {
       settings = { ...settings, ...changes };
+    },
+
+    /** Remembers settings for a folder the way the renderer does while it is open. */
+    rememberFolder(folderPath: string, changes: FolderSettings): void {
+      folderSettings.set(folderPath, { ...folderSettings.get(folderPath), ...changes });
+    },
+
+    /** Adds a source to the open collection; the renderer acknowledges on success. */
+    async add(location: string): Promise<AddSourceResult> {
+      const result = await library.addLocation(location);
+      if (result === "added") library.acknowledgeRenderer();
+      return result;
     },
 
     async refresh(): Promise<boolean> {

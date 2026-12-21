@@ -1,4 +1,5 @@
 import type { RecentSourceKind } from "./recentSources";
+import type { FolderSettings } from "./settings";
 
 export type MediaKind = "image" | "video";
 
@@ -43,6 +44,9 @@ export type MediaSource = {
   // so the recents list can leave it out. Absent until a second source is
   // added, and for a collection opened as a single source.
   mixId?: string;
+  // A local folder open on its own, and what it remembers. Absent for web
+  // sources and mixes, which follow the app settings.
+  folder?: { location: string; settings: FolderSettings };
 };
 
 export type MediaItem = {

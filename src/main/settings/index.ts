@@ -9,5 +9,5 @@
  * the settings feature registers its own IPC channels when "../settings" is
  * imported.
  */
-export { getSettings, saveSettings } from "./settingsFeature";
+export { getFolderSettings, getSettings, saveSettings } from "./settingsFeature";
 export type { AppSettings } from "../../shared/settings";

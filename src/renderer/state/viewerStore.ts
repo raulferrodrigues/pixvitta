@@ -13,7 +13,15 @@ import type {
 } from "../../shared/media";
 import type { PixvittaApi } from "../../shared/pixvittaApi";
 import { isRecentMix, type RecentEntry } from "../../shared/recentSources";
-import { defaultSettings, type AppSettings, type FileOrder } from "../../shared/settings";
+import {
+  defaultSettings,
+  folderSettingsIn,
+  withFolderSettings,
+  type AppSettings,
+  type FileOrder,
+  type FolderSettings,
+  type ViewMode
+} from "../../shared/settings";
 import type { UpdateState } from "../../shared/updates";
 import { clampImageZoom, MIN_IMAGE_ZOOM, roundImageTransformValue } from "./imageView";
 import { nextIndex, previousIndex } from "./navigation";
@@ -21,7 +29,7 @@ import { createVideoController, type VideoController } from "./videoController";
 import { selectCurrentItem } from "./viewerSelectors";
 
 export type ViewerLoadState = "idle" | "loading" | "ready" | "empty" | "error";
-export type ViewMode = "single" | "continuous";
+export type { ViewMode };
 
 export const DEFAULT_FILMSTRIP_WIDTH = 168;
 export const MIN_FILMSTRIP_WIDTH = 128;
@@ -44,6 +52,8 @@ export type ViewerState = {
   imagePanY: number;
   viewMode: ViewMode;
   continuousColumnScale: number;
+  // The settings in effect: the app settings, with what the open folder
+  // remembers on top.
   settings: AppSettings;
   // Sources and saved mixes, in main's order.
   recentSources: RecentEntry[];
@@ -185,6 +195,19 @@ function applyCollection(state: ViewerState, collection: MediaCollection): Parti
   };
 }
 
+// The open folder with the given changes undone, back to what the previous
+// folder had for them. Other changes made since then stay.
+function withoutFolderChanges(
+  folder: MediaSource["folder"] | null,
+  previous: MediaSource["folder"] | null,
+  changes: FolderSettings
+): MediaSource["folder"] | null {
+  if (!folder || folder.location !== previous?.location) return folder;
+  const kept = Object.entries(folder.settings).filter(([key]) => !(key in changes));
+  const restored = Object.entries(previous.settings).filter(([key]) => key in changes);
+  return { ...folder, settings: Object.fromEntries([...kept, ...restored]) as FolderSettings };
+}
+
 function settingsRequireSourceRefresh(previousSettings: AppSettings, nextSettings: AppSettings): boolean {
   return (
     previousSettings.fileOrder !== nextSettings.fileOrder ||
@@ -207,10 +230,17 @@ export function createViewerStore(
   // How the request in retryLocation was made, so a retry makes it the same way.
   let retryMode: "open" | "replace" | "add" = "open";
   let videoAudioSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  // The settings as main saves them, without the open folder's.
+  let appSettings = defaultSettings;
+  // The local folder open on its own, which remembers changes to its
+  // settings. Null for web sources and mixes.
+  let openFolder: MediaSource["folder"] | null = null;
 
   return createStore<ViewerStore>((set, get) => {
-    const applySettingsState = (settings: AppSettings) => {
+    const applySettingsState = (nextAppSettings: AppSettings) => {
+      appSettings = nextAppSettings;
       const previousSettings = get().settings;
+      const settings = withFolderSettings(appSettings, openFolder?.settings);
       const shouldRefreshSource = settingsRequireSourceRefresh(previousSettings, settings);
       const shouldResetVideoLoop = previousSettings.videoLoopByDefault !== settings.videoLoopByDefault;
 
@@ -236,9 +266,20 @@ export function createViewerStore(
       }
     };
 
+    // Main loaded the collection with its folder's settings, so they apply
+    // without a refresh. A refresh of the open folder keeps what the renderer
+    // has, which may be newer than what main read when the refresh began.
     const applyOpenedCollection = (collection: MediaCollection) => {
       sourceRequestRevision += 1;
-      set((state) => applyCollection(state, collection));
+      const folder = collection.source.folder ?? null;
+      const isSameFolder = folder !== null && folder.location === openFolder?.location;
+      openFolder = isSameFolder ? openFolder : folder;
+      const viewMode = isSameFolder ? undefined : openFolder?.settings.viewMode;
+      set((state) => ({
+        ...applyCollection(state, collection),
+        settings: withFolderSettings(appSettings, openFolder?.settings),
+        ...(viewMode && viewMode !== state.viewMode ? { viewMode, ...FRESH_MEDIA_VIEW } : {})
+      }));
     };
 
     const failSourceRequest = (error: unknown) => {
@@ -596,8 +637,11 @@ export function createViewerStore(
 
       async loadSettings() {
         try {
-          const settings = await api.getSettings();
-          set({ settings, isVideoLooping: settings.videoLoopByDefault });
+          appSettings = await api.getSettings();
+          set({
+            settings: withFolderSettings(appSettings, openFolder?.settings),
+            isVideoLooping: appSettings.videoLoopByDefault
+          });
         } catch (error) {
           console.error(error);
         }
@@ -629,10 +673,10 @@ export function createViewerStore(
         if (videoAudioSaveTimer) clearTimeout(videoAudioSaveTimer);
         videoAudioSaveTimer = setTimeout(() => {
           videoAudioSaveTimer = null;
-          const settings = get().settings;
+          const { videoVolume, videoMuted } = get().settings;
           const revision = settingsSaveRevision + 1;
           settingsSaveRevision = revision;
-          void api.saveSettings(settings).then(
+          void api.saveSettings({ ...appSettings, videoVolume, videoMuted }).then(
             (savedSettings) => {
               if (revision === settingsSaveRevision) {
                 applySettingsState(savedSettings);
@@ -654,23 +698,44 @@ export function createViewerStore(
         await get().updateSettings({ unobtrusiveViewerControls: !get().settings.unobtrusiveViewerControls });
       },
 
+      // A change saves to the app settings. While a folder is open on its own,
+      // the folder also remembers the settings it keeps, so the app settings
+      // are the default for folders that never changed them.
       async updateSettings(changes: Partial<AppSettings>) {
-        const previousSettings = get().settings;
-        const nextSettings = { ...previousSettings, ...changes };
+        const previousAppSettings = appSettings;
+        const previousFolder = openFolder;
+        const nextAppSettings = { ...appSettings, ...changes };
+        const folderChanges = folderSettingsIn(changes);
+        const nextFolder =
+          openFolder && Object.keys(folderChanges).length > 0
+            ? { ...openFolder, settings: { ...openFolder.settings, ...folderChanges } }
+            : openFolder;
         const revision = settingsSaveRevision + 1;
         settingsSaveRevision = revision;
         // Order and hidden-file changes refresh the source, and main reads the
         // saved settings to do that, so those apply only once the save lands.
         // Everything else shows right away and rolls back if the save fails.
-        const waitsForSave = settingsRequireSourceRefresh(previousSettings, nextSettings);
-        if (!waitsForSave) applySettingsState(nextSettings);
+        const waitsForSave = settingsRequireSourceRefresh(
+          get().settings,
+          withFolderSettings(nextAppSettings, nextFolder?.settings)
+        );
+        openFolder = nextFolder;
+        if (!waitsForSave) applySettingsState(nextAppSettings);
+        let isFolderSaved = nextFolder === previousFolder;
         try {
-          const savedSettings = await api.saveSettings(nextSettings);
+          // The folder first: saving the app settings is what refreshes.
+          if (!isFolderSaved && nextFolder) {
+            await api.rememberFolderSettings(nextFolder.location, folderChanges);
+            isFolderSaved = true;
+          }
+          const savedSettings = await api.saveSettings(nextAppSettings);
           if (revision === settingsSaveRevision) applySettingsState(savedSettings);
         } catch (error) {
           if (revision !== settingsSaveRevision) return;
           console.error(error);
-          if (!waitsForSave) applySettingsState(previousSettings);
+          // What main saved for the folder stays, and shows now.
+          if (!isFolderSaved) openFolder = withoutFolderChanges(openFolder, previousFolder, folderChanges);
+          if (!waitsForSave || isFolderSaved) applySettingsState(previousAppSettings);
         }
       },
 
@@ -757,11 +822,16 @@ export function createViewerStore(
         });
       },
 
+      // The open folder remembers the view mode; elsewhere it lasts until the
+      // app closes.
       toggleViewMode() {
-        set((state) => ({
-          viewMode: state.viewMode === "single" ? "continuous" : "single",
-          ...FRESH_MEDIA_VIEW
-        }));
+        const viewMode = get().viewMode === "single" ? "continuous" : "single";
+        set({ viewMode, ...FRESH_MEDIA_VIEW });
+        if (!openFolder) return;
+        openFolder = { ...openFolder, settings: { ...openFolder.settings, viewMode } };
+        api.rememberFolderSettings(openFolder.location, { viewMode }).catch((error: unknown) => {
+          console.error(error);
+        });
       },
 
       scaleContinuousColumn(multiplier: number) {

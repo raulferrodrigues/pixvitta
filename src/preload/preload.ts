@@ -12,7 +12,7 @@ import type {
 } from "../shared/media";
 import type { PixvittaApi, PixvittaCommand, WindowChromeState } from "../shared/pixvittaApi";
 import type { RecentEntry } from "../shared/recentSources";
-import type { AppSettings } from "../shared/settings";
+import type { AppSettings, FolderSettings } from "../shared/settings";
 import type { UpdateState } from "../shared/updates";
 
 /*
@@ -60,6 +60,8 @@ const pixvittaApi = {
     ipcRenderer.send("saved-mixes:show-menu", id, position),
   getSettings: (): Promise<AppSettings> => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings: AppSettings): Promise<AppSettings> => ipcRenderer.invoke("settings:save", settings),
+  rememberFolderSettings: (folderPath: string, changes: FolderSettings): Promise<FolderSettings> =>
+    ipcRenderer.invoke("settings:remember-folder", folderPath, changes),
 
   // Media actions pass IDs or validated data across the bridge. The main process
   // resolves IDs to paths and decides whether anything should touch disk.

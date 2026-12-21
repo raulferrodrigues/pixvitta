@@ -5,10 +5,12 @@
  * promises, and userData paths stay hidden behind stores.ts.
  */
 export {
+  getFolderSettings,
   getRecentSources,
   getSavedMix,
   getSettings,
   pinSavedMix,
+  rememberFolderSettings,
   removeRecentSource,
   removeSavedMix,
   renameSavedMix,

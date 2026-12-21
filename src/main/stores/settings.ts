@@ -12,7 +12,7 @@ import { defaultSettings, type AppSettings, type FileOrder, type MediaScaleMode,
 // Stored values can outlive the code that wrote them. This normalizer accepts
 // the current values plus a few legacy names, then maps everything to today's
 // settings shape.
-function normalizeFileOrder(value: unknown): FileOrder | null {
+export function normalizeFileOrder(value: unknown): FileOrder | null {
   if (value === "none") return "name";
   if (
     value === "name" ||
@@ -31,11 +31,11 @@ function normalizeFileOrder(value: unknown): FileOrder | null {
   return null;
 }
 
-function isMediaScaleMode(value: unknown): value is MediaScaleMode {
+export function isMediaScaleMode(value: unknown): value is MediaScaleMode {
   return value === "native-or-smaller" || value === "fit-window";
 }
 
-function isViewerLayout(value: unknown): value is ViewerLayout {
+export function isViewerLayout(value: unknown): value is ViewerLayout {
   return value === "classic" || value === "immersive";
 }
 
