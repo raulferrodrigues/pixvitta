@@ -9,6 +9,9 @@
 
 #include <memory>
 
+// The statically linked libheif has its own global ImageItem.
+namespace Pixvitta {
+
 // A QML item that shows an image from the core, fitted to the item, and
 // plays it if it is animated. Frames are decoded on a worker thread, one
 // ahead of the one on screen; each is shown for as long as the core says.
@@ -74,3 +77,5 @@ private:
     pv_zoom m_zoom = {1, 0, 0};
     pv_zoom m_dragStart = {1, 0, 0};
 };
+
+} // namespace Pixvitta
