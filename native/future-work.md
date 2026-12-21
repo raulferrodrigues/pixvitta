@@ -202,7 +202,3 @@ when the user zooms in. The C API has no way to ask for a smaller size yet.
 The scan only lists them by extension: TIFF because camera RAW files start
 the same way, ICO because its four-byte header is too weak to trust. A
 mislabelled or extensionless one is skipped.
-
-### No HEIC file has been opened in the running app
-
-The decode is covered by the corpus through the same C API call.

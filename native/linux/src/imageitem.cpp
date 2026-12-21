@@ -12,6 +12,8 @@
 
 #include <utility>
 
+namespace Pixvitta {
+
 // Shared by the item and the decode job in flight, so the core's animation
 // lives until both are done with it. One job runs at a time.
 struct ImageItem::Playback
@@ -227,3 +229,5 @@ void ImageItem::dragBy(qreal dx, qreal dy)
     const pv_zoom start = {m_zoom.scale, m_dragStart.pan_x, m_dragStart.pan_y};
     setZoom(pv_view_pan_by(contentSize(), {width(), height()}, start, dx, dy));
 }
+
+} // namespace Pixvitta
