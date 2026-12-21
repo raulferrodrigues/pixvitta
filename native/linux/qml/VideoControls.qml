@@ -45,7 +45,9 @@ Item {
     Connections {
         target: controls.player
         function onSourceChanged() {
+            // A drag belongs to the video it started on.
             controls.resumesAfterScrub = false
+            seekSlider.pressed = false
             controls.wake()
         }
     }
@@ -263,7 +265,8 @@ Item {
 
         property real value: 0
         property color color
-        readonly property bool pressed: area.pressed
+        // Held by the pointer. Set it to false to end a drag early.
+        property bool pressed: false
         readonly property bool hovered: sliderHover.hovered
         // Where the pointer is along the track, while pressed or hovered.
         readonly property real pointer: pressed ? dragged : fractionAt(sliderHover.point.position.x)
@@ -286,8 +289,16 @@ Item {
             id: area
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onPressed: (mouse) => slider.drag(mouse.x)
-            onPositionChanged: (mouse) => slider.drag(mouse.x)
+            onPressed: (mouse) => {
+                slider.pressed = true
+                slider.drag(mouse.x)
+            }
+            onPositionChanged: (mouse) => {
+                if (slider.pressed)
+                    slider.drag(mouse.x)
+            }
+            onReleased: slider.pressed = false
+            onCanceled: slider.pressed = false
         }
 
         Rectangle {

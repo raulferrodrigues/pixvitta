@@ -10,7 +10,7 @@
 use crate::mpv;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub type WakeupCallback = unsafe extern "C" fn(ctx: *mut c_void);
 
@@ -141,7 +141,7 @@ impl Player {
     /// Where playback is now. Call it after a wake-up: it takes in what mpv
     /// has reported since the last call, and never waits for mpv.
     pub fn playback(&self) -> Playback {
-        let mut playback = self.playback.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut playback = self.lock_playback();
         loop {
             // The event is valid until the next mpv_wait_event call, which
             // the lock keeps to one thread at a time.
@@ -168,15 +168,31 @@ impl Player {
 
     /// Moves to `position` seconds, exactly rather than to a keyframe. mpv
     /// skips seeks it falls behind on, so a drag can send one per movement.
+    /// `playback` gives the new position at once: mpv can take a while to
+    /// report it, and wakes the UI up before that.
     pub fn seek(&self, position: f64) -> bool {
         // mpv counts a negative time from the end.
-        self.seek_command(if position < 0.0 { 0.0 } else { position }, c"absolute+exact")
+        let position = if position < 0.0 { 0.0 } else { position };
+        // Takes in what mpv has already reported, so it can't undo this.
+        let duration = self.playback().duration;
+        if !self.seek_command(position, c"absolute+exact") {
+            return false;
+        }
+        // Without a duration there may be no file, and nowhere to move.
+        if duration > 0.0 {
+            self.lock_playback().position = position.min(duration);
+        }
+        true
     }
 
     /// Moves by `seconds`, back if negative, stopping at the start. Seeks
     /// sent in quick succession add up.
     pub fn seek_by(&self, seconds: f64) -> bool {
         self.seek_command(seconds, c"relative+exact")
+    }
+
+    fn lock_playback(&self) -> MutexGuard<'_, Playback> {
+        self.playback.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn seek_command(&self, seconds: f64, flags: &CStr) -> bool {
@@ -349,7 +365,7 @@ impl Drop for Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::{channel, Sender};
+    use std::sync::mpsc::{channel, Receiver, Sender};
     use std::time::Duration;
 
     unsafe extern "C" fn wake(ctx: *mut c_void) {
@@ -370,16 +386,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reports_and_moves_the_position() {
-        let (sender, wakeups) = channel::<()>();
+    /// A player as a UI sets it up, but with no picture, and no sound on the
+    /// machine running the tests. `sender` hears of each wake-up.
+    fn silent_player(sender: &Sender<()>) -> Player {
         let player = Player::new().unwrap();
-        // No renderer here, and no sound on the machine running the tests.
         assert!(player.set(c"vo", c"null") && player.set(c"ao", c"null"));
-        player.set_wakeup(Some(wake), &sender as *const Sender<()> as *mut c_void);
-        // Follows wake-ups, as a UI does, until the state is as expected. The
-        // timeout means mpv went quiet.
-        let wait_for = |expected: &dyn Fn(Playback) -> bool| loop {
+        player.set_wakeup(Some(wake), sender as *const Sender<()> as *mut c_void);
+        player
+    }
+
+    /// Follows wake-ups, as a UI does, until playback is as expected. The
+    /// timeout means mpv went quiet.
+    fn wait_for(player: &Player, wakeups: &Receiver<()>, expected: impl Fn(Playback) -> bool) {
+        loop {
             let playback = player.playback();
             if expected(playback) {
                 return;
@@ -387,38 +406,54 @@ mod tests {
             if wakeups.recv_timeout(Duration::from_secs(20)).is_err() {
                 panic!("still at {playback:?}");
             }
-        };
-        let near = |value: f64, expected: f64| (value - expected).abs() < 0.1;
+        }
+    }
 
-        assert_eq!(player.playback(), Playback::default());
-        // Two seconds long.
+    /// Loads a sample of 2 seconds at 10 frames a second, paused.
+    fn load_sample(player: &Player, wakeups: &Receiver<()>) {
         let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../corpus/samples/video/h264.mp4");
         assert!(player.load(&CString::new(sample).unwrap()) && player.set_paused(true));
-        wait_for(&|playback| near(playback.duration, 2.0));
+        wait_for(player, wakeups, |playback| near(playback.duration, 2.0));
+    }
 
-        assert!(player.seek(1.5));
-        wait_for(&|playback| near(playback.position, 1.5));
-        assert!(player.seek_by(-0.5) && player.seek_by(-0.5));
-        wait_for(&|playback| near(playback.position, 0.5));
-        // Before the start is the start.
-        assert!(player.seek_by(-5.0));
-        wait_for(&|playback| near(playback.position, 0.0));
-        assert!(player.seek(1.0));
-        wait_for(&|playback| near(playback.position, 1.0));
-        assert!(!player.seek(f64::NAN));
-        // Past the end is the last frame, while paused.
-        assert!(player.seek_by(30.0));
-        wait_for(&|playback| playback.position > 1.8);
-
-        assert!(player.stop());
-        wait_for(&|playback| playback == Playback::default());
+    fn near(value: f64, expected: f64) -> bool {
+        (value - expected).abs() < 0.05
     }
 
     #[test]
-    fn volume_and_mute_outlive_the_file() {
-        let player = Player::new().unwrap();
-        assert!(player.set_volume(0.5) && player.set_muted(true));
+    fn reports_and_moves_the_position() {
+        let (sender, wakeups) = channel();
+        let player = silent_player(&sender);
+        assert_eq!(player.playback(), Playback::default());
+        load_sample(&player, &wakeups);
+
+        assert!(player.seek(1.5));
+        assert_eq!(player.playback().position, 1.5);
+        // These start from where mpv really is, so they check that too.
+        assert!(player.seek_by(-0.5) && player.seek_by(-0.5));
+        wait_for(&player, &wakeups, |playback| near(playback.position, 0.5));
+        // Before the start is the start.
+        assert!(player.seek_by(-5.0));
+        wait_for(&player, &wakeups, |playback| near(playback.position, 0.0));
+        // Past the end, while paused, is the last frame. mpv reports the end
+        // itself, 2.0, until it has decoded that frame.
+        assert!(player.seek_by(30.0));
+        wait_for(&player, &wakeups, |playback| near(playback.position, 1.9));
+        assert!(!player.seek(f64::NAN));
+
         assert!(player.stop());
+        wait_for(&player, &wakeups, |playback| playback == Playback::default());
+        // With no file there is nowhere to move.
+        assert!(player.seek(1.0));
+        assert_eq!(player.playback(), Playback::default());
+    }
+
+    #[test]
+    fn volume_and_mute_stay_when_a_file_loads() {
+        let (sender, wakeups) = channel();
+        let player = silent_player(&sender);
+        assert!(player.set_volume(0.5) && player.set_muted(true));
+        load_sample(&player, &wakeups);
         assert_eq!(property(&player, c"volume"), "50.000000");
         assert_eq!(property(&player, c"mute"), "yes");
         // Out of range is the nearest end.

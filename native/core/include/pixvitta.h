@@ -194,7 +194,8 @@ int pv_player_playback(pv_player *player, pv_playback *out);
  * exactly rather than to a keyframe. Moving before the start goes to the
  * start; moving past the end starts again from the beginning, or shows the
  * last frame while paused. They return before the player has moved, and do
- * nothing while no file is loaded. A drag can send one for every movement. */
+ * nothing while no file is loaded. pv_player_playback gives the position of
+ * a pv_player_seek at once. A drag can send one for every movement. */
 int pv_player_seek(pv_player *player, double position);
 int pv_player_seek_by(pv_player *player, double seconds);
 

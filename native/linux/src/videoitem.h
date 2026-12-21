@@ -59,7 +59,7 @@ signals:
 
 private:
     void wake();
-    void setPlayback(double position, double duration);
+    void updatePlayback();
 
     pv_player *m_player = nullptr;
     QString m_source;

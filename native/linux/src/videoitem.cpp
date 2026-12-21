@@ -98,17 +98,17 @@ VideoItem::~VideoItem()
 void VideoItem::wake()
 {
     update();
-    pv_playback playback;
-    if (pv_player_playback(m_player, &playback) == PV_OK)
-        setPlayback(playback.position, playback.duration);
+    updatePlayback();
 }
 
-void VideoItem::setPlayback(double position, double duration)
+void VideoItem::updatePlayback()
 {
-    if (position == m_position && duration == m_duration)
+    pv_playback playback;
+    if (pv_player_playback(m_player, &playback) != PV_OK
+        || (playback.position == m_position && playback.duration == m_duration))
         return;
-    m_position = position;
-    m_duration = duration;
+    m_position = playback.position;
+    m_duration = playback.duration;
     emit playbackChanged();
 }
 
@@ -167,8 +167,7 @@ void VideoItem::seek(double position)
     if (!m_player || m_loadPending)
         return;
     pv_player_seek(m_player, position);
-    // Shown at once; the core reports the new position a moment later.
-    setPlayback(position, m_duration);
+    updatePlayback();
 }
 
 void VideoItem::seekBy(double seconds)
