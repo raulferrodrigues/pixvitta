@@ -10,6 +10,11 @@ T.ComboBox {
     property int selected
     signal chosen(int value)
 
+    function openList(event) {
+        event.accepted = !popup.visible
+        popup.open()
+    }
+
     implicitWidth: 192
     implicitHeight: 32
     leftPadding: 10
@@ -23,8 +28,10 @@ T.ComboBox {
         chosen(model[index].value)
         currentIndex = Qt.binding(() => model.findIndex((option) => option.value === selected))
     }
-    Keys.onReturnPressed: popup.open()
-    Keys.onEnterPressed: popup.open()
+    // Return opens the list. Once it is open, the ComboBox takes Return
+    // itself and chooses the highlighted option.
+    Keys.onReturnPressed: (event) => openList(event)
+    Keys.onEnterPressed: (event) => openList(event)
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 

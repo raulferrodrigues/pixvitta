@@ -43,7 +43,25 @@ T.Popup {
     }
 
     contentItem: FocusScope {
+        id: content
+
+        readonly property Item focused: Window.activeFocusItem
+
         focus: true
+        // Brings a control reached with the keyboard into view.
+        onFocusedChanged: {
+            let page = focused
+            while (page && page !== pages)
+                page = page.parent
+            if (!page)
+                return
+            const top = focused.mapToItem(pages, 0, 0).y + body.margin
+            const room = 48
+            if (top - room < body.contentY)
+                scroll.scrollTo(top - room, true)
+            else if (top + focused.height + room > body.contentY + body.height)
+                scroll.scrollTo(top + focused.height + room - body.height, true)
+        }
         Keys.onPressed: (event) => {
             const page = body.height * 0.85
             if (event.key === Qt.Key_Down)
@@ -311,15 +329,6 @@ T.Popup {
         property bool last: false
         default property alias control: holder.data
 
-        // Brings a control reached with the keyboard into view.
-        function reveal() {
-            const top = mapToItem(body.contentItem, 0, 0).y
-            if (top < body.contentY + 8)
-                scroll.scrollTo(top - 28, true)
-            else if (top + height > body.contentY + body.height - 8)
-                scroll.scrollTo(top + height + 28 - body.height, true)
-        }
-
         width: parent ? parent.width : 0
         height: Math.max(56, texts.height + 20)
 
@@ -384,10 +393,6 @@ T.Popup {
                 switchRow.toggled(checked)
                 checked = Qt.binding(() => switchRow.checked)
             }
-            onVisualFocusChanged: {
-                if (visualFocus)
-                    switchRow.reveal()
-            }
         }
     }
 
@@ -403,10 +408,6 @@ T.Popup {
             selected: selectRow.value
             Accessible.name: selectRow.title
             onChosen: (value) => selectRow.chosen(value)
-            onVisualFocusChanged: {
-                if (visualFocus)
-                    selectRow.reveal()
-            }
         }
     }
 }

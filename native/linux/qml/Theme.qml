@@ -19,7 +19,7 @@ QtObject {
     // Behind controls that float over media. The Electron app blurs what is
     // behind them; these are a little more opaque instead.
     readonly property color overlay: "#d9101214"
-    readonly property color popup: "#fa17191b"
+    readonly property color popup: "#17191b"
     readonly property color highlight: "#14ffffff"
 
     readonly property color control: "#263038"

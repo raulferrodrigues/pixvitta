@@ -15,6 +15,7 @@ Window {
     visibility: Ui.fullscreen ? Window.FullScreen : Window.AutomaticVisibility
     // The window manager can leave fullscreen too.
     onVisibilityChanged: Ui.fullscreen = visibility === Window.FullScreen
+    Component.onCompleted: Ui.pointer.window = window
 
     Connections {
         target: Ui
@@ -73,11 +74,6 @@ Window {
                 Ui.menuWanted(Viewer.currentId, Viewer.currentIsVideo, media)
             else
                 event.accepted = media.pressKey(event)
-        }
-
-        HoverHandler {
-            onPointChanged: Ui.pointer = Qt.point(point.scenePosition.x, point.scenePosition.y)
-            onHoveredChanged: Ui.pointerInside = hovered
         }
 
         MediaArea {

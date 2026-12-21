@@ -202,7 +202,7 @@ Item {
                 }
                 // Delete does it from the keyboard.
                 focusPolicy: Qt.NoFocus
-                opacity: row.hovered ? 1 : 0
+                opacity: row.hovered || hovered ? 1 : 0
                 glyph: Icons.close
                 iconSize: 15
                 text: qsTr("Remove from recent folders")

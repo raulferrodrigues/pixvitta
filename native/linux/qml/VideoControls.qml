@@ -19,8 +19,14 @@ Item {
     property bool resumesAfterScrub: false
     readonly property bool showsPaused: player.paused && !resumesAfterScrub
     property bool awake: true
-    readonly property bool revealed: awake || showsPaused || barHover.hovered
+    readonly property bool hovered: Ui.pointerNear(controls, 0)
+    readonly property bool revealed: awake || showsPaused || Ui.pointerNear(bar, 0)
         || seekSlider.pressed || volumeSlider.pressed
+
+    onHoveredChanged: {
+        if (!hovered)
+            awake = false
+    }
 
     function wake() {
         awake = true
@@ -56,21 +62,11 @@ Item {
         }
     }
 
-    HoverHandler {
-        property point last
-
-        // Qt also reports a pointer that is resting when the scene changes
-        // under it, as it does while a video plays.
-        onPointChanged: {
-            const at = point.scenePosition
-            if (!hovered || (at.x === last.x && at.y === last.y))
-                return
-            last = Qt.point(at.x, at.y)
-            controls.wake()
-        }
-        onHoveredChanged: {
-            if (!hovered)
-                controls.awake = false
+    Connections {
+        target: Ui.pointer
+        function onMoved() {
+            if (controls.hovered)
+                controls.wake()
         }
     }
 
@@ -109,8 +105,6 @@ Item {
             }
             height: 62
             enabled: controls.revealed
-
-            HoverHandler { id: barHover }
 
             // Keeps clicks between the controls from reaching the video.
             MouseArea { anchors.fill: parent }

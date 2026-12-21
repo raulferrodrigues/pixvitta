@@ -156,6 +156,7 @@ qt_add_qml_module(pixvitta
         src/corehandles.h
         src/imageitem.h src/imageitem.cpp
         src/medialist.h src/medialist.cpp
+        src/pointerwatcher.h src/pointerwatcher.cpp
         src/scrolllayout.h src/scrolllayout.cpp
         src/settings.h src/settings.cpp
         src/videoitem.h src/videoitem.cpp

@@ -11,12 +11,7 @@ FocusScope {
     property real revealedOpacity: 1
     // How far outside it the pointer still counts as near.
     property real margin: 24
-    readonly property bool near: {
-        if (!Ui.pointerInside)
-            return false
-        const at = mapFromItem(null, Ui.pointer.x, Ui.pointer.y)
-        return at.x >= -margin && at.x <= width + margin && at.y >= -margin && at.y <= height + margin
-    }
+    readonly property bool near: Ui.pointerNear(zone, margin)
     readonly property bool held: near || activeFocus || (Ui.menuOpen && lingering)
     property bool lingering: true
     readonly property bool revealed: !autoHide || held || lingering
