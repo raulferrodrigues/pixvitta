@@ -205,12 +205,17 @@ void ImageItem::zoomOut()
 
 void ImageItem::wheelZoom(qreal notches, qreal x, qreal y)
 {
-    setZoom(pv_view_zoom_by(contentSize(), {width(), height()}, m_zoom, pv_view_wheel_zoom_factor(notches), x, y));
+    zoomBy(pv_view_wheel_zoom_factor(notches), x, y);
 }
 
 void ImageItem::touchpadZoom(qreal pixels, qreal x, qreal y)
 {
-    setZoom(pv_view_zoom_by(contentSize(), {width(), height()}, m_zoom, pv_view_touchpad_zoom_factor(pixels), x, y));
+    zoomBy(pv_view_touchpad_zoom_factor(pixels), x, y);
+}
+
+void ImageItem::zoomBy(qreal factor, qreal x, qreal y)
+{
+    setZoom(pv_view_zoom_by(contentSize(), {width(), height()}, m_zoom, factor, x, y));
 }
 
 void ImageItem::panBy(qreal dx, qreal dy)

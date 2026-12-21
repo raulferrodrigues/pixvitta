@@ -55,6 +55,20 @@ Window {
                 image.startDrag()
             }
             onPositionChanged: (mouse) => image.dragBy(mouse.x - start.x, mouse.y - start.y)
+
+            // Qt 6.4 reports the scale since the pinch began. Start at 1
+            // because the first update can already include a zoom.
+            PinchHandler {
+                property real lastScale: 1
+
+                target: null
+                onActiveChanged: lastScale = 1
+                onActiveScaleChanged: {
+                    if (active)
+                        image.zoomBy(activeScale / lastScale, centroid.position.x, centroid.position.y)
+                    lastScale = activeScale
+                }
+            }
         }
     }
 
