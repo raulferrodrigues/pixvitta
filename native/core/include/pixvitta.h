@@ -51,7 +51,9 @@ int pv_folder_open(const char *path, pv_folder **out);
 size_t pv_folder_count(const pv_folder *folder);
 /* Owned by the folder; valid until pv_folder_release. NULL out of range. */
 const char *pv_folder_path(const pv_folder *folder, size_t index);
-/* A pv_media_kind, or 0 out of range. */
+/* A pv_media_kind, or 0 out of range. The first call for an entry may
+ * read its header. Unambiguous content takes precedence over the extension.
+ * Call when about to show a file. Safe to call from any thread. */
 int pv_folder_kind(const pv_folder *folder, size_t index);
 void pv_folder_release(pv_folder *folder);
 

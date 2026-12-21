@@ -64,9 +64,12 @@ The samples, from those references:
 
 `scan/` is a folder for the scan check (`[[scan]]` in `corpus.toml`), not
 decoded on its own. Its files are copies of the samples above under other
-names: `png` (`png/rgba8.png`), `photo.dat` (`jpeg/baseline-420.jpg`), `svg`
-(`svg/viewbox-alpha.svg`), `mp4` (`video/h264.m4v`) and `tiff`
-(`tiff/lzw.tif`). The rest: `text.gif` and `notes.txt` are a line of text,
+names: `png` and `still.mp4` (`png/rgba8.png`), `photo.dat`
+(`jpeg/baseline-420.jpg`), `svg` (`svg/viewbox-alpha.svg`), `mp4` and
+`clip.gif` (`video/h264.m4v`) and `tiff` (`tiff/lzw.tif`).
+`sequence.mp4` is an AVIF sequence made with
+`ffmpeg -i video/av1.mkv -map 0:v:0 -c copy -f avif scan/sequence.mp4`.
+`text.gif` and `notes.txt` are a line of text,
 `junk` is `BM` and 62 random bytes (Python's `random.Random(7)`), and
 `vorbis` is `ffmpeg -f lavfi -i sine=frequency=440:duration=0.2 -ac 1 -ar 8000
 -c:a libvorbis -map_metadata -1 -fflags +bitexact -f ogg`.
