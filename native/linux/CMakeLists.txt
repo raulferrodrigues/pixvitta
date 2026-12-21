@@ -30,7 +30,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT DEFINED CMAKE_IGNORE_PREFIX_PATH)
     endif()
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Gui OpenGL Qml Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS DBus Gui OpenGL Qml Quick)
 find_package(Threads REQUIRED)
 find_package(PkgConfig)
 if(NOT PKG_CONFIG_FOUND)
@@ -103,17 +103,63 @@ qt_add_executable(pixvitta
     src/main.cpp
 )
 
+foreach(singleton Icons Options Theme Ui)
+    set_source_files_properties(qml/${singleton}.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+endforeach()
+set(PIXVITTA_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/pixvitta-icon.png")
+set_source_files_properties("${PIXVITTA_ICON}" PROPERTIES QT_RESOURCE_ALIAS icon.png)
+
 qt_add_qml_module(pixvitta
     URI Pixvitta
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     QML_FILES
+        qml/ClassicLayout.qml
+        qml/ContinuousView.qml
+        qml/ControlButtons.qml
+        qml/ErrorNotice.qml
+        qml/FilenameFlash.qml
+        qml/Filmstrip.qml
+        qml/FocusRing.qml
+        qml/Icon.qml
+        qml/IconButton.qml
+        qml/Icons.qml
+        qml/ImmersiveLayout.qml
         qml/Main.qml
+        qml/MediaArea.qml
+        qml/MediaError.qml
+        qml/MediaMenu.qml
+        qml/Menu.qml
+        qml/MenuItem.qml
+        qml/MenuLabel.qml
+        qml/MenuSeparator.qml
+        qml/Options.qml
+        qml/PrimaryButton.qml
+        qml/RevealZone.qml
+        qml/ScrollArea.qml
+        qml/ScrollBar.qml
+        qml/Select.qml
+        qml/SettingsDialog.qml
+        qml/ShortcutsList.qml
+        qml/Slider.qml
+        qml/Spinner.qml
+        qml/StartScreen.qml
+        qml/Switch.qml
+        qml/Theme.qml
+        qml/ToolTip.qml
+        qml/Ui.qml
         qml/VideoControls.qml
+        qml/ZoomGestures.qml
+    RESOURCES
+        ${PIXVITTA_ICON}
     SOURCES
+        src/corehandles.h
         src/imageitem.h src/imageitem.cpp
-        src/mediafolder.h src/mediafolder.cpp
+        src/medialist.h src/medialist.cpp
+        src/scrolllayout.h src/scrolllayout.cpp
+        src/settings.h src/settings.cpp
         src/videoitem.h src/videoitem.cpp
+        src/viewer.h src/viewer.cpp
 )
 
 # Keep the core's symbols, its bundled libraries' included, out of the
@@ -126,6 +172,7 @@ target_link_options(pixvitta PRIVATE "LINKER:--exclude-libs,libpixvitta_core.a")
 target_include_directories(pixvitta PRIVATE src)
 
 target_link_libraries(pixvitta PRIVATE
+    Qt6::DBus
     Qt6::Gui
     Qt6::OpenGL
     Qt6::Qml

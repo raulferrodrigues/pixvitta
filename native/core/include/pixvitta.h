@@ -373,7 +373,7 @@ typedef void *(*pv_get_proc_address_fn)(void *ctx, const char *name);
 int pv_video_renderer_create(pv_player *player, pv_get_proc_address_fn get_proc_address,
                              void *get_proc_address_ctx, pv_video_renderer **out);
 /* Draws the current frame into framebuffer `fbo` (0 for the default one) at
- * width x height pixels. */
+ * width x height pixels, filling it: give it the shape of the video. */
 int pv_video_renderer_render(pv_video_renderer *renderer, int fbo, int width, int height,
                              bool flip_y);
 void pv_video_renderer_destroy(pv_video_renderer *renderer);

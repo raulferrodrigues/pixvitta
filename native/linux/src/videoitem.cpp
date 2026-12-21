@@ -1,11 +1,10 @@
 #include "videoitem.h"
 
-#include "mediafolder.h"
-
-#include <pixvitta.h>
+#include "corehandles.h"
 
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
+#include <QOpenGLFunctions>
 #include <QQuickOpenGLUtils>
 
 namespace {
@@ -37,6 +36,7 @@ public:
                 qWarning("Could not create the video renderer: %s", pv_error_string(status));
             created = status == PV_OK;
         }
+        m_started = !video->loadPending() && !video->videoSize().isEmpty();
         // The load runs on the GUI thread: libmpv forbids its render thread
         // from calling anything but the render API. libmpv drops the video
         // track when a render context goes away, so a file still playing
@@ -59,12 +59,22 @@ public:
         // libmpv expects default OpenGL state, not whatever Qt left bound.
         QQuickOpenGLUtils::resetOpenGLState();
         QOpenGLFramebufferObject *fbo = framebufferObject();
+        // libmpv waits for its frames to be drawn, so draw them all, even
+        // those that must not be seen.
         pv_video_renderer_render(m_renderer, int(fbo->handle()), fbo->width(), fbo->height(), false);
         QQuickOpenGLUtils::resetOpenGLState();
+        if (!m_started) {
+            QOpenGLFunctions *gl = QOpenGLContext::currentContext()->functions();
+            fbo->bind();
+            gl->glClearColor(0, 0, 0, 0);
+            gl->glClear(GL_COLOR_BUFFER_BIT);
+        }
     }
 
 private:
     pv_video_renderer *m_renderer = nullptr;
+    // The video that plays is the item's source.
+    bool m_started = false;
 };
 
 } // namespace
@@ -104,12 +114,33 @@ void VideoItem::wake()
 void VideoItem::updatePlayback()
 {
     pv_playback playback;
-    if (pv_player_playback(m_player, &playback) != PV_OK
-        || (playback.position == m_position && playback.duration == m_duration))
+    // Until a waiting load runs, the core still has the previous file.
+    if (m_loadPending || pv_player_playback(m_player, &playback) != PV_OK)
         return;
-    m_position = playback.position;
-    m_duration = playback.duration;
-    emit playbackChanged();
+    setVideoSize(QSizeF(playback.width, playback.height));
+    if (playback.failed != m_failed) {
+        m_failed = playback.failed;
+        emit failedChanged();
+    }
+    if (playback.paused != m_paused && !m_source.isEmpty()) {
+        m_paused = playback.paused;
+        emit pausedChanged();
+    }
+    if (playback.position != m_position || playback.duration != m_duration) {
+        m_position = playback.position;
+        m_duration = playback.duration;
+        emit playbackChanged();
+    }
+}
+
+void VideoItem::setVideoSize(const QSizeF &size)
+{
+    if (size == m_videoSize)
+        return;
+    m_videoSize = size;
+    // To be seen, or no longer seen.
+    update();
+    emit videoSizeChanged();
 }
 
 QQuickFramebufferObject::Renderer *VideoItem::createRenderer() const
@@ -124,22 +155,20 @@ void VideoItem::setSource(const QString &source)
     m_source = source;
     // Stopping can't wait: the item is hidden and won't be drawn. A file is
     // loaded on the next draw instead (loadPendingSource), once the render
-    // context exists; libmpv started without one shows no picture.
+    // context exists; libmpv started without one shows no picture. The one
+    // before it must not be heard until then.
+    if (m_player)
+        pv_player_stop(m_player);
+    m_loadPending = false;
+    updatePlayback();
     m_loadPending = !source.isEmpty();
-    if (source.isEmpty()) {
-        if (m_player) {
-            pv_player_stop(m_player);
-            updatePlayback();
-        }
-    } else {
-        update();
-    }
-    emit sourceChanged();
-    // A new file starts playing.
-    if (m_paused) {
-        m_paused = false;
+    update();
+    const bool paused = !m_autoplay;
+    if (paused != m_paused) {
+        m_paused = paused;
         emit pausedChanged();
     }
+    emit sourceChanged();
 }
 
 void VideoItem::loadPendingSource(bool reload)
@@ -147,19 +176,35 @@ void VideoItem::loadPendingSource(bool reload)
     if (!m_player || m_source.isEmpty() || !(m_loadPending || reload))
         return;
     m_loadPending = false;
-    pv_player_load(m_player, MediaFolder::pathFromId(m_source).constData());
+    pv_player_load(m_player, pathFromId(m_source).constData(), m_paused);
     updatePlayback();
-    // Loading unpauses; keep a pause made while the load was waiting.
-    if (m_paused)
-        pv_player_set_paused(m_player, true);
 }
 
+void VideoItem::setAutoplay(bool autoplay)
+{
+    if (autoplay == m_autoplay)
+        return;
+    m_autoplay = autoplay;
+    emit autoplayChanged();
+}
+
+void VideoItem::setLooping(bool looping)
+{
+    if (looping == m_looping)
+        return;
+    m_looping = looping;
+    if (m_player)
+        pv_player_set_looping(m_player, looping);
+    emit loopingChanged();
+}
+
+// A pause made while a load is waiting goes with the load.
 void VideoItem::setPaused(bool paused)
 {
     if (paused == m_paused)
         return;
     m_paused = paused;
-    if (m_player)
+    if (m_player && !m_loadPending)
         pv_player_set_paused(m_player, paused);
     emit pausedChanged();
 }

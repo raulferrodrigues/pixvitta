@@ -1,30 +1,146 @@
 #include "imageitem.h"
 
-#include "mediafolder.h"
-
-#include <pixvitta.h>
+#include "viewer.h"
 
 #include <QGuiApplication>
 #include <QMutex>
 #include <QQuickWindow>
+#include <QSGGeometryNode>
 #include <QSGImageNode>
+#include <QSGTextureMaterial>
+#include <QThread>
 #include <QThreadPool>
 
+#include <cmath>
 #include <utility>
 
 namespace Pixvitta {
 
-// Shared by the item and the decode job in flight, so the core's animation
-// lives until both are done with it. One job runs at a time.
-struct ImageItem::Playback
+namespace {
+
+// How long the previous picture stays while nothing of the new one is ready.
+constexpr int staleMilliseconds = 120;
+// A decoded neighbour larger than this isn't kept: about 50 megapixels.
+constexpr qsizetype largestPreload = 200 * 1024 * 1024;
+
+QThreadPool *decoders()
 {
-    ~Playback() { pv_animation_release(animation); }
+    static QThreadPool *pool = [] {
+        auto *decoders = new QThreadPool(qApp);
+        // The file being looked at, and one that was just left or comes next.
+        decoders->setMaxThreadCount(3);
+        return decoders;
+    }();
+    return pool;
+}
+
+// For the many small pictures of a list, so they never keep the file being
+// looked at waiting.
+QThreadPool *thumbnailMakers()
+{
+    static QThreadPool *pool = [] {
+        auto *makers = new QThreadPool(qApp);
+        makers->setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 2, 4));
+        return makers;
+    }();
+    return pool;
+}
+
+// A picture that covers a rounded rectangle.
+class CoverNode : public QSGGeometryNode
+{
+public:
+    CoverNode()
+        : m_geometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 4 * (cornerSteps + 1))
+    {
+        m_geometry.setDrawingMode(QSGGeometry::DrawTriangleStrip);
+        m_material.setFiltering(QSGTexture::Linear);
+        m_material.setMipmapFiltering(QSGTexture::Linear);
+        m_material.setFlag(QSGMaterial::Blending);
+        setGeometry(&m_geometry);
+        setMaterial(&m_material);
+    }
+
+    void setTexture(QSGTexture *texture)
+    {
+        m_texture.reset(texture);
+        m_material.setTexture(texture);
+        markDirty(DirtyMaterial);
+    }
+
+    void setShape(const QSizeF &size, qreal radius)
+    {
+        const QSizeF picture = m_texture->textureSize();
+        const qreal scale = qMax(size.width() / picture.width(), size.height() / picture.height());
+        const QSizeF covered = size / scale;
+        const QPointF corner((picture.width() - covered.width()) / 2, (picture.height() - covered.height()) / 2);
+        radius = qMin(radius, qMin(size.width(), size.height()) / 2);
+        QSGGeometry::TexturedPoint2D *point = m_geometry.vertexDataAsTexturedPoint2D();
+        const auto add = [&](qreal x, qreal y) {
+            (point++)->set(float(x), float(y), float((corner.x() + x / scale) / picture.width()),
+                           float((corner.y() + y / scale) / picture.height()));
+        };
+        // Upright slices, from the left corners to the right ones.
+        for (int side = 0; side < 2; ++side) {
+            for (int step = 0; step <= cornerSteps; ++step) {
+                const qreal angle = M_PI_2 * (side == 0 ? step : cornerSteps - step) / cornerSteps;
+                const qreal x = radius * (1 - std::cos(angle));
+                const qreal y = radius * (1 - std::sin(angle));
+                add(side == 0 ? x : size.width() - x, y);
+                add(side == 0 ? x : size.width() - x, size.height() - y);
+            }
+        }
+        markDirty(DirtyGeometry);
+    }
+
+private:
+    static constexpr int cornerSteps = 6;
+
+    QSGGeometry m_geometry;
+    QSGTextureMaterial m_material;
+    std::unique_ptr<QSGTexture> m_texture;
+};
+
+} // namespace
+
+// Reads one file for the item. Shared by the item and the job in flight, so
+// the core's animation lives until both are done with it; one job runs at a
+// time.
+struct ImageItem::Reader
+{
+    ~Reader() { pv_animation_release(animation); }
+
+    // Calls `result` on the GUI thread, if the item still wants to hear from
+    // this reader by then.
+    template<typename Result>
+    void tell(Result result)
+    {
+        QMutexLocker lock(&mutex);
+        if (item)
+            QMetaObject::invokeMethod(item, result, Qt::QueuedConnection);
+    }
+
+    bool wanted()
+    {
+        QMutexLocker lock(&mutex);
+        return item != nullptr;
+    }
 
     QByteArray path;
+    bool video = false;
+    bool thumbnailOnly = false;
+    // Set by the first job, then only read.
+    bool preload = false;
     pv_animation *animation = nullptr;
+
+    // The first frame, for when the item shows this file. Only used on the
+    // GUI thread.
+    QImage first;
+    int firstDuration = 0;
+
+    QMutex mutex;
     // Cleared when the item moves on, so a job that finishes late never
     // reaches an item that is gone.
-    QMutex mutex;
     ImageItem *item = nullptr;
 };
 
@@ -32,17 +148,22 @@ ImageItem::ImageItem(QQuickItem *parent)
     : QQuickItem(parent)
 {
     setFlag(ItemHasContents);
-    m_timer.setSingleShot(true);
-    m_timer.setTimerType(Qt::PreciseTimer);
-    connect(&m_timer, &QTimer::timeout, this, [this] {
+    m_frameTimer.setSingleShot(true);
+    m_frameTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_frameTimer, &QTimer::timeout, this, [this] {
         m_due = true;
         showPending();
     });
+    m_staleTimer.setSingleShot(true);
+    m_staleTimer.setInterval(staleMilliseconds);
+    connect(&m_staleTimer, &QTimer::timeout, this, [this] { show(QImage(), QSizeF()); });
 }
 
 ImageItem::~ImageItem()
 {
-    stop();
+    leaveReader(m_reader);
+    for (const ReaderHandle &reader : std::as_const(m_preloads))
+        leaveReader(reader);
 }
 
 void ImageItem::setSource(const QString &source)
@@ -50,140 +171,341 @@ void ImageItem::setSource(const QString &source)
     if (source == m_source)
         return;
     m_source = source;
-    stop();
-    setZoom({1, 0, 0});
-    m_dragStart = m_zoom;
-    m_frame = QImage();
-    m_frameChanged = true;
-    update();
-    if (!source.isEmpty()) {
-        m_playback = std::make_shared<Playback>();
-        m_playback->path = MediaFolder::pathFromId(source);
-        m_playback->item = this;
-        m_due = true;
-        decodeNext();
-    }
+    scheduleLoad();
     emit sourceChanged();
+    setStatus(source.isEmpty() ? Empty : Loading);
 }
 
-void ImageItem::stop()
+void ImageItem::setVideo(bool video)
 {
-    m_timer.stop();
-    m_pending = QImage();
-    m_due = false;
-    if (m_playback) {
-        QMutexLocker lock(&m_playback->mutex);
-        m_playback->item = nullptr;
+    if (video == m_video)
+        return;
+    m_video = video;
+    scheduleLoad();
+    emit videoChanged();
+}
+
+void ImageItem::setThumbnailOnly(bool thumbnailOnly)
+{
+    if (thumbnailOnly == m_thumbnailOnly)
+        return;
+    m_thumbnailOnly = thumbnailOnly;
+    scheduleLoad();
+    emit thumbnailOnlyChanged();
+}
+
+void ImageItem::setNeighbours(const QStringList &neighbours)
+{
+    if (neighbours == m_neighbours)
+        return;
+    m_neighbours = neighbours;
+    scheduleLoad();
+    emit neighboursChanged();
+}
+
+void ImageItem::setCover(bool cover)
+{
+    if (cover == m_cover)
+        return;
+    m_cover = cover;
+    update();
+    emit coverChanged();
+}
+
+void ImageItem::setRadius(qreal radius)
+{
+    if (radius == m_radius)
+        return;
+    m_radius = radius;
+    update();
+    emit radiusChanged();
+}
+
+void ImageItem::setMediaSize(int mediaSize)
+{
+    if (mediaSize == m_mediaSize)
+        return;
+    m_mediaSize = mediaSize;
+    setZoom(pv_view_pan_by(content(), view(), m_zoom, 0, 0));
+    emit mediaSizeChanged();
+}
+
+void ImageItem::setStatus(Status status)
+{
+    if (status == m_status)
+        return;
+    m_status = status;
+    emit statusChanged();
+}
+
+void ImageItem::scheduleLoad()
+{
+    if (m_loadScheduled)
+        return;
+    m_loadScheduled = true;
+    QMetaObject::invokeMethod(this, &ImageItem::load, Qt::QueuedConnection);
+}
+
+// Brings the readers in line with the properties.
+void ImageItem::load()
+{
+    m_loadScheduled = false;
+    const bool changed = m_source != m_loaded
+        || (m_reader && (m_reader->video != m_video || m_reader->thumbnailOnly != m_thumbnailOnly));
+    if (changed) {
+        const ReaderHandle left = std::exchange(m_reader, nullptr);
+        // A still that was just shown is ready to go back to. An animation
+        // has moved on from its first frame.
+        if (left && !left->first.isNull() && !left->video && left->first.sizeInBytes() <= largestPreload)
+            m_preloads.insert(m_loaded, left);
+        else
+            leaveReader(left);
+        m_frameTimer.stop();
+        m_pending = QImage();
+        m_due = true;
+        m_loaded = m_source;
+        if (m_source.isEmpty()) {
+            show(QImage(), QSizeF());
+        } else {
+            if (!m_picture.isNull())
+                m_staleTimer.start();
+            setStatus(Loading);
+            if (!m_video && !m_thumbnailOnly)
+                m_reader = m_preloads.take(m_source);
+            if (!m_reader)
+                m_reader = startReader(m_source, false);
+            else if (!m_reader->first.isNull())
+                frameDecoded(m_reader, m_reader->first, m_reader->firstDuration);
+        }
     }
-    m_playback.reset();
+    for (auto preload = m_preloads.begin(); preload != m_preloads.end();) {
+        if (m_neighbours.contains(preload.key())) {
+            ++preload;
+        } else {
+            leaveReader(preload.value());
+            preload = m_preloads.erase(preload);
+        }
+    }
+    if (m_status == Ready)
+        preloadNeighbours();
 }
 
-void ImageItem::decodeNext()
+void ImageItem::leaveReader(const ReaderHandle &reader)
 {
-    // One thread for every item: decoding large frames on several threads
-    // makes glibc keep a few hundred MB of freed frames, one arena each.
-    static QThreadPool *pool = [] {
-        auto *single = new QThreadPool(qApp);
-        single->setMaxThreadCount(1);
-        single->setExpiryTimeout(-1);
-        return single;
-    }();
-    pool->start([playback = m_playback] {
-        if (!playback->animation) {
-            const int status = pv_animation_open(playback->path.constData(), &playback->animation);
+    if (!reader)
+        return;
+    QMutexLocker lock(&reader->mutex);
+    reader->item = nullptr;
+}
+
+ImageItem::ReaderHandle ImageItem::startReader(const QString &id, bool preload)
+{
+    const auto reader = std::make_shared<Reader>();
+    reader->path = pathFromId(id);
+    reader->video = m_video && !preload;
+    reader->thumbnailOnly = m_thumbnailOnly && !preload;
+    reader->preload = preload;
+    reader->item = this;
+    decodeNext(reader, preload ? 0 : 1);
+    return reader;
+}
+
+void ImageItem::preloadNeighbours()
+{
+    for (const QString &id : std::as_const(m_neighbours)) {
+        if (id != m_loaded && !m_preloads.contains(id))
+            m_preloads.insert(id, startReader(id, true));
+    }
+}
+
+void ImageItem::decodeNext(const ReaderHandle &reader, int priority)
+{
+    // The newest thumbnail first: it is what has just scrolled into view.
+    static int thumbnails = 0;
+    if (reader->thumbnailOnly)
+        priority = ++thumbnails;
+    (reader->thumbnailOnly ? thumbnailMakers() : decoders())->start(
+        [this, reader, thumbnailer = Viewer::instance()->thumbnailer()] {
+            // `this` may be gone by now: use it only inside tell().
+            if (!reader->wanted())
+                return;
+            const auto fail = [&](int status) {
+                qWarning("Could not open %s: %s", reader->path.constData(), pv_error_string(status));
+                reader->tell([this, reader] { readFailed(reader); });
+            };
+            if (!reader->animation && !reader->preload) {
+                pv_thumbnail thumbnail;
+                const int status = pv_thumbnailer_load(thumbnailer.get(), reader->path.constData(),
+                                                       !reader->thumbnailOnly, &thumbnail);
+                if (status == PV_OK) {
+                    const QSizeF size(thumbnail.source_width, thumbnail.source_height);
+                    reader->tell([this, reader, picture = holdImage(thumbnail.image), size] {
+                        thumbnailRead(reader, picture, size);
+                    });
+                }
+                if (reader->thumbnailOnly) {
+                    if (status != PV_OK)
+                        fail(status);
+                    return;
+                }
+            }
+            pv_image *image = nullptr;
+            uint32_t duration = 0;
+            int status = PV_OK;
+            if (reader->video) {
+                status = pv_video_first_frame(reader->path.constData(), &image);
+            } else {
+                if (!reader->animation)
+                    status = pv_animation_open(reader->path.constData(), &reader->animation);
+                if (status == PV_OK)
+                    status = pv_animation_next_frame(reader->animation, &image, &duration);
+            }
             if (status != PV_OK) {
-                qWarning("Could not open %s: %s", playback->path.constData(), pv_error_string(status));
+                fail(status);
                 return;
             }
-        }
-        pv_image *image = nullptr;
-        uint32_t duration = 0;
-        const int status = pv_animation_next_frame(playback->animation, &image, &duration);
-        if (status != PV_OK) {
-            qWarning("Could not decode %s: %s", playback->path.constData(), pv_error_string(status));
-            return;
-        }
-        // No copy: the QImage reads the core's buffer and hands it back to
-        // the core once Qt is done with it.
-        const QImage frame(
-            image->pixels, int(image->width), int(image->height), qsizetype(image->stride),
-            QImage::Format_RGBA8888, [](void *info) { pv_image_release(static_cast<pv_image *>(info)); },
-            image);
-        QMutexLocker lock(&playback->mutex);
-        if (playback->item) {
-            QMetaObject::invokeMethod(
-                playback->item,
-                [item = playback->item, playback, frame, duration] {
-                    item->frameDecoded(playback, frame, int(duration));
-                },
-                Qt::QueuedConnection);
-        }
-    });
+            reader->tell([this, reader, frame = holdImage(image), duration] {
+                frameDecoded(reader, frame, int(duration));
+            });
+        },
+        priority);
 }
 
-void ImageItem::frameDecoded(const std::shared_ptr<Playback> &playback, const QImage &frame, int duration)
+void ImageItem::thumbnailRead(const ReaderHandle &reader, const QImage &thumbnail, const QSizeF &contentSize)
 {
-    // A frame of a file the item has already left.
-    if (playback != m_playback)
+    if (reader != m_reader || m_status != Loading)
         return;
+    show(thumbnail, contentSize);
+    if (reader->thumbnailOnly)
+        setStatus(Ready);
+}
+
+void ImageItem::frameDecoded(const ReaderHandle &reader, QImage frame, int duration)
+{
+    if (reader != m_reader) {
+        const QString id = m_preloads.key(reader);
+        if (id.isEmpty())
+            return;
+        if (frame.sizeInBytes() > largestPreload) {
+            // Stays listed, so it isn't decoded over and over.
+            leaveReader(reader);
+            m_preloads.insert(id, nullptr);
+            return;
+        }
+        reader->first = frame;
+        reader->firstDuration = duration;
+        return;
+    }
+    // Kept for coming back to a still; an animation moves on.
+    reader->first = duration == 0 ? frame : QImage();
     m_pending = frame;
     m_pendingDuration = duration;
     showPending();
+}
+
+void ImageItem::readFailed(const ReaderHandle &reader)
+{
+    if (reader != m_reader) {
+        // Read again when it is shown, which then says what is wrong.
+        const QString id = m_preloads.key(reader);
+        if (!id.isEmpty())
+            m_preloads.insert(id, nullptr);
+        return;
+    }
+    // An animation that breaks off stays at its last good frame.
+    if (m_status == Ready)
+        return;
+    show(QImage(), QSizeF());
+    setStatus(Failed);
 }
 
 void ImageItem::showPending()
 {
     if (!m_due || m_pending.isNull())
         return;
-    m_frame = std::exchange(m_pending, QImage());
-    m_frameChanged = true;
+    const QImage frame = std::exchange(m_pending, QImage());
+    show(frame, frame.size());
+    setStatus(Ready);
     m_due = false;
-    update();
     // A still has no duration and nothing more to decode.
     if (m_pendingDuration > 0) {
-        m_timer.start(m_pendingDuration);
-        decodeNext();
+        m_frameTimer.start(m_pendingDuration);
+        decodeNext(m_reader, 1);
+    }
+    preloadNeighbours();
+}
+
+void ImageItem::show(const QImage &picture, const QSizeF &contentSize)
+{
+    // The first picture of another file.
+    if (m_staleTimer.isActive() || m_picture.isNull() || picture.isNull()) {
+        m_staleTimer.stop();
+        m_dragStart = {1, 0, 0};
+        setZoom({1, 0, 0});
+    }
+    m_picture = picture;
+    m_pictureChanged = true;
+    update();
+    if (contentSize != m_contentSize) {
+        m_contentSize = contentSize;
+        emit contentSizeChanged();
     }
 }
 
 QSGNode *ImageItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
 {
-    auto *node = static_cast<QSGImageNode *>(oldNode);
-    if (m_frame.isNull()) {
-        delete node;
+    if (m_picture.isNull()) {
+        delete oldNode;
         return nullptr;
     }
+    if (m_cover)
+        return updateCoverNode(oldNode);
+    auto *node = static_cast<QSGImageNode *>(oldNode);
     if (!node) {
         node = window()->createImageNode();
         node->setOwnsTexture(true);
         // Smooth and mipmapped, as an Image with smooth and mipmap set.
         node->setFiltering(QSGTexture::Linear);
         node->setMipmapFiltering(QSGTexture::Linear);
-        m_frameChanged = true;
+        m_pictureChanged = true;
     }
-    if (m_frameChanged) {
-        node->setTexture(window()->createTextureFromImage(m_frame, QQuickWindow::TextureHasMipmaps));
-        m_frameChanged = false;
+    if (m_pictureChanged) {
+        node->setTexture(window()->createTextureFromImage(m_picture, QQuickWindow::TextureHasMipmaps));
+        m_pictureChanged = false;
     }
-    const pv_rect rect = pv_view_zoomed(contentSize(), {width(), height()}, m_zoom);
+    const pv_rect rect = pv_view_zoomed(content(), view(), m_zoom);
     node->setRect(QRectF(rect.x, rect.y, rect.width, rect.height));
+    return node;
+}
+
+QSGNode *ImageItem::updateCoverNode(QSGNode *oldNode)
+{
+    auto *node = static_cast<CoverNode *>(oldNode);
+    if (!node) {
+        node = new CoverNode;
+        m_pictureChanged = true;
+    }
+    if (m_pictureChanged) {
+        node->setTexture(window()->createTextureFromImage(m_picture, QQuickWindow::TextureHasMipmaps));
+        m_pictureChanged = false;
+    }
+    node->setShape(size(), m_radius);
     return node;
 }
 
 void ImageItem::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry)
 {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
-    setZoom(pv_view_pan_by(contentSize(), {width(), height()}, m_zoom, 0, 0));
-    update();
+    setZoom(pv_view_pan_by(content(), view(), m_zoom, 0, 0));
 }
 
-// Before the first frame there is nothing to zoom, and the core's answer
-// for an empty size is unzoomed.
-pv_size ImageItem::contentSize() const
+pv_view ImageItem::view() const
 {
-    return {qreal(m_frame.width()), qreal(m_frame.height())};
+    return {width(), height(), m_mediaSize};
 }
 
+// Before the first picture there is nothing to zoom, and the core's answer
+// for an empty size is unzoomed.
 void ImageItem::setZoom(const pv_zoom &zoom)
 {
     const bool wasZoomed = zoomed();
@@ -195,12 +517,12 @@ void ImageItem::setZoom(const pv_zoom &zoom)
 
 void ImageItem::zoomIn()
 {
-    setZoom(pv_view_step_zoom(contentSize(), {width(), height()}, m_zoom, 1));
+    setZoom(pv_view_step_zoom(content(), view(), m_zoom, 1));
 }
 
 void ImageItem::zoomOut()
 {
-    setZoom(pv_view_step_zoom(contentSize(), {width(), height()}, m_zoom, -1));
+    setZoom(pv_view_step_zoom(content(), view(), m_zoom, -1));
 }
 
 void ImageItem::wheelZoom(qreal notches, qreal x, qreal y)
@@ -215,12 +537,12 @@ void ImageItem::touchpadZoom(qreal pixels, qreal x, qreal y)
 
 void ImageItem::zoomBy(qreal factor, qreal x, qreal y)
 {
-    setZoom(pv_view_zoom_by(contentSize(), {width(), height()}, m_zoom, factor, x, y));
+    setZoom(pv_view_zoom_by(content(), view(), m_zoom, factor, x, y));
 }
 
 void ImageItem::panBy(qreal dx, qreal dy)
 {
-    setZoom(pv_view_pan_by(contentSize(), {width(), height()}, m_zoom, dx, dy));
+    setZoom(pv_view_pan_by(content(), view(), m_zoom, dx, dy));
 }
 
 void ImageItem::startDrag()
@@ -232,7 +554,7 @@ void ImageItem::dragBy(qreal dx, qreal dy)
 {
     // From the pan at the start, at today's scale.
     const pv_zoom start = {m_zoom.scale, m_dragStart.pan_x, m_dragStart.pan_y};
-    setZoom(pv_view_pan_by(contentSize(), {width(), height()}, start, dx, dy));
+    setZoom(pv_view_pan_by(content(), view(), start, dx, dy));
 }
 
 } // namespace Pixvitta

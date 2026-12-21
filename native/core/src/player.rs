@@ -99,6 +99,9 @@ const OPTIONS: &[(&CStr, &CStr)] = &[
     (c"hwdec", c"auto-safe"),
     (c"idle", c"yes"),
     (c"keep-open", c"yes"),
+    // The UI gives the video a framebuffer of its shape. On whole pixels that
+    // is never exact, which mpv would make up for with a black line.
+    (c"keepaspect", c"no"),
     (c"loop-file", c"inf"),
 ];
 
