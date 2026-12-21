@@ -181,8 +181,8 @@ int pv_player_load(pv_player *player, const char *path);
 int pv_player_stop(pv_player *player);
 int pv_player_set_paused(pv_player *player, bool paused);
 
-/* Where playback is, in seconds. Both are 0 while no file is loaded, and
- * duration also while it isn't known. */
+/* Where playback is, in seconds. Both are 0 until a loaded file starts
+ * playing, and duration also while it isn't known. */
 typedef struct pv_playback {
     double position, duration;
 } pv_playback;

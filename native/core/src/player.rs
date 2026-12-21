@@ -33,8 +33,8 @@ struct Wakeup {
 
 unsafe impl Send for Wakeup {}
 
-/// Where playback is, in seconds. Both are 0 while no file is loaded, and
-/// the duration also while it isn't known. Matches `pv_playback` in
+/// Where playback is, in seconds. Both are 0 until a loaded file starts
+/// playing, and the duration also while it isn't known. Matches `pv_playback` in
 /// pixvitta.h.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -43,10 +43,22 @@ pub struct Playback {
     pub duration: f64,
 }
 
+/// What mpv has reported.
+#[derive(Default)]
+struct Reported {
+    playback: Playback,
+    /// Whether mpv has begun opening the current file.
+    opened: bool,
+    /// Whether the current file has started playing. Until then `playback` can still
+    /// be the previous file's. It can't be cleared instead: mpv only reports
+    /// changes, so a file as long as the previous one gets no duration.
+    started: bool,
+}
+
 pub struct Player {
     core: Arc<Core>,
     wakeup: Arc<Mutex<Wakeup>>,
-    playback: Mutex<Playback>,
+    reported: Mutex<Reported>,
 }
 
 // Ids of the observed properties, returned with each change.
@@ -109,7 +121,7 @@ impl Player {
             Some(Player {
                 core,
                 wakeup,
-                playback: Mutex::new(Playback::default()),
+                reported: Mutex::new(Reported::default()),
             })
         }
     }
@@ -127,11 +139,22 @@ impl Player {
     }
 
     pub fn load(&self, path: &CStr) -> bool {
+        self.leave_file();
         self.set(c"pause", c"no") && self.command(&[c"loadfile", path, c"replace"])
     }
 
     pub fn stop(&self) -> bool {
+        self.leave_file();
         self.command(&[c"stop"])
+    }
+
+    /// Call it before a command that ends the current file.
+    fn leave_file(&self) {
+        // Takes in the file's own start first, if it is still waiting.
+        self.playback();
+        let mut reported = self.lock_reported();
+        reported.opened = false;
+        reported.started = false;
     }
 
     pub fn set_paused(&self, paused: bool) -> bool {
@@ -141,13 +164,17 @@ impl Player {
     /// Where playback is now. Call it after a wake-up: it takes in what mpv
     /// has reported since the last call, and never waits for mpv.
     pub fn playback(&self) -> Playback {
-        let mut playback = self.lock_playback();
+        let mut reported = self.lock_reported();
         loop {
             // The event is valid until the next mpv_wait_event call, which
             // the lock keeps to one thread at a time.
             let event = unsafe { &*mpv::mpv_wait_event(self.core.0, 0.0) };
             match event.event_id {
-                mpv::EVENT_NONE => return *playback,
+                mpv::EVENT_NONE if reported.started => return reported.playback,
+                mpv::EVENT_NONE => return Playback::default(),
+                mpv::EVENT_START_FILE => reported.opened = true,
+                // Before that, it is a seek finishing in the previous file.
+                mpv::EVENT_PLAYBACK_RESTART => reported.started = reported.opened,
                 mpv::EVENT_PROPERTY_CHANGE => {
                     let property = unsafe { &*(event.data as *const mpv::EventProperty) };
                     let value = if property.format == mpv::FORMAT_DOUBLE {
@@ -156,8 +183,8 @@ impl Player {
                         0.0
                     };
                     match event.reply_userdata {
-                        POSITION => playback.position = value,
-                        DURATION => playback.duration = value,
+                        POSITION => reported.playback.position = value,
+                        DURATION => reported.playback.duration = value,
                         _ => {}
                     }
                 }
@@ -180,7 +207,7 @@ impl Player {
         }
         // Without a duration there may be no file, and nowhere to move.
         if duration > 0.0 {
-            self.lock_playback().position = position.min(duration);
+            self.lock_reported().playback.position = position.min(duration);
         }
         true
     }
@@ -191,8 +218,8 @@ impl Player {
         self.seek_command(seconds, c"relative+exact")
     }
 
-    fn lock_playback(&self) -> MutexGuard<'_, Playback> {
-        self.playback.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn lock_reported(&self) -> MutexGuard<'_, Reported> {
+        self.reported.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn seek_command(&self, seconds: f64, flags: &CStr) -> bool {
@@ -441,8 +468,13 @@ mod tests {
         wait_for(&player, &wakeups, |playback| near(playback.position, 1.9));
         assert!(!player.seek(f64::NAN));
 
+        // Another file starts from its beginning, and has its duration even
+        // when that is the same as the last one's.
+        load_sample(&player, &wakeups);
+        assert!(near(player.playback().position, 0.0));
+
         assert!(player.stop());
-        wait_for(&player, &wakeups, |playback| playback == Playback::default());
+        assert_eq!(player.playback(), Playback::default());
         // With no file there is nowhere to move.
         assert!(player.seek(1.0));
         assert_eq!(player.playback(), Playback::default());

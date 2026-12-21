@@ -127,8 +127,10 @@ void VideoItem::setSource(const QString &source)
     // context exists; libmpv started without one shows no picture.
     m_loadPending = !source.isEmpty();
     if (source.isEmpty()) {
-        if (m_player)
+        if (m_player) {
             pv_player_stop(m_player);
+            updatePlayback();
+        }
     } else {
         update();
     }
@@ -146,6 +148,7 @@ void VideoItem::loadPendingSource(bool reload)
         return;
     m_loadPending = false;
     pv_player_load(m_player, MediaFolder::pathFromId(m_source).constData());
+    updatePlayback();
     // Loading unpauses; keep a pause made while the load was waiting.
     if (m_paused)
         pv_player_set_paused(m_player, true);

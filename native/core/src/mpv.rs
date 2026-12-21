@@ -66,6 +66,10 @@ pub struct EventProperty {
 }
 
 pub const EVENT_NONE: c_int = 0;
+/// A file is about to be opened. Looping doesn't send it again.
+pub const EVENT_START_FILE: c_int = 6;
+/// Playback has started, or continues after a seek.
+pub const EVENT_PLAYBACK_RESTART: c_int = 21;
 pub const EVENT_PROPERTY_CHANGE: c_int = 22;
 
 pub const FORMAT_DOUBLE: c_int = 5;

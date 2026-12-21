@@ -78,7 +78,9 @@ Window {
     VideoItem {
         id: video
         anchors.fill: parent
-        visible: window.folder.isVideo
+        // Hides after the player has stopped, not before: hiding ends a drag
+        // on the seek bar, which would set the video playing again.
+        visible: source !== ""
         source: window.folder.isVideo ? window.folder.pathId : ""
 
         VideoControls {

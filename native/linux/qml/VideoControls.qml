@@ -267,7 +267,8 @@ Item {
         property color color
         // Held by the pointer. Set it to false to end a drag early.
         property bool pressed: false
-        readonly property bool hovered: sliderHover.hovered
+        // Before 6.10.3, Qt reports hovering on a disabled item too.
+        readonly property bool hovered: enabled && sliderHover.hovered
         // Where the pointer is along the track, while pressed or hovered.
         readonly property real pointer: pressed ? dragged : fractionAt(sliderHover.point.position.x)
         property real dragged: 0

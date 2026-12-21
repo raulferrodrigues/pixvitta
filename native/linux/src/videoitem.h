@@ -14,7 +14,7 @@ class VideoItem : public QQuickFramebufferObject
     // A MediaFolder path id; empty stops playback.
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
-    // In seconds, as the core reports them. 0 while nothing is loaded.
+    // In seconds, as the core reports them. 0 until a file starts playing.
     Q_PROPERTY(double position READ position NOTIFY playbackChanged)
     Q_PROPERTY(double duration READ duration NOTIFY playbackChanged)
     // From 0 to 1. Volume and mute stay as set from one video to the next.
