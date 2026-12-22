@@ -111,11 +111,21 @@ jobs:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           FLAVOR: ${{ inputs.flavor || 'nightly' }}
         run: |
-          if [ -z "$APT_SIGNING_KEY" ]; then
-            echo "There is no APT_SIGNING_KEY, so the package comes without a repository."
+          public=native/linux/package/repository-key.asc
+          if [ ! -e "$public" ]; then
+            echo "There is no $public, so the package adds no repository."
             exit 0
           fi
-          key="$(gpg --batch --with-colons --import-options show-only --import <<< "$APT_SIGNING_KEY" | awk -F: '/^fpr/ { print $10; exit }')"
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::error::The package adds the repository, but there is no APT_SIGNING_KEY to sign it with."
+            exit 1
+          fi
+          fingerprint() { gpg --batch --with-colons --import-options show-only --import | awk -F: '/^fpr/ && !seen++ { print $10 }'; }
+          key="$(fingerprint <<< "$APT_SIGNING_KEY")"
+          if [ "$key" != "$(fingerprint < "$public")" ]; then
+            echo "::error::APT_SIGNING_KEY is not the key in $public, which packages trust."
+            exit 1
+          fi
           gpg --batch --import <<< "$APT_SIGNING_KEY"
           tag=nightly-apt
           if [ "$FLAVOR" = stable ]; then tag="v$(dpkg-deb --field package/*.deb Version)"; fi

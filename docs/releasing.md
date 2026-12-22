@@ -117,3 +117,4 @@ a new `.deb` by hand to get updates again.
 
 To publish the native app, call the workflow from **Linux Release** and
 **Linux Nightly Release** in place of the Electron build, and upload its files.
+Those two, and the workflows that call them, have to pass `APT_SIGNING_KEY` on.
