@@ -10,7 +10,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     /// Set by the app once there is a window.
     weak var window: MainWindow?
     private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer))
-    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView())
+    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView(), closingKey: "?")
 
     private var signInWindow: SignInWindow?
 
@@ -111,6 +111,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     @objc func toggleMute() { viewer.change(\.video_muted, to: !viewer.settings.video_muted) }
     @objc func showSettings() { settingsWindow.show() }
     @objc func showShortcuts() { shortcutsWindow.show() }
+    @objc func toggleShortcuts() { if shortcutsWindow.isVisible { shortcutsWindow.close() } else { shortcutsWindow.show() } }
 
     /// From a file's own menu, which carries the file, or for the current one.
     private func file(_ sender: Any?) -> MediaItem? {

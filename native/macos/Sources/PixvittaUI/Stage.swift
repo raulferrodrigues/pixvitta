@@ -458,38 +458,37 @@ final class Stage: NSView {
         }
     }
 
+    /// The arrows, F, Escape and Space on a video work with any modifier held,
+    /// as in the Electron app.
     private func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags, isRepeat: Bool) -> Bool {
-        guard modifiers.isSubset(of: .shift) else { return false }
-        if case .character("?") = key {
-            NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self)
+        let typed = modifiers.isSubset(of: .shift)
+        switch key {
+        case .character("?") where typed, .character("/") where modifiers == .shift:
+            NSApp.sendAction(#selector(Commands.toggleShortcuts), to: nil, from: self)
             return true
-        }
-        if case .character("/") = key, modifiers == .shift {
-            NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self)
-            return true
-        }
-        if modifiers.isEmpty, case .character("f") = key {
+        case .character("f"):
             window?.toggleFullScreen(nil)
             return true
-        }
-        if case .escape = key, window?.styleMask.contains(.fullScreen) == true {
+        case .escape where window?.styleMask.contains(.fullScreen) == true:
             window?.toggleFullScreen(nil)
             return true
+        default: break
         }
         guard viewer.count > 0 else { return false }
-        if continuous, column.press(key, shift: modifiers == .shift, isRepeat: isRepeat, onVideo: viewer.currentIsVideo) {
+        if continuous, typed,
+           column.press(key, shift: modifiers == .shift, isRepeat: isRepeat, onVideo: viewer.currentIsVideo) {
             return true
         }
-        guard modifiers.isEmpty else { return false }
         switch key {
         case .right: viewer.step(1)
         case .left: viewer.step(-1)
-        case .space where viewer.currentIsVideo, .character("k") where viewer.currentIsVideo:
+        case .space where viewer.currentIsVideo, .character("k") where viewer.currentIsVideo && typed:
             if !isRepeat { togglePlayback() }
-        case .character("j") where viewer.currentIsVideo: seek(by: -5)
-        case .character("l") where viewer.currentIsVideo: seek(by: 5)
+        case .character("j") where viewer.currentIsVideo && typed: seek(by: -5)
+        case .character("l") where viewer.currentIsVideo && typed: seek(by: 5)
         // Not in a mix that has a folder too, as the toolbar's button.
-        case .keypad0 where viewer.collection?.canSort == false: if !isRepeat { NSApp.sendAction(#selector(Commands.download), to: nil, from: nil) }
+        case .keypad0 where modifiers.isEmpty && viewer.collection?.canSort == false:
+            if !isRepeat { NSApp.sendAction(#selector(Commands.download), to: nil, from: nil) }
         default: return false
         }
         return true
