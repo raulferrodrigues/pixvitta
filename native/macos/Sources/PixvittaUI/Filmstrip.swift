@@ -222,8 +222,10 @@ private final class StripItem: NSCollectionViewItem {
     }
 }
 
-/// A soft light in the accent color around its edges.
+/// A soft light in the accent color around its edges, with nothing inside them.
 private final class GlowView: NSView {
+    private let outside = CAShapeLayer()
+
     init() {
         super.init(frame: .zero)
         wantsLayer = true
@@ -233,13 +235,19 @@ private final class GlowView: NSView {
         light.shadowBlurRadius = 9
         light.shadowOffset = .zero
         shadow = light
+        outside.fillRule = .evenOdd
+        layer?.mask = outside
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func layout() {
         super.layout()
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        let edges = CGPath(roundedRect: bounds, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        layer?.shadowPath = edges
+        let around = CGMutablePath(rect: bounds.insetBy(dx: -40, dy: -40), transform: nil)
+        around.addPath(edges)
+        outside.path = around
     }
 }
 
