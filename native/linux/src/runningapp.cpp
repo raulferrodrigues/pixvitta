@@ -1,6 +1,7 @@
 #include "runningapp.h"
 
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDir>
 #include <QFile>
@@ -133,7 +134,11 @@ bool RunningApp::handOver(const QList<QByteArray> &locations, const Launch &laun
         call << uris;
     }
     call << platformData;
-    return bus.call(call, QDBus::Block, answerMs).type() == QDBusMessage::ReplyMessage;
+    if (bus.call(call, QDBus::Block, answerMs).type() == QDBusMessage::ReplyMessage)
+        return true;
+    // It gets the name once the one that hangs is gone.
+    bus.interface()->registerService(service, QDBusConnectionInterface::QueueService);
+    return false;
 }
 
 void RunningApp::Activate(const QVariantMap &platformData)

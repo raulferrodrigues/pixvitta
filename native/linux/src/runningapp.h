@@ -29,8 +29,8 @@ class RunningApp : public QObject
 public:
     explicit RunningApp(QObject *parent = nullptr);
 
-    // Gives `locations` to the app that already runs. False when there is
-    // none, and this one is now the one that runs.
+    // Gives `locations` to the app that already runs. False when there is none
+    // that answers, and this one is to run.
     bool handOver(const QList<QByteArray> &locations, const Launch &launch);
 
 public slots:
