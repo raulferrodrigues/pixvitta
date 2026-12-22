@@ -112,6 +112,12 @@ final class Stage: NSView {
     private var immersive: Bool { viewer.settings.arrangement == .immersive }
     private var trayShown: Bool { immersive && viewer.filmstripVisible && viewer.count > 0 }
 
+    /// The window goes into full screen, or leaves it. The video that is
+    /// watched shouldn't end up off the screen.
+    func fullScreenWillChange() {
+        if viewer.currentIsVideo { column.pin() }
+    }
+
     /// The window went into full screen, or left it.
     func fullScreenChanged(to fullScreen: Bool) { controls.fullScreen = fullScreen }
 

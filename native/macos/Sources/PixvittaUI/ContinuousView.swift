@@ -124,6 +124,9 @@ final class ContinuousView: NSScrollView {
         onMove?()
     }
 
+    /// Brings the current file to the top when the view gets another size.
+    func pin() { pinned = true }
+
     /// Makes the column wider by keyboard steps, or narrower.
     func widen(_ steps: Int32) { keepingPlace { part = pv_scroll_step_column(part, steps) } }
 
