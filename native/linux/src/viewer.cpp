@@ -650,7 +650,7 @@ void Viewer::copyImage(const QString &id)
 {
     const int index = findMedia(m_collection, id);
     const QString name = itemName(m_collection, index);
-    m_copied = std::make_shared<Fetch>(m_collection, index, PV_PART_MEDIA,
+    m_copied = std::make_shared<Fetch>(m_collection, index, PV_PART_COPY,
                                        [this, name] { imageArrived(name); });
     imageArrived(name);
 }

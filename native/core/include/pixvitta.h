@@ -358,6 +358,8 @@ typedef enum pv_part {
     PV_PART_MEDIA = 0,
     PV_PART_THUMBNAIL = 1, /* for pv_thumbnailer_load only */
     PV_PART_LINK = 2,      /* the item's address on the web, not a file */
+    PV_PART_COPY = 3,      /* the item's file for another app, sooner than
+                            * what is only fetched ahead */
 } pv_part;
 
 /* `done` is called once, when pv_fetch_status is no longer PV_PENDING, unless
@@ -371,7 +373,7 @@ int pv_fetch_status(const pv_fetch *fetch);
  * pv_fetch_release. */
 const char *pv_fetch_path(const pv_fetch *fetch);
 /* The file under the item's own name, to give to other apps, once a
- * PV_PART_MEDIA fetch is PV_OK. For an item from the web the path is good
+ * PV_PART_COPY fetch is PV_OK. For an item from the web the path is good
  * until this is asked for another one, or the app starts again. NULL if there
  * is none. */
 const char *pv_fetch_named_path(const pv_fetch *fetch);

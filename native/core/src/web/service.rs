@@ -175,6 +175,8 @@ pub enum Part {
     Thumbnail,
     /// The item's address on the web, instead of a file.
     Link,
+    /// The file, for the user to give to another app.
+    Copy,
 }
 
 /// What a fetch brings.
@@ -217,6 +219,7 @@ impl Page {
             // viewing, which wants it too.
             let lease = match part {
                 Part::Media => Some(viewing.media(index, Priority::Low)),
+                Part::Copy => Some(viewing.media(index, Priority::Normal)),
                 Part::Thumbnail => viewing.thumbnail(index, Priority::Normal),
                 Part::Link => None,
             };

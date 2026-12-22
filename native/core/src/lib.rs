@@ -764,7 +764,7 @@ pub unsafe extern "C" fn pv_fetch_start(
     done: Option<player::WakeupCallback>,
     ctx: *mut c_void,
 ) -> *mut PvFetch {
-    let part = value_from(part, &[(Part::Media, 0), (Part::Thumbnail, 1), (Part::Link, 2)]);
+    let part = value_from(part, &[(Part::Media, 0), (Part::Thumbnail, 1), (Part::Link, 2), (Part::Copy, 3)]);
     let file = collection.as_ref().zip(part).and_then(|(collection, part)| {
         collection.0.fetch(index, part, callback_from(done, ctx))
     });
