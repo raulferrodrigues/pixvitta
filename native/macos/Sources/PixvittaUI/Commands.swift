@@ -24,7 +24,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
 
     // MARK: Actions
 
-    @objc func openFolder() { pickFolder("Open") { [viewer] in viewer.openChosen($0) } }
+    @objc func openFolder() { pickFolder("Open") { [viewer] in viewer.openChosen([$0]) } }
     @objc func addFolder() { pickFolder("Add") { [viewer] in viewer.add($0.path(percentEncoded: false)) } }
 
     private func pickFolder(_ prompt: String, then: @escaping (URL) -> Void) {

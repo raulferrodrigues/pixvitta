@@ -525,18 +525,19 @@ final class Stage: NSView {
     // MARK: Drops
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        droppedFile(sender) == nil ? [] : .generic
+        droppedFiles(sender).isEmpty ? [] : .generic
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard let url = droppedFile(sender) else { return false }
-        viewer.openChosen(url)
+        let urls = droppedFiles(sender)
+        guard !urls.isEmpty else { return false }
+        viewer.openChosen(urls)
         return true
     }
 
-    private func droppedFile(_ sender: any NSDraggingInfo) -> URL? {
+    private func droppedFiles(_ sender: any NSDraggingInfo) -> [URL] {
         sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
-                                              options: [.urlReadingFileURLsOnly: true])?.first as? URL
+                                              options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 }
 

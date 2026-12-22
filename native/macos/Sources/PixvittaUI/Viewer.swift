@@ -122,7 +122,7 @@ final class Viewer {
 
     // These ask before they replace a mix.
 
-    func openChosen(_ url: URL) { replacing { [weak self] in self?.open(url) } }
+    func openChosen(_ urls: [URL]) { replacing { [weak self] in self?.open(urls) } }
 
     func open(_ recent: Recent) {
         replacing { [weak self] in
