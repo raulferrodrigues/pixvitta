@@ -301,7 +301,7 @@ void Viewer::signInFrom(int browser)
                     signedInNow();
                 emit signInFinished(status == PV_OK ? QString()
                                     : status == PV_ERROR_NOT_FOUND
-                                        ? tr("You are not signed in to the forums in %1.").arg(name)
+                                        ? tr("You are not signed in to the forums in %1. If you just signed in, try again in half a minute.").arg(name)
                                     : status == PV_ERROR_LOCKED
                                         ? tr("%1 keeps its cookies locked. Paste the two below instead.").arg(name)
                                         : tr("The cookies of %1 could not be read. Paste the two below instead.").arg(name));
