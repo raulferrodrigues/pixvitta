@@ -49,6 +49,8 @@ Row {
                 { label: qsTr("Download current media"), combos: [[qsTr("Numpad 0")]] },
                 { label: qsTr("Menu for the file"), combos: [["Menu"], ["Shift", "F10"]] },
                 { label: qsTr("Settings"), combos: [["Ctrl", ","]] },
+                { label: qsTr("Interface size"), combos: [["Ctrl", "Shift", "="], ["Ctrl", "Shift", "-"]] },
+                { label: qsTr("Normal interface size"), combos: [["Ctrl", "Shift", "0"]] },
                 { label: qsTr("Show keyboard shortcuts"), combos: [["?"]] },
                 { label: qsTr("Close window"), combos: [["Ctrl", "W"]] }
             ]

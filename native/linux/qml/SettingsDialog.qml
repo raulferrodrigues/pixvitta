@@ -18,8 +18,10 @@ T.Popup {
 
     parent: T.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(720, parent.width - 32)
-    height: Math.min(implicitHeight, Math.min(900, parent.height * 0.88))
+    scale: Ui.scale
+    transformOrigin: T.Popup.TopLeft
+    width: Math.min(720, parent.width / scale - 32)
+    height: Math.min(implicitHeight, Math.min(900, parent.height / scale * 0.88))
     implicitHeight: header.height + body.contentHeight + 2 * body.margin + 1
     modal: true
     focus: true

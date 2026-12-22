@@ -144,6 +144,7 @@ pub struct PvSettings {
     video_loop: bool,
     video_muted: bool,
     video_volume: f64,
+    interface_zoom: c_int,
 }
 
 /// The value a C int stands for, if it is one of `values`.
@@ -172,6 +173,7 @@ impl PvSettings {
             video_loop: settings.video_loop,
             video_muted: settings.video_muted,
             video_volume: settings.video_volume,
+            interface_zoom: settings.interface_zoom,
         }
     }
 
@@ -194,6 +196,7 @@ impl PvSettings {
             video_loop: self.video_loop,
             video_muted: self.video_muted,
             video_volume: self.video_volume,
+            interface_zoom: self.interface_zoom,
         })
     }
 }

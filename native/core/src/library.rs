@@ -75,6 +75,21 @@ pub struct Settings {
     pub video_loop: bool,
     pub video_muted: bool,
     pub video_volume: f64,
+    /// How large the whole interface is: two steps make it 1.2 times larger,
+    /// as in the Electron app.
+    pub interface_zoom: i32,
+}
+
+impl Settings {
+    /// With what is out of range brought back into it. The interface goes from
+    /// a quarter to five times its size.
+    fn limited(self) -> Settings {
+        Settings {
+            video_volume: self.video_volume.clamp(0.0, 1.0),
+            interface_zoom: self.interface_zoom.clamp(-15, 17),
+            ..self
+        }
+    }
 }
 
 impl Default for Settings {
@@ -93,6 +108,7 @@ impl Default for Settings {
             video_loop: true,
             video_muted: false,
             video_volume: 1.0,
+            interface_zoom: 0,
         }
     }
 }
@@ -218,8 +234,7 @@ impl Library {
         let stored = file.as_ref().and_then(|file| std::fs::read(file).ok());
         let stored: Map<String, Value> = stored.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
         let list = |name: &str| stored.get(name).and_then(Value::as_array).cloned().unwrap_or_default();
-        let mut settings: Settings = lenient(stored.get("settings"));
-        settings.video_volume = settings.video_volume.clamp(0.0, 1.0);
+        let settings = lenient::<Settings>(stored.get("settings")).limited();
         let folders = list("folders").into_iter().filter_map(|folder| {
             let location = folder.get("location")?.as_str()?.to_string();
             Some(RememberedFolder { location, settings: lenient(folder.get("settings")) })
@@ -430,8 +445,8 @@ impl Library {
     pub fn change_settings(&self, settings: Settings) {
         let mut state = self.lock();
         let before = state.settings_for(state.open.as_deref());
-        let video_volume = if settings.video_volume.is_finite() { settings.video_volume.clamp(0.0, 1.0) } else { before.video_volume };
-        let after = Settings { video_volume, ..settings };
+        let video_volume = if settings.video_volume.is_finite() { settings.video_volume } else { before.video_volume };
+        let after = Settings { video_volume, ..settings }.limited();
         if after == before {
             return;
         }
@@ -631,10 +646,10 @@ mod tests {
         let fixture = Fixture::new("damaged");
         let config = fixture.0.join("config");
         std::fs::create_dir_all(&config).unwrap();
-        let text = r#"{"settings": {"layout": "sideways", "videoLoop": false, "videoVolume": 7}, "recent": [3, "/a", {"location": "https://nhentai.net/g/1/", "title": "One"}], "folders": 1}"#;
+        let text = r#"{"settings": {"layout": "sideways", "videoLoop": false, "videoVolume": 7, "interfaceZoom": -900}, "recent": [3, "/a", {"location": "https://nhentai.net/g/1/", "title": "One"}], "folders": 1}"#;
         std::fs::write(config.join(FILE_NAME), text).unwrap();
         let library = fixture.library();
-        let expected = Settings { video_loop: false, ..Settings::default() };
+        let expected = Settings { video_loop: false, interface_zoom: -15, ..Settings::default() };
         assert_eq!(library.settings(), expected);
         let recents: Vec<_> = library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect());
         assert_eq!(recents, ["a", "One"]);

@@ -14,7 +14,9 @@ T.Popup {
 
     parent: T.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(600, parent.width - 32)
+    scale: Ui.scale
+    transformOrigin: T.Popup.TopLeft
+    width: Math.min(600, parent.width / scale - 32)
     implicitHeight: column.height + 2 * padding
     padding: 20
     modal: true

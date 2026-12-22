@@ -25,6 +25,7 @@ class Settings : public QObject
     Q_PROPERTY(bool videoLoop READ videoLoop WRITE setVideoLoop NOTIFY changed)
     Q_PROPERTY(bool videoMuted READ videoMuted WRITE setVideoMuted NOTIFY changed)
     Q_PROPERTY(double videoVolume READ videoVolume WRITE setVideoVolume NOTIFY changed)
+    Q_PROPERTY(int interfaceZoom READ interfaceZoom WRITE setInterfaceZoom NOTIFY changed)
 
 public:
     enum FileOrder {
@@ -60,6 +61,7 @@ public:
     bool videoLoop() const { return m_values.video_loop; }
     bool videoMuted() const { return m_values.video_muted; }
     double videoVolume() const { return m_values.video_volume; }
+    int interfaceZoom() const { return m_values.interface_zoom; }
 
     void setFileOrder(int value) { set(&pv_settings::file_order, value); }
     void setLayout(int value) { set(&pv_settings::layout, value); }
@@ -74,6 +76,7 @@ public:
     void setVideoLoop(bool value) { set(&pv_settings::video_loop, value); }
     void setVideoMuted(bool value) { set(&pv_settings::video_muted, value); }
     void setVideoVolume(double value) { set(&pv_settings::video_volume, value); }
+    void setInterfaceZoom(int value) { set(&pv_settings::interface_zoom, value); }
 
     // Reads the settings from the library again, after the open folder changed.
     void reload();

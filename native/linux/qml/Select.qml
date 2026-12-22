@@ -65,6 +65,8 @@ T.ComboBox {
         highlighted: control.highlightedIndex === index
     }
     popup: T.Popup {
+        scale: Ui.scale
+        transformOrigin: T.Popup.TopLeft
         y: control.height + 4
         width: control.width
         height: contentItem.implicitHeight + topPadding + bottomPadding

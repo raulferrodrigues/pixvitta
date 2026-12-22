@@ -105,6 +105,7 @@ typedef struct pv_settings {
     bool video_loop;
     bool video_muted;
     double video_volume; /* from 0 to 1 */
+    int interface_zoom;  /* the interface is 1.2^(interface_zoom / 2) times its size */
 } pv_settings;
 
 typedef struct pv_library pv_library;
