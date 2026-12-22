@@ -123,6 +123,7 @@ Column {
         Text {
             id: label
             x: 19
+            textFormat: Text.PlainText
             width: parent.width - x - (button.visible ? button.width + 6 : 0)
             color: parent.color
             font.pixelSize: 11
