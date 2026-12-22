@@ -55,7 +55,7 @@ struct SettingsView: View {
 
     /// What fits on the screen under the window's title. The rest scrolls.
     private var tallest: Double {
-        ((NSScreen.main?.visibleFrame.height ?? 800) - 40) / viewer.interfaceScale
+        ((NSScreen.main?.visibleFrame.height ?? 800) - 40) / viewer.windowScale
     }
 
     private func picker<Value: Hashable & CaseIterable>(

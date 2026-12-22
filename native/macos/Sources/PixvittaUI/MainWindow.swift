@@ -154,7 +154,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         if let popover = downloadsPopover, popover.isShown { return popover.close() }
         guard let item = toolbarItem(.downloads), !item.isHidden else { return }
         let popover = NSPopover()
-        popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer).followingInterfaceZoom(of: viewer))
+        popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer).followingInterfaceZoom(ofWindowFor: viewer))
         popover.behavior = .transient
         popover.delegate = self
         popover.show(relativeTo: item)
@@ -282,7 +282,7 @@ private extension NSToolbarItem.Identifier {
 
 /// A window of its content's size, for the settings and the shortcuts.
 @MainActor
-final class SmallWindow: NSWindow {
+final class SmallWindow: NSWindow, NSWindowDelegate {
     /// What closes it besides Escape.
     private let closingKey: String?
 
@@ -293,6 +293,14 @@ final class SmallWindow: NSWindow {
         self.title = title
         isReleasedWhenClosed = false
         tabbingMode = .disallowed
+        delegate = self
+    }
+
+    /// Stays on the screen when what is in it grows.
+    func windowDidResize(_ notification: Notification) {
+        guard sheetParent == nil, let room = screen?.visibleFrame, !room.contains(frame) else { return }
+        setFrameOrigin(CGPoint(x: max(room.minX, min(frame.minX, room.maxX - frame.width)),
+                               y: max(room.minY, min(frame.minY, room.maxY - frame.height))))
     }
 
     func show() {

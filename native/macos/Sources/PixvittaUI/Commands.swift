@@ -10,8 +10,8 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     private let updates: Updates
     /// Set by the app once there is a window.
     weak var window: MainWindow?
-    private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer, updates: updates).followingInterfaceZoom(of: viewer))
-    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView().followingInterfaceZoom(of: viewer), closingKey: "?")
+    private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer, updates: updates).followingInterfaceZoom(ofWindowFor: viewer))
+    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView().followingInterfaceZoom(ofWindowFor: viewer), closingKey: "?")
 
     private var signInWindow: SignInWindow?
 
@@ -69,7 +69,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         let sheet = AddressSheet(viewer: viewer) { [weak window] in
             if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
         }
-        window.beginSheet(SmallWindow(title: "Open from the Web", content: sheet.followingInterfaceZoom(of: viewer)))
+        window.beginSheet(SmallWindow(title: "Open from the Web", content: sheet.followingInterfaceZoom(ofWindowFor: viewer)))
     }
 
     /// Shows the window to sign in to ExHentai with, or the one already open.

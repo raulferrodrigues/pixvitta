@@ -87,7 +87,8 @@ final class Stage: NSView {
         flash = Overlay(FilenameFlash(state: flashed).followingInterfaceZoom(of: viewer), takesMouse: false)
         notice = Overlay(ErrorNotice(viewer: viewer).followingInterfaceZoom(of: viewer))
         message = Overlay(StageMessage(viewer: viewer).followingInterfaceZoom(of: viewer))
-        start = Overlay(StartScreen(viewer: viewer, updates: updates).followingInterfaceZoom(of: viewer))
+        start = Overlay(StartScreen(viewer: viewer, updates: updates)
+            .followingInterfaceZoom(of: viewer, needing: CGSize(width: 640, height: 420)))
         super.init(frame: .zero)
         wantsLayer = true
         spinner.style = .spinning
