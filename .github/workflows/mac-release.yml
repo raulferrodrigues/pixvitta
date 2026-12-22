@@ -1,0 +1,59 @@
+name: macOS Release
+
+# Called by the Stable workflow after the Linux job has published the release.
+# Adds an Apple Silicon DMG to it. The app is ad-hoc signed, not notarized.
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: Release commit to build, carrying the release version.
+        required: true
+        type: string
+      version:
+        description: Version of the published release to add the DMG to.
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    name: Build and publish macOS DMG
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build macOS packages
+        run: pnpm dist:mac
+
+      - name: Verify signature
+        run: codesign --verify --deep --strict release/mac-arm64/Pixvitta.app
+
+      - name: Add DMG to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release upload "v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber \
+            "release/Pixvitta-${VERSION}-arm64.dmg"
