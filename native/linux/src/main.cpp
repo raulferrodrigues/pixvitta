@@ -40,9 +40,13 @@ int main(int argc, char *argv[])
     if (running.handOver(locations, launch))
         return 0;
 
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    // The core lets one app at a time use a web folder. A stable, a nightly and
+    // a development build share it, or together they would send a site more
+    // requests than it allows.
+    const QString web = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+        + QStringLiteral("/pixvitta-native/web");
     Viewer viewer(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation),
-                  cache + QStringLiteral("/thumbnails"), cache + QStringLiteral("/web"));
+                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/thumbnails"), web);
     viewer.open(locations);
 
     QQmlApplicationEngine engine;

@@ -115,8 +115,9 @@ or what `-DPIXVITTA_VERSION=` says.
 
 The library is `~/.config/pixvitta-native-dev/library.json`, and thumbnails
 are cached in `~/.cache/pixvitta-native-dev/thumbnails` (without `-dev` in a
-stable build). Files from the web are in `web` next to those, which is emptied
-each time the app starts using it. The account for ExHentai is in
+stable build). Files from the web are in `~/.cache/pixvitta-native/web` for
+every flavor, which is emptied each time the app starts using it. Only one app
+at a time can: two would send a site more requests than it allows. The account for ExHentai is in
 `exhentai.json` next to the library, which only the user can read. None of
 them is shared with the Electron app.
 
