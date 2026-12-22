@@ -116,9 +116,8 @@ Item {
         y: area.continuous ? area.videoRect.y : 0
         width: area.continuous ? area.videoRect.width : area.width
         height: area.continuous ? area.videoRect.height : area.height - area.bottomInset
-        visible: player.visible
+        visible: player.visible && Viewer.settings.videoControls
         player: player
-        showBar: Viewer.settings.videoControls
     }
 
     Spinner {

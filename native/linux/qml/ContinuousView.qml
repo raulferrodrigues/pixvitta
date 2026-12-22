@@ -15,6 +15,12 @@ Item {
         layout.widen(steps)
     }
 
+    // Plays a video that is on screen.
+    function play(index) {
+        layout.lookAt(index)
+        Ui.player.paused = false
+    }
+
     // Scrolls for a key. Whether it was one that scrolls.
     function pressKey(event) {
         const page = height * 0.85
@@ -105,6 +111,41 @@ Item {
                     mediaId: file.mediaId
                     isVideo: file.isVideo
                     running: !Viewer.isLocal(file.mediaId) && picture.status === ImageItem.Loading
+                }
+                // The controls of a video that isn't the current one yet: it
+                // becomes that, and plays, where it is.
+                MouseArea {
+                    anchors.fill: parent
+                    visible: file.isVideo && file.itemIndex !== layout.current && Viewer.settings.videoControls
+                        && picture.status === ImageItem.Ready
+                    onClicked: view.play(file.itemIndex)
+
+                    Rectangle {
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            bottom: parent.bottom
+                        }
+                        height: Math.min(parent.height, 118)
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "transparent" }
+                            GradientStop { position: 1; color: "#b8000000" }
+                        }
+                    }
+                    IconButton {
+                        x: 12
+                        y: parent.height - 61
+                        width: 34
+                        height: 34
+                        radius: 8
+                        glyph: Icons.play
+                        iconSize: 18
+                        filled: true
+                        color: Theme.text
+                        focusPolicy: Qt.NoFocus
+                        text: qsTr("Play")
+                        onClicked: view.play(file.itemIndex)
+                    }
                 }
                 Text {
                     anchors.centerIn: parent

@@ -2,12 +2,18 @@ import QtQuick
 import Pixvitta
 
 // A horizontal track, from 0 to 1, that follows the pointer while it is
-// held. It shows the dragged position at once, before `value` catches up.
+// held. It shows the dragged position at once, before `value` catches up. With
+// the keyboard focus, Up and Down move it; Left and Right stay with the viewer.
 Item {
     id: slider
 
     property real value: 0
     property color color
+    // How far a key moves it.
+    property real step: 0
+    // What it is, and its value in words, for screen readers.
+    property string name
+    property string valueText
     // Held by the pointer. Set it to false to end a drag early.
     property bool pressed: false
     // Before 6.10.3, Qt reports hovering on a disabled item too.
@@ -26,6 +32,13 @@ Item {
         dragged = fractionAt(x)
         moved(dragged)
     }
+
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.Slider
+    Accessible.name: name
+    Accessible.description: valueText
+    Keys.onUpPressed: moved(Math.min(1, value + step))
+    Keys.onDownPressed: moved(Math.max(0, value - step))
 
     HoverHandler { id: sliderHover }
 
@@ -51,6 +64,10 @@ Item {
         radius: height / 2
         color: "#3dffffff"
 
+        FocusRing {
+            visible: slider.activeFocus
+            radius: parent.radius + gap
+        }
         Rectangle {
             width: parent.width * slider.shown
             height: parent.height

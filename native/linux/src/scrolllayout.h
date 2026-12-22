@@ -48,6 +48,9 @@ public:
     // Scrolls so that a file is at the top of the view, and makes it the
     // current one until the user scrolls.
     Q_INVOKABLE void goTo(int index);
+    // Makes a file on screen the current one where it is, until the user
+    // scrolls.
+    Q_INVOKABLE void lookAt(int index);
     // Scrolls as the user asks; the current file follows.
     Q_INVOKABLE void scrollTo(qreal y);
     // Makes the column wider by keyboard steps, or narrower.
