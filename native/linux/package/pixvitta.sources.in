@@ -2,4 +2,4 @@
 Types: deb
 URIs: @PIXVITTA_APT_URL@
 Suites: ./
-Signed-By: /usr/share/keyrings/@PIXVITTA_ID@.asc
+Signed-By: /etc/apt/keyrings/@PIXVITTA_ID@.asc

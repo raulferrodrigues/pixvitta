@@ -65,9 +65,12 @@ endif()
 if(EXISTS "${PIXVITTA_APT_KEY}")
     configure_file("${CMAKE_CURRENT_LIST_DIR}/pixvitta.sources.in" "${PIXVITTA_PACKAGE_DIR}/${PIXVITTA_ID}.sources" @ONLY)
     install(FILES "${PIXVITTA_PACKAGE_DIR}/${PIXVITTA_ID}.sources" DESTINATION /etc/apt/sources.list.d)
-    install(FILES "${PIXVITTA_APT_KEY}" DESTINATION /usr/share/keyrings RENAME "${PIXVITTA_ID}.asc")
-    # So that an update keeps what the user changes in it, or that it is gone.
-    file(WRITE "${PIXVITTA_PACKAGE_DIR}/conffiles" "/etc/apt/sources.list.d/${PIXVITTA_ID}.sources\n")
+    install(FILES "${PIXVITTA_APT_KEY}" DESTINATION /etc/apt/keyrings RENAME "${PIXVITTA_ID}.asc")
+    # So that an update keeps what the user changes in them, or that they are
+    # gone. Both, as removing the package leaves these, and a repository
+    # without its key makes the system complain.
+    file(WRITE "${PIXVITTA_PACKAGE_DIR}/conffiles"
+        "/etc/apt/sources.list.d/${PIXVITTA_ID}.sources\n/etc/apt/keyrings/${PIXVITTA_ID}.asc\n")
     list(APPEND CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${PIXVITTA_PACKAGE_DIR}/conffiles")
 else()
     message(STATUS "The package adds no APT repository: there is no ${PIXVITTA_APT_KEY}.")
