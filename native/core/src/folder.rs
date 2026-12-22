@@ -277,7 +277,24 @@ fn sort(found: &mut [Found], order: Order, seed: u64) {
 /// before "10.jpg". The Electron app's Intl.Collator does the same.
 fn name_order() -> &'static CollatorBorrowed<'static> {
     static ORDER: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
-    ORDER.get_or_init(|| name_order_in(&sys_locale::get_locale().unwrap_or_default()))
+    ORDER.get_or_init(|| name_order_in(&language()))
+}
+
+/// Such as "pt-BR". It is the locale's, as in the Electron app: `sys_locale`
+/// would prefer LANGUAGE, which is about translations.
+#[cfg(target_os = "linux")]
+fn language() -> String {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .unwrap_or_default();
+    // Without what follows it in "pt_BR.UTF-8" or "ca_ES@valencia".
+    locale.split(['.', '@']).next().unwrap_or_default().replace('_', "-")
+}
+
+#[cfg(not(target_os = "linux"))]
+fn language() -> String {
+    sys_locale::get_locale().unwrap_or_default()
 }
 
 /// For a language such as "pt-BR"; for one that is unknown, an order that suits
