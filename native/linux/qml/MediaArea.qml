@@ -102,6 +102,8 @@ Item {
         muted: Viewer.settings.videoMuted
     }
 
+    DesktopPlayback { player: player }
+
     LoadingOverlay {
         anchors.fill: parent
         mediaId: Viewer.currentId
