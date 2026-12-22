@@ -74,6 +74,7 @@ private struct DevBadge: View {
             .frame(height: 20)
             .background(Color(red: 0x7c / 255, green: 0x3a / 255, blue: 0xed / 255), in: .capsule)
             .help("Development build \(Build.version)")
+            .accessibilityLabel("Development build \(Build.version)")
     }
 }
 
