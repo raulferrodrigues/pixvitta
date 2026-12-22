@@ -25,6 +25,7 @@ QtObject {
     // The player, for the buttons outside the media. Set by MediaArea.
     property VideoItem player: null
     readonly property PointerWatcher pointer: PointerWatcher {}
+    readonly property DesktopSettings desktop: DesktopSettings {}
     // A menu is open, so what it hangs from has to stay.
     property bool menuOpen: false
 
@@ -79,6 +80,11 @@ QtObject {
             renamedMix = ""
             item.forceActiveFocus(Qt.TabFocusReason)
         }
+    }
+
+    // How long an animation takes: no time if the user wants less movement.
+    function duration(milliseconds) {
+        return desktop.lessMotion ? 0 : milliseconds
     }
 
     // Whether the pointer is over an item, or within `margin` of it.

@@ -34,7 +34,7 @@ Rectangle {
         running: badge.visible
         from: 0.7
         to: 1
-        duration: 160
+        duration: Ui.duration(160)
         easing.type: Easing.OutCubic
     }
 }

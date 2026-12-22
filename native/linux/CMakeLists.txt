@@ -173,6 +173,7 @@ qt_add_qml_module(pixvitta
     SOURCES
         src/corehandles.h
         src/desktopplayback.h src/desktopplayback.cpp
+        src/desktopsettings.h src/desktopsettings.cpp
         src/downloads.h src/downloads.cpp
         src/imageitem.h src/imageitem.cpp
         src/keyring.h src/keyring.cpp

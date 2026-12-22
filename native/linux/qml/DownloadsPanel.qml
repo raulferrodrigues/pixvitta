@@ -36,10 +36,10 @@ Rectangle {
         Accessible.name: qsTr("Downloads")
 
         remove: Transition {
-            NumberAnimation { property: "opacity"; to: 0; duration: 180 }
+            NumberAnimation { property: "opacity"; to: 0; duration: Ui.duration(180) }
         }
         removeDisplaced: Transition {
-            NumberAnimation { property: "y"; duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "y"; duration: Ui.duration(180); easing.type: Easing.OutCubic }
         }
 
         delegate: Item {

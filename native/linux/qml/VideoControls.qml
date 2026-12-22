@@ -90,7 +90,7 @@ Item {
         }
 
         Behavior on opacity {
-            NumberAnimation { duration: 200 }
+            NumberAnimation { duration: Ui.duration(200) }
         }
 
         FocusScope {
@@ -152,10 +152,10 @@ Item {
                     }
 
                     Behavior on width {
-                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Ui.duration(160); easing.type: Easing.OutCubic }
                     }
                     Behavior on opacity {
-                        NumberAnimation { duration: 120 }
+                        NumberAnimation { duration: Ui.duration(120) }
                     }
                 }
                 Item { width: 8; height: 1 }

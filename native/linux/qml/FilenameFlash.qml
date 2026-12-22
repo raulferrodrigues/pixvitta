@@ -26,8 +26,8 @@ Text {
     SequentialAnimation {
         id: animation
 
-        NumberAnimation { target: flash; property: "opacity"; to: 1; duration: 140 }
+        NumberAnimation { target: flash; property: "opacity"; to: 1; duration: Ui.duration(140) }
         PauseAnimation { duration: 720 }
-        NumberAnimation { target: flash; property: "opacity"; to: 0; duration: 940 }
+        NumberAnimation { target: flash; property: "opacity"; to: 0; duration: Ui.duration(940) }
     }
 }
