@@ -3,8 +3,8 @@
 What is known to be missing or wrong in the native app as built so far. Each
 entry records the problem and the proposed direction, so it can be picked up
 without repeating the investigation. Steps of
-[the plan](../docs/native-app-plan.md#order) that have not been started (the
-macOS UI, web sources, downloads, packaging, updates) are not repeated here.
+[the plan](../docs/native-app-plan.md#order) that have not been started (web
+sources, downloads, packaging, updates) are not repeated here.
 
 Remove an entry when it is done.
 
@@ -20,15 +20,20 @@ audio-only `.ogg` is listed and has no picture. An MP4 audio file with a
 generic brand (`isom`, `mp42`) and no extension is listed as video too,
 because the brands can't tell them apart.
 
-## Linux interface
+## Both interfaces
 
 ### Parts of the Electron app's interface that are missing
 
 - Mixes, which open several folders as one collection.
-- Interface zoom (Shift+Ctrl+= and Shift+Ctrl+-).
+- Interface zoom (Shift+Ctrl+= and Shift+Ctrl+- on Linux).
 - The glow around the media.
-- Translations. The text is wrapped in `qsTr`, but there are no
+- Translations. On Linux the text is wrapped in `qsTr`, but there are no
   translation files.
+
+## Linux interface
+
+### Smaller than in the Electron app
+
 - Blur behind menus and dialogs. Qt's blur needs a newer version than 6.4,
   so they are more opaque instead.
 - Ctrl and the wheel to change the column width in continuous scroll.
@@ -77,8 +82,9 @@ separate process would contain it but is a large change.
 - VA-API decoding of any kind, zero-copy (Wayland) or `vaapi-copy` (X11).
   Only NVDEC has been seen working, on an NVIDIA card. Under EGL the render
   node reaches libva, which found no VA-API driver on that machine.
-- The core's link line for the C++ standard library on macOS (`c++`) is
-  written and has never been built.
+- The macOS app with a real pointer and trackpad, in full screen, with
+  sound, and opened from the Finder. It has only been driven by events sent
+  to a window off the screen.
 
 ## Deferred: images
 

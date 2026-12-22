@@ -2,8 +2,9 @@
 
 ## Status
 
-The Linux app in `native/` views local folders (see `native/README.md`). Web
-sources, mixes, downloads and packaging are not started.
+The Linux and macOS apps in `native/` view local folders (see
+`native/README.md`). Web sources, mixes, downloads and packaging are not
+started.
 The Electron app keeps shipping while this is worked out. `pixvitta-rs` (Rust, Slint, libmpv) was an earlier throwaway
 experiment; its libmpv and image decoding code is a starting point, not the
 architecture.
@@ -93,8 +94,8 @@ core.
 - **Patented decoders such as HEVC are bundled**, following normal open-source
   practice (mpv, VLC, IINA).
 - **The native code lives in this repo, under `native/`**, next to the
-  Electron app: the Rust core in `native/core` and the Linux app in
-  `native/linux`. The macOS app joins them later.
+  Electron app: the Rust core in `native/core`, the Linux app in
+  `native/linux` and the macOS app in `native/macos`.
 - **The Linux app is built first.** macOS follows once the Linux thin slice
   works, so the first version of the core API is shaped by one UI and then
   checked against the second.
@@ -182,9 +183,8 @@ own OpenGL surface. There is no bridge between graphics stacks.
   decoding workarounds; Celluloid has had driver-specific bugs (NVIDIA startup
   stalls, VA-API breaking under one Flatpak runtime).
 - **OpenGL on macOS is deprecated.** It still works and IINA still uses it. If
-  Apple removes it, mpv has to move too. Not yet checked on macOS 27: build
-  mpv's `cocoa-rendergl` example once the Mac is connected. Neither mpv nor
-  IINA has reported a break.
+  Apple removes it, mpv has to move too. On macOS 27.3 the app plays video
+  through it.
 - **Packaging pinned decoders** is the largest ongoing cost.
 - **No finish line.** A rewrite for ownership can drag on, and Electron keeps
   gaining features. The finish line is therefore fixed at the 2026-11-09

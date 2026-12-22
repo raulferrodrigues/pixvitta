@@ -1,10 +1,10 @@
 # Pixvitta native
 
 The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-plan.md).
-The Linux app views local folders, with the Electron app's interface: the
-start screen with recent folders, the classic and immersive layouts, the
-filmstrip, continuous scroll, file orders, video controls and settings. It
-has no web sources, mixes or downloads yet. What is known to be missing or
+The Linux and macOS apps view local folders, with what the Electron app's
+interface has for them: the start screen with recent folders, the classic and
+immersive layouts, the filmstrip, continuous scroll, file orders, video
+controls and settings. They have no web sources, mixes or downloads yet. What is known to be missing or
 wrong is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
@@ -37,6 +37,10 @@ wrong is listed in [`future-work.md`](future-work.md).
   Video is drawn by libmpv into a `QQuickFramebufferObject`. The C++ in
   `src/` exposes the core to QML; everything on screen is in `qml/`, built on
   the unstyled `QtQuick.Templates` controls, with colours in `Theme.qml`.
+- `macos/`: the macOS app, in Swift over the same C API. AppKit has the
+  window, the media, the scrolling and the filmstrip; SwiftUI has the start
+  screen, the settings and what floats over the media, in Liquid Glass.
+  Video is drawn by libmpv into a `CAOpenGLLayer`.
 
 ## Linux
 
@@ -96,6 +100,38 @@ Press `?` in the app for the keyboard shortcuts.
 The library is `~/.config/pixvitta-native/library.json`, and thumbnails are
 cached in `~/.cache/pixvitta-native/thumbnails`. Neither is shared with the
 Electron app.
+
+## macOS
+
+Needs macOS 27 or newer on Apple Silicon, Xcode or its command line tools
+(`xcode-select --install`), Rust (through rustup), CMake, meson (1.3 or
+newer), ninja, python3 and pkg-config. With Homebrew:
+
+```sh
+brew install cmake meson ninja pkgconf
+```
+
+Build and run:
+
+```sh
+native/macos/build.sh
+open "native/macos/build/Pixvitta Native.app"
+```
+
+The first build takes about 10 minutes on an M2, half of it Swift preparing
+the system's own modules. The app is signed for the Mac it was built on only.
+It opens folders, images and videos from the Finder too (Open With), and
+`Contents/MacOS/Pixvitta <path>` opens one from a terminal.
+
+The library is in `~/Library/Application Support/Pixvitta Native`, and the
+thumbnails in `~/Library/Caches/Pixvitta Native`.
+
+The core's tests need the settings in `core/.cargo/config.toml`, which cargo
+only reads there:
+
+```sh
+cd native/core && cargo test --release
+```
 
 ## Corpus
 

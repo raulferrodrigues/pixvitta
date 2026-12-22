@@ -1,0 +1,555 @@
+import AppKit
+import CPixvitta
+import SwiftUI
+
+/// The keys the stage knows that aren't in the menus.
+enum Key {
+    case left, right, up, down, pageUp, pageDown, home, end, space, escape
+    case character(String)
+
+    init?(_ event: NSEvent) {
+        switch event.specialKey {
+        case .leftArrow: self = .left
+        case .rightArrow: self = .right
+        case .upArrow: self = .up
+        case .downArrow: self = .down
+        case .pageUp: self = .pageUp
+        case .pageDown: self = .pageDown
+        case .home: self = .home
+        case .end: self = .end
+        default:
+            guard let text = event.charactersIgnoringModifiers else { return nil }
+            self = text == " " ? .space : text == "\u{1b}" ? .escape : .character(text.lowercased())
+        }
+    }
+}
+
+/// The open folder's media, one file at a time or as a column, with the
+/// controls that float over it. It also takes the keys, the gestures and the
+/// drops.
+@MainActor
+final class Stage: NSView {
+    /// Hears whether the window's own controls should show.
+    var onToolbarShown: ((Bool) -> Void)?
+    /// Makes the menu for a file.
+    var fileMenu: ((MediaFile, _ isVideo: Bool) -> NSMenu)?
+
+    private let viewer: Viewer
+    private let player: Player
+    private let controls = VideoControlsState()
+
+    private let picture: PictureView
+    private let column: ContinuousView
+    private let shade: Overlay
+    private let videoBar: Overlay
+    private let previousButton: Overlay
+    private let nextButton: Overlay
+    private let tray: Overlay
+    private let flash: Overlay
+    private let notice: Overlay
+    private let message: Overlay
+    private let start: Overlay
+    private let spinner = NSProgressIndicator()
+    private let flashed = FlashState()
+
+    /// Where the pointer is in the window's content, if it is in it.
+    private var pointer: CGPoint?
+    private var idleTimer: Timer?
+    private var flashTimer: Timer?
+    private var spinnerTimer: Timer?
+    private var busy = false
+    private var shownFile: MediaFile?
+    /// The mouse went down here, and hasn't moved or been let go since.
+    private var pressed: CGPoint?
+    private var panning = false
+
+    private static let trayHeight = 84.0
+    private static let margin = 12.0
+
+    init(viewer: Viewer, player: Player) {
+        self.viewer = viewer
+        self.player = player
+        picture = PictureView(thumbnailer: viewer.thumbnailer)
+        column = ContinuousView(thumbnailer: viewer.thumbnailer)
+        shade = Overlay(LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom),
+                        takesMouse: false)
+        videoBar = Overlay(VideoControls(viewer: viewer, player: player, state: controls))
+        previousButton = Overlay(StepButton(viewer: viewer, by: -1))
+        nextButton = Overlay(StepButton(viewer: viewer, by: 1))
+        tray = Overlay(glass: Filmstrip(viewer: viewer, axis: .horizontal), cornerRadius: 24)
+        flash = Overlay(FilenameFlash(state: flashed), takesMouse: false)
+        notice = Overlay(ErrorNotice(viewer: viewer))
+        message = Overlay(StageMessage(viewer: viewer))
+        start = Overlay(StartScreen(viewer: viewer))
+        super.init(frame: .zero)
+        wantsLayer = true
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isDisplayedWhenStopped = false
+        for view in [picture, column, player.view, shade, message, previousButton, nextButton, tray, videoBar, flash, spinner,
+                     start, notice] {
+            addSubview(view)
+        }
+        column.onCurrentChange = { [weak viewer] index in viewer?.show(index) }
+        column.onMove = { [weak self] in self?.placeVideoBar() }
+        picture.onChange = { [weak self] _ in self?.updateOverlays() }
+        registerForDraggedTypes([.fileURL])
+        autoupdate(self) { $0.update() }
+        autoupdate(self) { $0.updatePlayer() }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    private var continuous: Bool { viewer.settings.continuous && viewer.count > 0 }
+    private var immersive: Bool { viewer.settings.arrangement == .immersive }
+    private var trayShown: Bool { immersive && viewer.filmstripVisible && viewer.count > 0 }
+
+    // MARK: Following the viewer
+
+    private func update() {
+        let settings = viewer.settings
+        let (file, isVideo) = (viewer.current, viewer.currentIsVideo)
+        // The source first: the file to show may be a decoded neighbour.
+        picture.source = continuous ? nil
+            : file.map { PictureView.Source(file: $0, isVideo: isVideo, thumbnailOnly: isVideo) }
+        picture.neighbours = continuous ? [] : viewer.neighbours
+        picture.mediaSize = settings.size
+        picture.isHidden = continuous
+        column.isHidden = !continuous
+        column.mediaSize = settings.size
+        column.show(continuous ? viewer.folder : nil, at: viewer.index)
+        placeVideo()
+
+        player.setVolume(settings.video_volume)
+        player.setMuted(settings.video_muted)
+        player.setLooping(viewer.looping)
+        if file != shownFile {
+            shownFile = file
+            controls.sourceChanged()
+            player.load(isVideo ? file : nil, paused: !settings.video_autoplay)
+            wake()
+            flashName()
+        }
+        _ = (viewer.loading, viewer.error)
+        needsLayout = true
+        updateOverlays()
+    }
+
+    private func updatePlayer() {
+        _ = (player.size, player.failed, player.paused, controls.scrubbing)
+        needsLayout = true
+        updateOverlays()
+    }
+
+    private func placeVideo() {
+        if continuous {
+            if column.video == nil {
+                player.view.removeFromSuperview()
+                column.video = player.view
+            }
+        } else if player.view.superview !== self {
+            column.video = nil
+            addSubview(player.view, positioned: .below, relativeTo: shade)
+        }
+    }
+
+    /// Shows the name of a file that has just come on screen, when the title
+    /// bar isn't there to say it.
+    private func flashName() {
+        flashTimer?.invalidate()
+        guard let file = viewer.current, !toolbarShown else {
+            flash.setShown(false)
+            return
+        }
+        flashed.name = file.name
+        flash.setShown(true)
+        flashTimer = .scheduledTimer(withTimeInterval: 1.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flash.setShown(false) }
+        }
+    }
+
+    /// Not at once, so that what loads quickly doesn't make it blink.
+    private func setBusy(_ busy: Bool) {
+        guard busy != self.busy else { return }
+        self.busy = busy
+        spinnerTimer?.invalidate()
+        guard busy else { return spinner.stopAnimation(nil) }
+        spinnerTimer = .scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.spinner.startAnimation(nil) }
+        }
+    }
+
+    // MARK: What shows
+
+    /// How far the toolbar reaches into the content.
+    private var toolbarHeight: Double {
+        guard let window, let content = window.contentView else { return 0 }
+        return max(0, content.bounds.height - window.contentLayoutRect.maxY)
+    }
+
+    private var toolbarShown: Bool {
+        guard viewer.count > 0, viewer.settings.auto_hide_controls else { return true }
+        return near(CGRect(x: 0, y: 0, width: .greatestFiniteMagnitude, height: toolbarHeight), within: 36)
+    }
+
+    /// Whether the pointer is within `margin` of a part of the window.
+    private func near(_ area: CGRect, within margin: Double) -> Bool {
+        guard let pointer else { return false }
+        return area.insetBy(dx: -margin, dy: -margin).contains(pointer)
+    }
+
+    private func updateOverlays() {
+        let hides = viewer.settings.auto_hide_controls
+        let (hasFiles, opened) = (viewer.count > 0, viewer.folder != nil)
+        start.setShown(!opened && !viewer.loading)
+        message.setShown(opened && (!hasFiles || failed))
+        let sides = immersive && hasFiles
+        previousButton.setShown(sides && (!hides || near(convertToWindow(previousButton.frame), within: 90)))
+        nextButton.setShown(sides && (!hides || near(convertToWindow(nextButton.frame), within: 90)))
+        tray.setShown(trayShown && (!hides || near(convertToWindow(tray.frame), within: 40)))
+        videoBar.setShown(videoBarShown)
+        player.positionShown = videoBarShown
+        notice.setShown(viewer.error != nil)
+        shade.setShown(hasFiles && mediaArea.minY == 0 && toolbarShown)
+        onToolbarShown?(toolbarShown)
+
+        let decoding = hasFiles && !continuous && !viewer.currentIsVideo && picture.status == .loading
+        setBusy(viewer.loading && !opened || decoding)
+    }
+
+    private var failed: Bool {
+        guard viewer.count > 0, !continuous else { return false }
+        return viewer.currentIsVideo ? player.failed : picture.status == .failed
+    }
+
+    private var videoBarShown: Bool {
+        guard viewer.count > 0, viewer.currentIsVideo, !player.failed, viewer.settings.video_controls else { return false }
+        return controls.awake || controls.scrubbing || player.paused || near(convertToWindow(videoBar.frame), within: 0)
+    }
+
+    private func convertToWindow(_ rect: CGRect) -> CGRect {
+        guard let content = window?.contentView else { return rect }
+        let rect = convert(rect, to: content)
+        return content.isFlipped ? rect
+            : CGRect(x: rect.minX, y: content.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    /// The pointer moved: the video's controls stay for a moment.
+    private func wake() {
+        controls.awake = true
+        idleTimer?.invalidate()
+        idleTimer = .scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rest() }
+        }
+    }
+
+    private func rest() {
+        controls.awake = false
+        updateOverlays()
+        if viewer.currentIsVideo, !player.paused, !videoBar.shown, pointer != nil, window?.isKeyWindow == true {
+            NSCursor.setHiddenUntilMouseMoves(true)
+        }
+    }
+
+    // MARK: Layout
+
+    /// Where the media goes: beside the controls when they stay, or under
+    /// them when they float or fade.
+    private var mediaArea: CGRect {
+        let top = immersive || viewer.settings.auto_hide_controls ? 0 : toolbarHeight
+        return CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+    }
+
+    override func layout() {
+        super.layout()
+        let area = mediaArea
+        picture.frame = area
+        column.frame = bounds
+        column.covered = NSEdgeInsets(top: viewer.settings.auto_hide_controls ? 0 : toolbarHeight, left: 0,
+                                      bottom: trayShown && !viewer.settings.auto_hide_controls ? trayInset : 0, right: 0)
+        if !continuous { player.view.frame = videoFrame(in: area) }
+
+        tray.frame = CGRect(x: Self.margin, y: bounds.height - Self.trayHeight - Self.margin,
+                            width: max(0, bounds.width - 2 * Self.margin), height: Self.trayHeight)
+        let button = 52.0
+        let middle = toolbarHeight + (bounds.height - toolbarHeight - trayInset - button) / 2
+        previousButton.frame = CGRect(x: Self.margin, y: middle, width: button, height: button)
+        nextButton.frame = CGRect(x: bounds.width - Self.margin - button, y: middle, width: button, height: button)
+
+        shade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: toolbarHeight * 1.8)
+        start.frame = bounds
+        message.frame = area
+        spinner.sizeToFit()
+        spinner.setFrameOrigin(CGPoint(x: area.midX - spinner.frame.width / 2, y: area.midY - spinner.frame.height / 2))
+        let line = 44.0
+        let above = trayInset + (viewer.currentIsVideo && viewer.settings.video_controls ? 64 : 0)
+        flash.frame = CGRect(x: 40, y: bounds.height - above - line - Self.margin, width: max(0, bounds.width - 80),
+                             height: line)
+        notice.frame = CGRect(x: 40, y: bounds.height - above - 64 - Self.margin, width: max(0, bounds.width - 80),
+                              height: 64)
+        placeVideoBar()
+        updateOverlays()
+    }
+
+    private var trayInset: Double { trayShown ? Self.trayHeight + Self.margin : 0 }
+
+    private func videoFrame(in area: CGRect) -> CGRect {
+        let size = player.size == .zero ? picture.contentSize : player.size
+        let rect = pv_view_fit(pv_size(width: size.width, height: size.height),
+                               pv_view(width: area.width, height: area.height, media_size: viewer.settings.media_size))
+        return backingAlignedRect(CGRect(x: area.minX + rect.x, y: area.minY + rect.y, width: rect.width,
+                                         height: rect.height), options: .alignAllEdgesNearest)
+    }
+
+    /// At the bottom of the stage, or of the current video in the column.
+    private func placeVideoBar() {
+        var area = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - trayInset)
+        if continuous { area = area.intersection(convert(column.currentRect, from: column)) }
+        let height = 52.0
+        let width = min(680, max(0, area.width - 2 * Self.margin))
+        videoBar.frame = area.isNull ? .zero
+            : CGRect(x: area.midX - width / 2, y: area.maxY - height - Self.margin, width: width, height: height)
+    }
+
+    // MARK: Pointer
+
+    /// Follows the pointer over the whole window, the sidebar and the title
+    /// bar too.
+    func follow(_ content: NSView) {
+        content.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) { pointerMoved(event) }
+    override func mouseEntered(with event: NSEvent) { pointerMoved(event) }
+
+    override func mouseExited(with event: NSEvent) {
+        pointer = nil
+        controls.awake = false
+        updateOverlays()
+    }
+
+    private func pointerMoved(_ event: NSEvent) {
+        guard let content = window?.contentView else { return }
+        pointer = CGPoint(x: event.locationInWindow.x, y: content.bounds.height - event.locationInWindow.y)
+        wake()
+        updateOverlays()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        pressed = event.locationInWindow
+        panning = !continuous && picture.zoomed
+        if panning { NSCursor.closedHand.push() }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if panning {
+            pressed = nil
+            picture.pan(by: CGSize(width: event.deltaX, height: event.deltaY))
+        } else if let start = pressed,
+                  hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 3 {
+            // What can't be panned moves the window, as its title bar would.
+            pressed = nil
+            window?.performDrag(with: event)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if panning { NSCursor.pop() }
+        panning = false
+        guard pressed != nil else { return }
+        pressed = nil
+        guard viewer.currentIsVideo else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if !continuous || convert(column.currentRect, from: column).contains(point) { togglePlayback() }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let folder = viewer.folder, viewer.count > 0 else { return nil }
+        let point = column.convert(event.locationInWindow, from: nil)
+        guard let index = continuous ? column.file(at: point) : viewer.index, let file = folder.file(at: index)
+        else { return nil }
+        return fileMenu?(file, folder.isVideo(at: index))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard !continuous, !viewer.currentIsVideo else { return }
+        let point = picture.convert(event.locationInWindow, from: nil)
+        let precise = event.hasPreciseScrollingDeltas
+        if !event.modifierFlags.isDisjoint(with: [.command, .control]) {
+            picture.zoom(by: precise ? pv_view_touchpad_zoom_factor(event.scrollingDeltaY)
+                             : pv_view_wheel_zoom_factor(event.scrollingDeltaY), at: point)
+        } else if picture.zoomed {
+            // A wheel notch pans 120 points, as in the other apps.
+            let unit = precise ? 1.0 : 120
+            picture.pan(by: CGSize(width: event.scrollingDeltaX * unit, height: event.scrollingDeltaY * unit))
+        }
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard !continuous, !viewer.currentIsVideo else { return }
+        picture.zoom(by: 1 + event.magnification, at: picture.convert(event.locationInWindow, from: nil))
+    }
+
+    /// Two fingers tapped twice: closer to that point, or all of it again.
+    override func smartMagnify(with event: NSEvent) {
+        guard !continuous, !viewer.currentIsVideo else { return }
+        if picture.zoomed {
+            picture.resetZoom()
+        } else {
+            picture.zoom(by: 2.5, at: picture.convert(event.locationInWindow, from: nil))
+        }
+    }
+
+    // MARK: Keys and menus
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard let key = Key(event), press(key, modifiers, isRepeat: event.isARepeat) else {
+            return super.keyDown(with: event)
+        }
+    }
+
+    private func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags, isRepeat: Bool) -> Bool {
+        guard modifiers.isSubset(of: .shift) else { return false }
+        if case .character("?") = key {
+            NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self)
+            return true
+        }
+        if case .character("/") = key, modifiers == .shift {
+            NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self)
+            return true
+        }
+        if modifiers.isEmpty, case .character("f") = key {
+            window?.toggleFullScreen(nil)
+            return true
+        }
+        if case .escape = key, window?.styleMask.contains(.fullScreen) == true {
+            window?.toggleFullScreen(nil)
+            return true
+        }
+        guard viewer.count > 0 else { return false }
+        if continuous, column.press(key, shift: modifiers == .shift, isRepeat: isRepeat, onVideo: viewer.currentIsVideo) {
+            return true
+        }
+        guard modifiers.isEmpty else { return false }
+        switch key {
+        case .right: viewer.step(1)
+        case .left: viewer.step(-1)
+        case .space where viewer.currentIsVideo, .character("k") where viewer.currentIsVideo:
+            if !isRepeat { togglePlayback() }
+        case .character("j") where viewer.currentIsVideo: seek(by: -5)
+        case .character("l") where viewer.currentIsVideo: seek(by: 5)
+        default: return false
+        }
+        return true
+    }
+
+    func togglePlayback() {
+        player.setPaused(!player.paused)
+        wake()
+        updateOverlays()
+    }
+
+    func seek(by seconds: Double) {
+        player.seek(by: seconds)
+        wake()
+        updateOverlays()
+    }
+
+    /// Zooms the image, or changes the width of the column.
+    func zoom(_ steps: Int32) {
+        if continuous { column.widen(steps) } else if !viewer.currentIsVideo { picture.stepZoom(steps) }
+    }
+
+    func resetZoom() {
+        if continuous { column.widen(100) } else { picture.resetZoom() }
+    }
+
+    // MARK: Drops
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        droppedFile(sender) == nil ? [] : .generic
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard let url = droppedFile(sender) else { return false }
+        viewer.open(url)
+        return true
+    }
+
+    private func droppedFile(_ sender: any NSDraggingInfo) -> URL? {
+        sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                              options: [.urlReadingFileURLsOnly: true])?.first as? URL
+    }
+}
+
+/// Something that floats over the media and can fade away. While it is away
+/// it doesn't take the mouse.
+@MainActor
+final class Overlay: NSView {
+    /// Not until it is told to.
+    private(set) var shown = false
+    private let takesMouse: Bool
+    private let content: NSView
+
+    init(_ view: some View, takesMouse: Bool = true) {
+        let host = NSHostingView(rootView: view)
+        // The stage decides the size.
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        content = host
+        self.takesMouse = takesMouse
+        super.init(frame: .zero)
+        fill()
+    }
+
+    init(glass view: NSView, cornerRadius: Double) {
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = cornerRadius
+        glass.contentView = view
+        content = glass
+        takesMouse = true
+        super.init(frame: .zero)
+        fill()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func fill() {
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
+        alphaValue = 0
+        isHidden = true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { shown && takesMouse ? super.hitTest(point) : nil }
+
+    func setShown(_ shown: Bool) {
+        guard shown != self.shown else { return }
+        self.shown = shown
+        if shown { isHidden = false }
+        fade(to: shown ? 1 : 0) { [weak self] in
+            // Out of the way of the keyboard and VoiceOver too.
+            if let self, !self.shown { isHidden = true }
+        }
+    }
+}
+
+extension NSView {
+    /// The view has the new opacity at once, and is seen to fade to it.
+    func fade(to alpha: Double, then: @escaping @MainActor () -> Void = {}) {
+        NSAnimationContext.runAnimationGroup { animation in
+            animation.duration = 0.2
+            animation.allowsImplicitAnimation = true
+            alphaValue = alpha
+        } completionHandler: {
+            MainActor.assumeIsolated(then)
+        }
+    }
+}

@@ -17,3 +17,5 @@ build/runtime-icon.png
 .claude/worktrees/
 native/core/target/
 native/linux/build/
+native/macos/.build/
+native/macos/build/
