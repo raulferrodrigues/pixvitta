@@ -20,7 +20,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc as jobs, oneshot};
 
 /// A function of the UI's that is told something has happened. It is called
-/// on the web thread, and must return quickly without calling into the core.
+/// on any thread, and must return quickly without calling into the core.
 #[derive(Clone, Copy)]
 pub struct Callback {
     pub call: unsafe extern "C" fn(ctx: *mut c_void),
@@ -246,7 +246,7 @@ impl Page {
     }
 
     /// Gets an item's file for `act`, which runs on a thread where it can
-    /// take its time. It comes after everything the viewer wants.
+    /// take its time. It comes after what the viewer needs soon.
     pub fn use_file(&self, index: usize, act: impl FnOnce(Result<CachedFile>) + Send + 'static) {
         self.with_viewing(move |viewing| {
             let lease = viewing.media(index, Priority::Low);

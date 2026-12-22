@@ -342,6 +342,7 @@ impl Collection {
     pub fn fetch(&self, index: usize, part: Part, done: Option<Callback>) -> Option<ItemFile> {
         let (source, place) = self.at(index)?;
         match &source.content {
+            Content::Folder(_) if part == Part::Link => None,
             Content::Folder(folder) => Some(ItemFile::Here(folder.entries[place].path.clone())),
             Content::Web(page) => {
                 let size = page.items[place].size;

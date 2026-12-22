@@ -364,7 +364,7 @@ typedef enum pv_part {
 
 /* `done` is called once, when pv_fetch_status is no longer PV_PENDING, unless
  * it wasn't to begin with. Not after pv_fetch_release returns. NULL out of
- * range. */
+ * range, and for the link of an item in a folder. */
 pv_fetch *pv_fetch_start(const pv_collection *collection, size_t index, int part,
                          pv_wakeup_fn done, void *ctx);
 /* PV_PENDING, PV_OK or an error. */

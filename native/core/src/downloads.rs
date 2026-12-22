@@ -3,7 +3,7 @@
 //!
 //! Single items start at once. The items of a whole collection come one after
 //! another. How soon each is requested is up to the site's limits either way,
-//! behind everything the viewer wants.
+//! behind what the viewer needs soon.
 //!
 //! A download that ended stays in the list for a moment, so the user can see
 //! how it went.
