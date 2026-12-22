@@ -3,8 +3,6 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
-#include <QDir>
-#include <QFile>
 #include <QGuiApplication>
 #include <QWindow>
 
@@ -12,6 +10,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 
 namespace {
@@ -96,6 +95,9 @@ void endStartup(xcb_connection_t *connection, xcb_window_t root, xcb_window_t wi
 
 QList<QByteArray> locationsIn(const QList<QByteArray> &arguments)
 {
+    // As its bytes, which Qt would turn into text.
+    std::error_code none;
+    const std::string folder = std::filesystem::current_path(none).string();
     QList<QByteArray> locations;
     for (const QByteArray &argument : arguments) {
         if (argument.isEmpty() || argument.startsWith('-'))
@@ -105,7 +107,7 @@ QList<QByteArray> locationsIn(const QList<QByteArray> &arguments)
         else if (isUri(argument) || argument.startsWith('/'))
             locations.append(argument);
         else
-            locations.append(QFile::encodeName(QDir::currentPath()) + '/' + argument);
+            locations.append(QByteArray::fromStdString(folder) + '/' + argument);
     }
     return locations;
 }
