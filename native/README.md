@@ -33,6 +33,10 @@ wrong is listed in [`future-work.md`](future-work.md).
   file declares for it (a damaged file, or a layered AV1 image showing a
   smaller layer) is refused; and an image cropped (`clap`) at an odd offset
   in 4:2:0 or 4:2:2 shows wrong colours.
+  Web sources (4chan, E-Hentai and nhentai) are in
+  [`core/src/web/`](core/src/web/mod.rs), with the request limits, cache and
+  prefetching of the Electron app. The C API doesn't offer them yet. Its
+  tests answer from memory, and never send a request to a real site.
 - `linux/`: the Linux app, Qt 6 and QML with a thin C++ layer over the C API.
   Video is drawn by libmpv into a `QQuickFramebufferObject`. The C++ in
   `src/` exposes the core to QML; everything on screen is in `qml/`, built on
