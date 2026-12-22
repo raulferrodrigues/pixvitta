@@ -1,5 +1,7 @@
 #include "viewer.h"
 
+#include "keyring.h"
+
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -244,15 +246,68 @@ void Viewer::openForums() const
 bool Viewer::signIn(const QString &memberId, const QString &passHash)
 {
     const int status = pv_library_sign_in(m_library, memberId.toUtf8().constData(), passHash.toUtf8().constData());
-    if (status != PV_OK)
-        return false;
+    if (status == PV_OK)
+        signedInNow();
+    return status == PV_OK;
+}
+
+void Viewer::signedInNow()
+{
     emit signedInChanged();
     if (m_signInNeeded && m_refused.isEmpty())
         refresh();
     else if (m_signInNeeded)
         open(m_refused);
     dismissError();
-    return true;
+}
+
+void Viewer::findBrowsers()
+{
+    m_browsers = std::shared_ptr<pv_browsers>(pv_browsers_find(), pv_browsers_release);
+    emit browsersChanged();
+}
+
+QStringList Viewer::browsers() const
+{
+    QStringList names;
+    for (size_t index = 0; index < pv_browsers_count(m_browsers.get()); ++index)
+        names.append(QString::fromUtf8(pv_browsers_name(m_browsers.get(), index)));
+    return names;
+}
+
+void Viewer::signInFrom(int browser)
+{
+    if (m_signingIn)
+        return;
+    m_signingIn = true;
+    emit signingInChanged();
+    const QString name = browsers().value(browser);
+    m_pool.start([this, browsers = m_browsers, browser, name] {
+        int status = pv_library_sign_in_from(m_library, browsers.get(), size_t(browser), nullptr, 0);
+        if (status == PV_ERROR_LOCKED) {
+            const QList<QByteArray> found = browserPasswords();
+            QList<const char *> passwords;
+            for (const QByteArray &password : found)
+                passwords.append(password.constData());
+            status = pv_library_sign_in_from(m_library, browsers.get(), size_t(browser), passwords.constData(),
+                                             size_t(passwords.size()));
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, status, name] {
+                m_signingIn = false;
+                emit signingInChanged();
+                if (status == PV_OK)
+                    signedInNow();
+                emit signInFinished(status == PV_OK ? QString()
+                                    : status == PV_ERROR_NOT_FOUND
+                                        ? tr("You are not signed in to the forums in %1.").arg(name)
+                                    : status == PV_ERROR_LOCKED
+                                        ? tr("%1 keeps its cookies locked. Paste the two below instead.").arg(name)
+                                        : tr("The cookies of %1 could not be read. Paste the two below instead.").arg(name));
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void Viewer::signOut()

@@ -77,6 +77,9 @@ separate process would contain it but is a large change.
 
 ## Not yet seen working
 
+- Signing in to ExHentai with the account of a real browser. The files and the
+  keyring's passwords were made up for the test, after what Firefox and
+  Chromium are known to write.
 - The Linux interface on Qt 6.4, the oldest version it accepts, and under
   Wayland. It has only run on Qt 6.10 under X11.
 - VA-API decoding of any kind, zero-copy (Wayland) or `vaapi-copy` (X11).

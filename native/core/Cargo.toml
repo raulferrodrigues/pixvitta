@@ -39,6 +39,12 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 url = "2"
 
+# Finding the user's sign-in in their browser (web/browsers.rs): SQLite, built
+# from the crate's own copy, and the cipher from the library rustls uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+
 [build-dependencies]
 # build.rs builds libde265 and libheif from the tarballs in vendor/ with
 # CMake, and compiles the HEIF shim (cmake already depends on cc).

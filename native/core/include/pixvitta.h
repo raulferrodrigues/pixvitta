@@ -44,6 +44,7 @@ enum {
     /* Nobody is signed in, or the site didn't take the account: see
      * pv_library_sign_in. */
     PV_ERROR_SIGN_IN_REQUIRED = -16,
+    PV_ERROR_LOCKED = -17, /* see pv_library_sign_in_from */
 };
 
 /* What a call that doesn't wait returns while there is no answer yet. */
@@ -169,6 +170,25 @@ bool pv_library_signed_in(const pv_library *library);
 int pv_library_sign_in(pv_library *library, const char *member_id, const char *pass_hash);
 /* Forgets the account on this computer. */
 void pv_library_sign_out(pv_library *library);
+
+#ifdef __linux__
+/* The browsers that have been used on this computer, to sign in with the
+ * account of one instead. */
+typedef struct pv_browsers pv_browsers;
+
+pv_browsers *pv_browsers_find(void);
+size_t pv_browsers_count(const pv_browsers *browsers);
+/* NULL out of range. */
+const char *pv_browsers_name(const pv_browsers *browsers, size_t index);
+/* Reads the two cookies from the browser's files, and nothing else.
+ * PV_ERROR_NOT_FOUND if nobody is signed in to the forums there, and
+ * PV_ERROR_IO if the files can't be read. PV_ERROR_LOCKED if the cookies are
+ * encrypted with a password from the desktop's keyring that isn't among
+ * `passwords`: get the ones the browsers keep there, and call again. */
+int pv_library_sign_in_from(pv_library *library, const pv_browsers *browsers, size_t index,
+                            const char *const *passwords, size_t password_count);
+void pv_browsers_release(pv_browsers *browsers);
+#endif
 
 /* A source opened before. */
 typedef struct pv_recent {

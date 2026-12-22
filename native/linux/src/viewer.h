@@ -46,6 +46,9 @@ class Viewer : public QObject
     Q_PROPERTY(bool signInNeeded READ signInNeeded NOTIFY errorChanged)
     // There is an account for ExHentai.
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY signedInChanged)
+    // The browsers to sign in from, as of findBrowsers().
+    Q_PROPERTY(QStringList browsers READ browsers NOTIFY browsersChanged)
+    Q_PROPERTY(bool signingIn READ signingIn NOTIFY signingInChanged)
     // A site refused a request for coming too soon. Nothing is requested any
     // more, so the app has to be quit.
     Q_PROPERTY(bool rateLimited READ rateLimited NOTIFY rateLimitedChanged)
@@ -83,6 +86,8 @@ public:
     QString error() const { return m_error; }
     bool signInNeeded() const { return m_signInNeeded; }
     bool signedIn() const { return pv_library_signed_in(m_library); }
+    QStringList browsers() const;
+    bool signingIn() const { return m_signingIn; }
     bool rateLimited() const { return pv_library_rate_limited(m_library); }
     int index() const { return m_index; }
     void setIndex(int index);
@@ -103,6 +108,10 @@ public:
     Q_INVOKABLE void openForums() const;
     // Takes the values of two cookies of the forums. False if they can't be.
     Q_INVOKABLE bool signIn(const QString &memberId, const QString &passHash);
+    // Takes them from a browser's files instead. Says how it went with
+    // signInFinished().
+    Q_INVOKABLE void signInFrom(int browser);
+    Q_INVOKABLE void findBrowsers();
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void openUrl(const QUrl &url) { open(QFile::encodeName(url.toLocalFile())); }
     // Where to look for another folder: next to the open or the last one.
@@ -135,6 +144,10 @@ signals:
     void errorChanged();
     void rateLimitedChanged();
     void signedInChanged();
+    void browsersChanged();
+    void signingInChanged();
+    // `problem` says why not, and is empty if there is an account now.
+    void signInFinished(const QString &problem);
     void currentChanged();
     void recentsChanged();
 
@@ -161,6 +174,7 @@ private:
     void setLoading(bool loading);
     void setError(const QString &error, bool signInNeeded = false);
     void save();
+    void signedInNow();
 
     pv_library *m_library;
     std::shared_ptr<const pv_thumbnailer> m_thumbnailer;
@@ -180,6 +194,8 @@ private:
     bool m_signInNeeded = false;
     // What needs the account. Empty for the open collection.
     QByteArray m_refused;
+    std::shared_ptr<pv_browsers> m_browsers;
+    bool m_signingIn = false;
     // Groups changes made close together, such as a drag on the volume.
     QTimer m_saveTimer;
     QThreadPool m_pool;
