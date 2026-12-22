@@ -453,6 +453,7 @@ T.Popup {
             Text {
                 width: parent.width
                 text: row.description
+                textFormat: Text.PlainText
                 color: row.failed ? Theme.text : Theme.muted
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
