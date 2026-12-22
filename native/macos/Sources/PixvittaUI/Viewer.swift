@@ -218,7 +218,8 @@ final class Viewer {
         let isVideo = collection?.isVideo(at: index) ?? false
         if isVideo != currentIsVideo { currentIsVideo = isVideo }
         let item = collection?.item(at: index)
-        if item != current { current = item }
+        // The same item of a new collection is fetched from that one.
+        if item != current || item?.collection !== current?.collection { current = item }
     }
 
     /// Whether there is an item `by` steps away.

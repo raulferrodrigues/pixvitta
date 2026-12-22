@@ -109,6 +109,9 @@ final class PictureView: NSView {
         loading?.show(item)
     }
 
+    /// Reads a file that failed again. After a refresh it may be there.
+    func retry() { if status == .failed { load() } }
+
     /// Stops reading. Call it when the view is no longer used.
     func leave() {
         source = nil

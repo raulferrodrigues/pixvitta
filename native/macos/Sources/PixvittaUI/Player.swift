@@ -60,7 +60,7 @@ final class Player {
     }
 
     func load(_ file: MediaItem?, paused: Bool) {
-        guard file != self.file, let handle, let picture else {
+        guard file != self.file || failed, let handle, let picture else {
             failed = file != nil && handle == nil
             return
         }

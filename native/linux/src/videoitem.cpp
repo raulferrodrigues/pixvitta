@@ -96,6 +96,11 @@ VideoItem::VideoItem(QQuickItem *parent)
                                       Qt::QueuedConnection);
         },
         this);
+    // After a refresh the file may be there, under the same id.
+    connect(Viewer::instance(), &Viewer::collectionChanged, this, [this] {
+        if (m_failed)
+            loadSource();
+    });
 }
 
 VideoItem::~VideoItem()
@@ -154,6 +159,12 @@ void VideoItem::setSource(const QString &source)
     if (source == m_source)
         return;
     m_source = source;
+    loadSource();
+    emit sourceChanged();
+}
+
+void VideoItem::loadSource()
+{
     // Stopping can't wait: the item is hidden and won't be drawn. A file is
     // loaded on the next draw instead (loadPendingSource), once the render
     // context exists; libmpv started without one shows no picture. The one
@@ -163,11 +174,11 @@ void VideoItem::setSource(const QString &source)
     m_loadPending = false;
     m_fetch.reset();
     updatePlayback();
-    m_loadPending = !source.isEmpty();
+    m_loadPending = !m_source.isEmpty();
     if (m_loadPending) {
         const CollectionHandle &collection = Viewer::instance()->collection();
         // Drawing it again loads it.
-        m_fetch = std::make_unique<Fetch>(collection, findMedia(collection, source), PV_PART_MEDIA, [this] { update(); });
+        m_fetch = std::make_unique<Fetch>(collection, findMedia(collection, m_source), PV_PART_MEDIA, [this] { update(); });
     }
     update();
     const bool paused = !m_autoplay;
@@ -175,7 +186,6 @@ void VideoItem::setSource(const QString &source)
         m_paused = paused;
         emit pausedChanged();
     }
-    emit sourceChanged();
 }
 
 void VideoItem::loadPendingSource(bool reload)

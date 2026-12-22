@@ -82,6 +82,7 @@ signals:
     void mutedChanged();
 
 private:
+    void loadSource();
     void wake();
     void updatePlayback();
     void setVideoSize(const QSizeF &size);

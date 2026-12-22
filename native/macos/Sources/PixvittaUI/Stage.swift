@@ -59,6 +59,7 @@ final class Stage: NSView {
     private var spinnerTimer: Timer?
     private var busy = false
     private var shownFile: MediaItem?
+    private var shownCollection: Collection?
     /// The mouse went down here, and hasn't moved or been let go since.
     private var pressed: CGPoint?
     private var panning = false
@@ -126,7 +127,10 @@ final class Stage: NSView {
         player.setVolume(settings.video_volume)
         player.setMuted(settings.video_muted)
         player.setLooping(viewer.looping)
-        if file != shownFile {
+        let reloaded = viewer.collection !== shownCollection
+        shownCollection = viewer.collection
+        if reloaded { picture.retry() }
+        if file != shownFile || reloaded && player.failed {
             shownFile = file
             controls.sourceChanged()
             player.load(isVideo ? file : nil, paused: !settings.video_autoplay)

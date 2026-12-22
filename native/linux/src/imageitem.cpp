@@ -163,6 +163,13 @@ ImageItem::ImageItem(QQuickItem *parent)
     m_staleTimer.setSingleShot(true);
     m_staleTimer.setInterval(staleMilliseconds);
     connect(&m_staleTimer, &QTimer::timeout, this, [this] { show(QImage(), QSizeF()); });
+    // After a refresh the file may be there, under the same id.
+    connect(Viewer::instance(), &Viewer::collectionChanged, this, [this] {
+        if (m_status == Failed) {
+            m_loaded.clear();
+            scheduleLoad();
+        }
+    });
 }
 
 ImageItem::~ImageItem()
