@@ -40,7 +40,7 @@ final class Player {
         picture = player.flatMap(VideoPicture.init(player:))
         view = VideoView(picture)
         guard let player, let picture else {
-            NSLog("Could not start the video player: %s", pv_error_string(status))
+            NSLog("Could not start the video player: %s", status == PV_OK ? "no OpenGL" : pv_error_string(status))
             return
         }
         picture.onWakeup = { [weak self] in self?.update() }
@@ -60,8 +60,9 @@ final class Player {
     }
 
     func load(_ file: MediaItem?, paused: Bool) {
-        guard file != self.file || failed, let handle, let picture else {
-            failed = file != nil && handle == nil
+        guard file != self.file || failed else { return }
+        guard let handle, let picture else {
+            failed = file != nil
             return
         }
         self.file = file
@@ -219,15 +220,12 @@ private final class VideoPicture: @unchecked Sendable {
     private var renderer: OpaquePointer?
 
     init?(player: OpaquePointer) {
-        let attributes: [CGLPixelFormatAttribute] = [
-            kCGLPFAOpenGLProfile, CGLPixelFormatAttribute(kCGLOGLPVersion_3_2_Core.rawValue),
-            kCGLPFAAccelerated, kCGLPFADoubleBuffer, kCGLPFAAllowOfflineRenderers,
-            kCGLPFASupportsAutomaticGraphicsSwitching, CGLPixelFormatAttribute(0),
+        let accelerated = [
+            kCGLPFAAccelerated, kCGLPFAAllowOfflineRenderers, kCGLPFASupportsAutomaticGraphicsSwitching,
         ]
-        var format: CGLPixelFormatObj?
-        var formats: GLint = 0
         var context: CGLContextObj?
-        guard CGLChoosePixelFormat(attributes, &format, &formats) == kCGLNoError, let format,
+        // Without a graphics card, as in a virtual machine, the CPU draws.
+        guard let format = Self.pixelFormat(accelerated) ?? Self.pixelFormat([]),
               CGLCreateContext(format, nil, &context) == kCGLNoError, let context
         else { return nil }
         pixelFormat = format
@@ -242,6 +240,15 @@ private final class VideoPicture: @unchecked Sendable {
             NSLog("Could not create the video renderer: %s", pv_error_string(status))
             return nil
         }
+    }
+
+    private static func pixelFormat(_ wanted: [CGLPixelFormatAttribute]) -> CGLPixelFormatObj? {
+        let attributes = [
+            kCGLPFAOpenGLProfile, CGLPixelFormatAttribute(kCGLOGLPVersion_3_2_Core.rawValue), kCGLPFADoubleBuffer,
+        ] + wanted + [CGLPixelFormatAttribute(0)]
+        var format: CGLPixelFormatObj?
+        var count: GLint = 0
+        return CGLChoosePixelFormat(attributes, &format, &count) == kCGLNoError ? format : nil
     }
 
     /// From any thread: there is a frame to draw, or playback has moved.
