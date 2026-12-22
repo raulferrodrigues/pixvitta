@@ -1,7 +1,7 @@
 import QtQuick
 import Pixvitta
 
-// The open folder's media, one file at a time or as a column, with what
+// The open collection's media, one file at a time or as a column, with what
 // belongs over it: a video's controls, the name of the file and what went
 // wrong. Layouts place it and put their own controls around or over it.
 Item {
@@ -65,7 +65,8 @@ Item {
         id: image
         anchors.fill: parent
         visible: !area.continuous && !area.failed
-        source: area.continuous ? "" : Viewer.currentId
+        // LoadingOverlay does it for a video from the web.
+        source: area.continuous || (Viewer.web && Viewer.currentIsVideo) ? "" : Viewer.currentId
         video: Viewer.currentIsVideo
         thumbnailOnly: Viewer.currentIsVideo
         neighbours: area.continuous ? [] : Viewer.neighbours
@@ -101,6 +102,15 @@ Item {
         muted: Viewer.settings.videoMuted
     }
 
+    LoadingOverlay {
+        anchors.fill: parent
+        mediaId: Viewer.currentId
+        isVideo: Viewer.currentIsVideo
+        running: Viewer.web && !area.continuous
+            && (Viewer.currentIsVideo ? !player.failed && player.videoSize.width <= 0
+                                      : image.status === ImageItem.Loading)
+    }
+
     VideoControls {
         x: area.continuous ? area.videoRect.x : 0
         y: area.continuous ? area.videoRect.y : 0
@@ -113,7 +123,7 @@ Item {
 
     Spinner {
         anchors.centerIn: parent
-        running: !area.continuous && !Viewer.currentIsVideo && image.status === ImageItem.Loading
+        running: !Viewer.web && !area.continuous && !Viewer.currentIsVideo && image.status === ImageItem.Loading
     }
 
     MediaError {

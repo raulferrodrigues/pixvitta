@@ -23,8 +23,12 @@ Window {
             folderDialog.currentFolder = Viewer.folderToBrowse()
             folderDialog.open()
         }
+        function onWebWanted() { webDialog.open() }
         function onSettingsWanted(page) { settingsDialog.show(page) }
         function onMenuWanted(mediaId, isVideo, item) {
+            // Nothing is in it yet for a video from the web.
+            if (isVideo && Viewer.web)
+                return
             mediaMenu.mediaId = mediaId
             mediaMenu.isVideo = isVideo
             if (item)
@@ -100,7 +104,7 @@ Window {
             source: Viewer.settings.layout === Settings.Immersive ? "ImmersiveLayout.qml" : "ClassicLayout.qml"
         }
 
-        // Not while the folder the app was started with is still being read.
+        // Not while what the app was started with is still being loaded.
         Loader {
             id: start
 
@@ -130,11 +134,21 @@ Window {
                 color: Theme.state
                 font.pixelSize: 16
             }
-            PrimaryButton {
+            Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                glyph: Icons.folderOpen
-                text: qsTr("Open Folder")
-                onClicked: Ui.folderWanted()
+                spacing: 8
+
+                PrimaryButton {
+                    glyph: Icons.folderOpen
+                    text: qsTr("Open Folder")
+                    onClicked: Ui.folderWanted()
+                }
+                PrimaryButton {
+                    glyph: Icons.web
+                    iconSize: 18
+                    text: qsTr("Open from the web")
+                    onClicked: Ui.webWanted()
+                }
             }
         }
 
@@ -145,6 +159,8 @@ Window {
         }
 
         ErrorNotice {
+            // The dialog says it itself.
+            wanted: !webDialog.visible
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 bottom: parent.bottom
@@ -156,6 +172,10 @@ Window {
     MediaMenu { id: mediaMenu }
 
     SettingsDialog { id: settingsDialog }
+
+    WebDialog { id: webDialog }
+
+    RateLimitDialog {}
 
     FolderDialog {
         id: folderDialog

@@ -63,7 +63,8 @@ sudo apt install cmake g++ make nasm pkg-config meson ninja-build python3 hwdata
     libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev \
     qt6-base-dev qt6-declarative-dev \
     qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
-    qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs
+    qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs \
+    qml6-module-qtquick-effects
 ```
 
 Build from the repository root. CMake runs cargo for the core. A clean
@@ -93,7 +94,7 @@ To use a library from Homebrew, pass `-DCMAKE_PREFIX_PATH=<homebrew>/opt/<formul
 `MESON` and `PKG_CONFIG` (environment variables) choose other meson and
 pkg-config programs for the core's own build.
 
-Run it on a folder or a file, or on nothing for the start screen:
+Run it on a folder, a file or an address, or on nothing for the start screen:
 
 ```sh
 native/linux/build/pixvitta [path]
@@ -102,8 +103,9 @@ native/linux/build/pixvitta [path]
 Press `?` in the app for the keyboard shortcuts.
 
 The library is `~/.config/pixvitta-native/library.json`, and thumbnails are
-cached in `~/.cache/pixvitta-native/thumbnails`. Neither is shared with the
-Electron app.
+cached in `~/.cache/pixvitta-native/thumbnails`. Files from the web are in
+`~/.cache/pixvitta-native/web`, which is emptied each time the app starts
+using it. None of them is shared with the Electron app.
 
 ## macOS
 

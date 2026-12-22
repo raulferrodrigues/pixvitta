@@ -1,5 +1,5 @@
 //! What the app remembers between runs: the settings, what each folder
-//! overrides, and the recent folders. One JSON file in the app's
+//! overrides, and the recent sources. One JSON file in the app's
 //! configuration folder.
 //!
 //! A change to a setting saves to the app's settings. The settings that
@@ -7,20 +7,28 @@
 //! the open folder, so the app's own are the default for folders that never
 //! changed them.
 
-use crate::collection::Collection;
+use crate::collection::{self, Collection, Source};
 use crate::folder::{self, OpenError, Options, Order};
 use crate::view::MediaSize;
+use crate::web::service::{Notice, Service};
+use crate::web::source::is_web_location;
+use crate::web::transport::Https;
+use crate::web;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::ffi::CString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 const FILE_NAME: &str = "library.json";
 const MAX_RECENT: usize = 10;
 const MAX_FOLDERS: usize = 1000;
+/// Names the port the fake web answers on, for trying the app without
+/// sending anything to a real site.
+const TEST_PORT: &str = "PIXVITTA_TEST_WEB_PORT";
 
 /// Matches `pv_layout` in pixvitta.h.
 #[repr(i32)]
@@ -132,14 +140,77 @@ struct RememberedFolder {
     settings: FolderSettings,
 }
 
+/// A source that was opened before.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recent {
+    /// A folder's path, or an address.
+    pub location: CString,
+    pub title: CString,
+    pub web: bool,
+}
+
+impl Recent {
+    fn new(location: CString, title: Option<&str>) -> Recent {
+        let web = location.to_str().is_ok_and(is_web_location);
+        let title = title.map_or_else(|| collection::file_name(&location), collection::text);
+        Recent { location, title, web }
+    }
+
+    /// A folder is stored as its path alone, as what to call it follows from
+    /// that.
+    fn from_stored(stored: &Value) -> Option<Recent> {
+        let location = stored.as_str().or_else(|| stored.get("location")?.as_str())?;
+        Some(Recent::new(CString::new(location).ok()?, stored.get("title").and_then(Value::as_str)))
+    }
+
+    fn stored(&self) -> Option<Value> {
+        let location = self.location.to_str().ok()?;
+        Some(match self.web {
+            true => serde_json::json!({ "location": location, "title": self.title.to_str().ok()? }),
+            false => location.into(),
+        })
+    }
+}
+
+#[derive(Debug)]
+pub enum LoadError {
+    Folder(OpenError),
+    Web(web::Error),
+}
+
+impl From<OpenError> for LoadError {
+    fn from(error: OpenError) -> LoadError {
+        LoadError::Folder(error)
+    }
+}
+
+impl From<web::Error> for LoadError {
+    fn from(error: web::Error) -> LoadError {
+        LoadError::Web(error)
+    }
+}
+
+/// What the web needs, which starts when the first address is opened.
+#[derive(Default)]
+struct WebAccess {
+    /// Where files from the web are kept while the app runs. None allows no
+    /// web sources.
+    cache: Option<PathBuf>,
+    service: Mutex<Option<Arc<Service>>>,
+    limited: Arc<AtomicBool>,
+    /// No request may start any more, as the app is quitting.
+    over: AtomicBool,
+}
+
 #[derive(Default)]
 struct State {
     settings: Settings,
     /// In the order they last changed, oldest first.
     folders: Vec<RememberedFolder>,
     /// Newest first.
-    recent: Vec<CString>,
-    /// The open folder. Folders whose path isn't UTF-8 are not remembered.
+    recent: Vec<Recent>,
+    /// The open folder. None if something else is open: only folders remember
+    /// settings, and only ones whose path is UTF-8.
     open: Option<String>,
     changed: bool,
 }
@@ -156,12 +227,16 @@ pub struct Library {
     /// None keeps everything in memory only.
     file: Option<PathBuf>,
     state: Mutex<State>,
+    web: WebAccess,
+    /// Tells the UI that something here changed on its own.
+    pub notice: Arc<Notice>,
 }
 
 impl Library {
     /// `directory` holds the app's configuration and need not exist. A
     /// missing or unreadable file, or a part of it, means the defaults.
-    pub fn open(directory: Option<&Path>) -> Library {
+    /// `web_cache` is for files from the web, and is emptied when it is used.
+    pub fn open(directory: Option<&Path>, web_cache: Option<&Path>) -> Library {
         let file = directory.map(|directory| directory.join(FILE_NAME));
         let stored = file.as_ref().and_then(|file| std::fs::read(file).ok());
         let stored: Map<String, Value> = stored.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
@@ -172,14 +247,15 @@ impl Library {
             let location = folder.get("location")?.as_str()?.to_string();
             Some(RememberedFolder { location, settings: lenient(folder.get("settings")) })
         });
-        let recent = list("recent").into_iter().filter_map(|path| CString::new(path.as_str()?).ok());
+        let recent = list("recent").into_iter().filter_map(|stored| Recent::from_stored(&stored));
         let state = State {
             settings,
             folders: folders.collect(),
             recent: recent.take(MAX_RECENT).collect(),
             ..State::default()
         };
-        Library { file, state: Mutex::new(state) }
+        let web = WebAccess { cache: web_cache.map(Path::to_path_buf), ..WebAccess::default() };
+        Library { file, state: Mutex::new(state), web, notice: Arc::default() }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -187,17 +263,60 @@ impl Library {
     }
 
     /// Loads a folder, or the folder a file is in, in the order it
-    /// remembers. Changes nothing here; pass the result to `show`.
-    pub fn load(&self, path: &Path) -> Result<Collection, OpenError> {
-        let location = folder::location(path)?;
-        folder::open(path, self.scan_options(location.to_str())).map(Collection::from_folder)
+    /// remembers, or what is at an address. Changes nothing here; pass the
+    /// result to `show`.
+    pub fn load(&self, location: &Path) -> Result<Collection, LoadError> {
+        if let Some(address) = location.to_str().filter(|location| is_web_location(location)) {
+            return Ok(Collection::from_page(self.web()?.load(address, false)?));
+        }
+        let folder = folder::location(location)?;
+        Ok(Collection::from_folder(folder::open(location, self.scan_options(folder.to_str()))?))
     }
 
-    /// Loads the open collection again, as `folder::refresh` does.
-    pub fn reload(&self, collection: &Collection, index: usize) -> Result<Collection, OpenError> {
-        let folder = &collection.folder;
-        let options = self.scan_options(folder.location.to_str().ok());
-        folder::refresh(folder, index, options).map(Collection::from_folder)
+    /// Loads the open collection again. The item at `index` stays selected,
+    /// or the one that took its place if it is gone.
+    pub fn reload(&self, collection: &Collection, index: usize) -> Result<Collection, LoadError> {
+        match &collection.source {
+            Source::Folder(folder) => {
+                let options = self.scan_options(folder.location.to_str().ok());
+                Ok(Collection::from_folder(folder::refresh(folder, index, options)?))
+            }
+            Source::Web(page) => {
+                let fresh = Collection::from_page(self.web()?.load(&page.location, true)?);
+                Ok(fresh.select_as(collection, index))
+            }
+        }
+    }
+
+    /// The web, started if it wasn't yet.
+    fn web(&self) -> web::Result<Arc<Service>> {
+        let mut service = self.web.service.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.web.over.load(Ordering::SeqCst) {
+            return Err(web::Error::halted());
+        }
+        if let Some(service) = &*service {
+            return Ok(service.clone());
+        }
+        let cache = self.web.cache.clone();
+        let cache = cache.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
+        let test_port = std::env::var(TEST_PORT).ok().and_then(|port| port.parse().ok());
+        let transport = move || Https::new(test_port);
+        let started = Service::start(cache, transport, self.web.limited.clone(), self.notice.clone())?;
+        Ok(service.insert(Arc::new(started)).clone())
+    }
+
+    /// Whether a site refused a request for coming too soon. Nothing is
+    /// sent any more until the app restarts.
+    pub fn limited(&self) -> bool {
+        self.web.limited.load(Ordering::SeqCst)
+    }
+
+    /// Ends every request, now and later. Loads that are waiting return.
+    pub fn halt(&self) {
+        self.web.over.store(true, Ordering::SeqCst);
+        if let Some(service) = &*self.web.service.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
+            service.halt();
+        }
     }
 
     fn scan_options(&self, location: Option<&str>) -> Options {
@@ -210,23 +329,25 @@ impl Library {
     }
 
     /// Makes a collection the open one: its folder's settings take effect, and
-    /// it goes to the front of the recent folders unless it was already open.
+    /// it goes to the front of the recent sources unless it was already open.
     pub fn show(&self, collection: &Collection) {
-        let folder = &collection.folder;
         let mut state = self.lock();
-        let location = folder.location.to_str().ok().map(str::to_string);
-        if location.is_some() && location == state.open {
+        let folder = collection.folder().and_then(|folder| folder.location.to_str().ok()).map(str::to_string);
+        if folder.is_some() && folder == state.open {
             return;
         }
-        // A folder without its own view mode keeps the one showing.
+        // A source without a view mode of its own keeps the one showing.
         state.settings.view_mode = state.settings_for(state.open.as_deref()).view_mode;
-        if location.is_some() {
-            state.recent.retain(|recent| *recent != folder.location);
-            state.recent.insert(0, folder.location.clone());
+        let title = collection.title.to_str().ok().filter(|_| collection.folder().is_none());
+        let recent = Recent::new(collection.location.clone(), title);
+        // One whose path isn't UTF-8 can't be stored.
+        if recent.stored().is_some() && state.recent.first() != Some(&recent) {
+            state.recent.retain(|other| other.location != recent.location);
+            state.recent.insert(0, recent);
             state.recent.truncate(MAX_RECENT);
             state.changed = true;
         }
-        state.open = location;
+        state.open = folder;
     }
 
     /// The settings in effect: the app's, with what the open folder
@@ -284,10 +405,10 @@ impl Library {
         self.lock().recent.len()
     }
 
-    /// The bytes stay where they are until the list changes, though the
-    /// vector around them may move.
-    pub fn recent(&self, index: usize) -> *const std::ffi::c_char {
-        self.lock().recent.get(index).map_or(std::ptr::null(), |path| path.as_ptr())
+    /// Hands `read` a recent source, newest first. The text stays where it is
+    /// until the list changes, though the list around it may move.
+    pub fn recent<T>(&self, index: usize, read: impl FnOnce(&Recent) -> T) -> Option<T> {
+        self.lock().recent.get(index).map(read)
     }
 
     pub fn forget_recent(&self, index: usize) {
@@ -308,7 +429,7 @@ impl Library {
         if !state.changed {
             return Ok(());
         }
-        let recent: Vec<_> = state.recent.iter().filter_map(|path| path.to_str().ok()).collect();
+        let recent: Vec<_> = state.recent.iter().filter_map(Recent::stored).collect();
         let stored = serde_json::json!({ "settings": state.settings, "recent": recent, "folders": state.folders });
         // Through a temporary file, so a crash midway leaves the old one
         // whole. Its name is this process's own, as another may be saving.
@@ -356,7 +477,7 @@ mod tests {
         }
 
         fn library(&self) -> Library {
-            Library::open(Some(&self.0.join("config")))
+            Library::open(Some(&self.0.join("config")), None)
         }
 
         fn show(&self, library: &Library, name: &str) {
@@ -406,7 +527,7 @@ mod tests {
         library.save().unwrap();
         let library = fixture.library();
         let recent = |library: &Library| -> Vec<String> {
-            library.lock().recent.iter().map(|path| path.to_str().unwrap().rsplit('/').next().unwrap().to_string()).collect()
+            library.lock().recent.iter().map(|recent| recent.title.to_str().unwrap().to_string()).collect()
         };
         assert_eq!(recent(&library), ["one", "two"]);
         library.forget_recent(0);
@@ -418,12 +539,13 @@ mod tests {
         let fixture = Fixture::new("damaged");
         let config = fixture.0.join("config");
         std::fs::create_dir_all(&config).unwrap();
-        let text = r#"{"settings": {"layout": "sideways", "videoLoop": false, "videoVolume": 7}, "recent": [3, "/a"], "folders": 1}"#;
+        let text = r#"{"settings": {"layout": "sideways", "videoLoop": false, "videoVolume": 7}, "recent": [3, "/a", {"location": "https://nhentai.net/g/1/", "title": "One"}], "folders": 1}"#;
         std::fs::write(config.join(FILE_NAME), text).unwrap();
         let library = fixture.library();
         let expected = Settings { video_loop: false, ..Settings::default() };
         assert_eq!(library.settings(), expected);
-        assert_eq!(library.recent_count(), 1);
+        let recent = |index| library.recent(index, |recent| (recent.title.to_str().unwrap().to_string(), recent.web));
+        assert_eq!((recent(0), recent(1), recent(2)), (Some(("a".into(), false)), Some(("One".into(), true)), None));
         std::fs::write(config.join(FILE_NAME), "{").unwrap();
         assert_eq!(fixture.library().settings(), Settings::default());
     }

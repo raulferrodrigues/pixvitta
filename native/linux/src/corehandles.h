@@ -36,7 +36,8 @@ inline QString itemName(const CollectionHandle &collection, int index)
     return index < 0 ? QString() : QString::fromUtf8(pv_collection_name(collection.get(), size_t(index)));
 }
 
-// The path of the item with an ID. Empty if there is none.
+// The path of the item with an ID. Empty if there is none, or it isn't in a
+// folder.
 inline QByteArray mediaPath(const CollectionHandle &collection, const QString &id)
 {
     const int index = findMedia(collection, id);

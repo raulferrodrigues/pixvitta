@@ -13,8 +13,9 @@ namespace Pixvitta {
 
 // A QML item that shows a file from the core, fitted to the item: an image,
 // which plays if it is animated, or the first frame of a video, or only the
-// thumbnail of either. Until the
-// file is decoded it shows the thumbnail, if there is one, at the same size.
+// thumbnail of either. Until a file in a folder is decoded it shows the
+// thumbnail, if there is one, at the same size; LoadingOverlay is for files
+// that take longer.
 // Frames are decoded on worker threads, one ahead of the one on screen; each
 // is shown for as long as the core says. It can be zoomed and panned; QML
 // forwards the gestures, the core keeps them within its limits, and a new
@@ -113,7 +114,8 @@ private:
     void load();
     void leaveReader(const ReaderHandle &reader);
     ReaderHandle startReader(const QString &id, bool preload);
-    void decodeNext(const ReaderHandle &reader, int priority);
+    void readFiles(const ReaderHandle &reader);
+    void decodeNext(const ReaderHandle &reader, int priority, bool readThumbnail = false);
     void thumbnailRead(const ReaderHandle &reader, const QImage &thumbnail, const QSizeF &contentSize);
     void frameDecoded(const ReaderHandle &reader, QImage frame, int duration);
     void readFailed(const ReaderHandle &reader);

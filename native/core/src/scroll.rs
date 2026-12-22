@@ -29,9 +29,10 @@ pub struct Scroll {
 }
 
 impl Scroll {
-    pub fn new(kinds: impl Iterator<Item = Kind>) -> Scroll {
+    /// Each item is what it is, and its size if that is known already.
+    pub fn new(items: impl Iterator<Item = (Kind, Option<Size>)>) -> Scroll {
         let mut scroll = Scroll {
-            items: kinds.map(|kind| Item { kind, size: None }).collect(),
+            items: items.map(|(kind, size)| Item { kind, size }).collect(),
             view_width: 0.0,
             column: 1.0,
             media_size: MediaSize::NativeOrSmaller,
@@ -130,7 +131,7 @@ mod tests {
     }
 
     fn scroll() -> Scroll {
-        let mut scroll = Scroll::new([Kind::Image, Kind::Video, Kind::Image].into_iter());
+        let mut scroll = Scroll::new([Kind::Image, Kind::Video, Kind::Image].map(|kind| (kind, None)).into_iter());
         scroll.set_view(1000.0, 1.0, MediaSize::NativeOrSmaller);
         scroll
     }

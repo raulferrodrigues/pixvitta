@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Templates as T
 import Pixvitta
 
 // The buttons both layouts are made of, used as ControlButtons.OpenFolder and
@@ -10,11 +11,17 @@ QtObject {
         onClicked: Ui.folderWanted()
     }
 
-    component RecentFolders: IconButton {
+    component OpenWeb: IconButton {
+        glyph: Icons.web
+        text: qsTr("Open from the web")
+        onClicked: Ui.webWanted()
+    }
+
+    component Recents: IconButton {
         id: recentButton
 
         glyph: Icons.recent
-        text: qsTr("Recent folders")
+        text: qsTr("Recent sources")
         popupOpen: recentMenu.visible
         onClicked: recentMenu.visible ? recentMenu.close() : recentMenu.open()
 
@@ -22,14 +29,14 @@ QtObject {
             id: recentMenu
             y: recentButton.height + 6
 
-            MenuLabel { text: qsTr("Recent folders") }
+            MenuLabel { text: qsTr("Recent sources") }
             Instantiator {
-                model: Viewer.recentFolders
+                model: Viewer.recents
                 delegate: MenuItem {
                     required property var modelData
                     required property int index
 
-                    text: modelData.name
+                    text: modelData.title
                     checked: index === 0
                     onTriggered: Viewer.openRecent(index)
                 }
@@ -41,7 +48,7 @@ QtObject {
 
     component Refresh: IconButton {
         glyph: Icons.refresh
-        text: qsTr("Refresh folder")
+        text: qsTr("Refresh source")
         onClicked: Viewer.refresh()
     }
 
@@ -51,6 +58,7 @@ QtObject {
         readonly property string order: Options.fileOrders.find(
             (option) => option.value === Viewer.settings.fileOrder).text
 
+        visible: !Viewer.web
         glyph: Icons.fileOrder
         text: Viewer.settings.reverseFileOrder ? qsTr("File order: %1, reversed").arg(order)
             : qsTr("File order: %1").arg(order)
@@ -156,6 +164,62 @@ QtObject {
         color: Theme.muted
         font.pixelSize: 12
         font.weight: Font.Medium
+    }
+
+    // Where a collection from the web is from, and a link to it.
+    component Origin: T.AbstractButton {
+        id: origin
+
+        property bool showText: true
+
+        visible: Viewer.web
+        implicitWidth: contentItem.implicitWidth + 14
+        implicitHeight: 22
+        focusPolicy: Qt.TabFocus
+        hoverEnabled: true
+        text: Viewer.origin
+        Accessible.description: qsTr("Open source in browser")
+        onClicked: Viewer.openOrigin()
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
+
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+        background: Rectangle {
+            radius: height / 2
+            color: Theme.controlMuted
+            border.color: origin.hovered ? Theme.controlBorder : Theme.border
+
+            FocusRing { visible: origin.visualFocus; radius: parent.radius + gap }
+        }
+        contentItem: Item {
+            implicitWidth: originRow.implicitWidth
+
+            Row {
+                id: originRow
+                anchors.centerIn: parent
+                spacing: 5
+
+                Text {
+                    id: originText
+                    visible: origin.showText
+                    text: origin.text
+                    color: origin.hovered ? Theme.text : Theme.muted
+                    font.pixelSize: 11
+                }
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: Icons.externalLink
+                    size: 12
+                    color: originText.color
+                }
+            }
+        }
+        ToolTip {
+            text: qsTr("Open source in browser")
+            delay: 600
+            visible: origin.hovered && !origin.pressed
+        }
     }
 
     component Divider: Rectangle {

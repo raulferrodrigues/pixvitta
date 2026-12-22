@@ -13,6 +13,8 @@
 #include <QMimeData>
 #include <QQmlEngine>
 
+#include <utility>
+
 namespace {
 
 Viewer *theViewer = nullptr;
@@ -30,10 +32,18 @@ QString fileName(const char *path)
     return name.isEmpty() ? decoded : name;
 }
 
+// Whether a location is an address on the web, and not a path.
+bool isAddress(const QString &location)
+{
+    return location.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
+        || location.startsWith(QLatin1String("http://"), Qt::CaseInsensitive);
+}
+
 } // namespace
 
-Viewer::Viewer(const QString &configDirectory, const QString &thumbnailDirectory)
-    : m_library(pv_library_open(QFile::encodeName(configDirectory).constData()))
+Viewer::Viewer(const QString &configDirectory, const QString &thumbnailDirectory, const QString &webDirectory)
+    : m_library(pv_library_open(QFile::encodeName(configDirectory).constData(),
+                                QFile::encodeName(webDirectory).constData()))
     , m_thumbnailer(std::shared_ptr<pv_thumbnailer>(
           pv_thumbnailer_create(QFile::encodeName(thumbnailDirectory).constData()), pv_thumbnailer_release))
     , m_settings(new Settings(m_library, this))
@@ -47,13 +57,22 @@ Viewer::Viewer(const QString &configDirectory, const QString &thumbnailDirectory
         m_saveTimer.start();
         if (!(listing() == m_listing)) {
             m_listing = listing();
-            refresh();
+            if (!web())
+                refresh();
         }
     });
+    pv_library_set_wakeup_callback(
+        m_library,
+        [](void *viewer) {
+            QMetaObject::invokeMethod(static_cast<Viewer *>(viewer), &Viewer::rateLimitedChanged, Qt::QueuedConnection);
+        },
+        this);
 }
 
 Viewer::~Viewer()
 {
+    // So that no job waits for a site.
+    pv_library_halt(m_library);
     m_pool.waitForDone();
     save();
     pv_library_close(m_library);
@@ -126,69 +145,90 @@ void Viewer::setIndex(int index)
     if (index < 0 || index >= count() || index == m_index)
         return;
     m_index = index;
+    pv_collection_select(m_collection.get(), size_t(index));
     emit currentChanged();
 }
 
-QVariantList Viewer::recentFolders() const
+QVariantList Viewer::recents() const
 {
-    QVariantList folders;
-    for (size_t index = 0; index < pv_library_recent_count(m_library); ++index) {
-        const char *path = pv_library_recent_path(m_library, index);
-        folders.append(QVariantMap{{QStringLiteral("name"), fileName(path)},
-                                   {QStringLiteral("path"), QFile::decodeName(path)}});
+    QVariantList recents;
+    pv_recent recent;
+    for (size_t index = 0; pv_library_recent(m_library, index, &recent) == PV_OK; ++index) {
+        recents.append(QVariantMap{{QStringLiteral("title"), QString::fromUtf8(recent.title)},
+                                   {QStringLiteral("location"), QFile::decodeName(recent.location)},
+                                   {QStringLiteral("web"), recent.web}});
     }
-    return folders;
+    return recents;
 }
 
 QUrl Viewer::folderToBrowse() const
 {
-    const char *folder = m_collection ? pv_collection_location(m_collection.get()) : pv_library_recent_path(m_library, 0);
+    const char *folder = m_collection && !web() ? pv_collection_location(m_collection.get()) : nullptr;
+    pv_recent recent;
+    for (size_t index = 0; !folder && pv_library_recent(m_library, index, &recent) == PV_OK; ++index)
+        folder = recent.web ? nullptr : recent.location;
     const QString parent = folder ? QFileInfo(QFile::decodeName(folder)).path() : QString();
     return QUrl::fromLocalFile(QFileInfo::exists(parent) ? parent : QDir::homePath());
 }
 
 void Viewer::openRecent(int index)
 {
-    if (const char *path = index < 0 ? nullptr : pv_library_recent_path(m_library, size_t(index)))
-        open(path);
+    pv_recent recent;
+    if (index >= 0 && pv_library_recent(m_library, size_t(index), &recent) == PV_OK)
+        open(recent.location);
 }
 
 void Viewer::forgetRecent(int index)
 {
     pv_library_forget_recent(m_library, size_t(index));
     m_saveTimer.start();
-    emit recentFoldersChanged();
+    emit recentsChanged();
 }
 
 // Runs `load` on a worker thread and shows the collection it gives, unless
-// another load has started by then. `path` is what is being opened.
+// another load has started by then. `location` is what is being opened.
 template<typename Load>
-void Viewer::load(const QByteArray &path, Load load)
+void Viewer::load(const QByteArray &location, Load load)
 {
     const int id = ++m_loads;
     setLoading(true);
-    m_pool.start([this, id, path, load] {
+    m_pool.start([this, id, location, load] {
         pv_collection *result = nullptr;
         const int status = load(&result);
         const CollectionHandle collection = status == PV_OK ? holdCollection(result) : nullptr;
         // The destructor waits for the pool, so the viewer is still here.
         QMetaObject::invokeMethod(
             this,
-            [this, id, path, status, collection] {
+            [this, id, location, status, collection] {
                 if (id == m_loads)
-                    loaded(collection, status, path);
+                    loaded(collection, status, location);
             },
             Qt::QueuedConnection);
     });
 }
 
-void Viewer::open(const QByteArray &path)
+void Viewer::open(const QByteArray &location)
 {
-    if (path.isEmpty())
+    if (location.isEmpty())
         return;
-    load(path, [library = m_library, path](pv_collection **out) {
-        return pv_library_load(library, path.constData(), out);
+    load(location, [library = m_library, location](pv_collection **out) {
+        return pv_library_load(library, location.constData(), out);
     });
+}
+
+void Viewer::openAddress(const QString &address)
+{
+    const QString trimmed = address.trimmed();
+    if (isAddress(trimmed))
+        open(trimmed.toUtf8());
+    else if (!trimmed.isEmpty())
+        setError(webError(PV_ERROR_INVALID_LOCATION));
+}
+
+void Viewer::openOrigin() const
+{
+    if (web())
+        QDesktopServices::openUrl(QUrl(QString::fromUtf8(pv_collection_location(m_collection.get()))));
 }
 
 void Viewer::refresh()
@@ -200,12 +240,32 @@ void Viewer::refresh()
     });
 }
 
-// `path` is empty after a refresh.
-void Viewer::loaded(const CollectionHandle &collection, int status, const QByteArray &path)
+QString Viewer::webError(int status)
+{
+    switch (status) {
+    case PV_ERROR_INVALID_LOCATION: return tr("Enter a complete supported address.");
+    case PV_ERROR_UNSUPPORTED_LOCATION: return tr("Pixvitta can’t open addresses of that site.");
+    case PV_ERROR_NOT_FOUND: return tr("There is nothing at that address.");
+    case PV_ERROR_RATE_LIMITED: return tr("The site asked Pixvitta to slow down. Try again shortly.");
+    case PV_ERROR_INVALID_RESPONSE: return tr("The site returned an unexpected response.");
+    case PV_ERROR_NO_MEDIA: return tr("There are no supported images or videos at that address.");
+    case PV_ERROR_BUSY: return tr("Another Pixvitta window is using the web. Close it first.");
+    default: return tr("Could not reach the site. Check your connection and try again.");
+    }
+}
+
+// `location` is empty after a refresh.
+void Viewer::loaded(const CollectionHandle &collection, int status, const QByteArray &location)
 {
     setLoading(false);
+    if (!collection && (location.isEmpty() ? web() : isAddress(QString::fromUtf8(location)))) {
+        // After a halt, the rate limit's own message says it all.
+        if (status != PV_ERROR_HALTED)
+            setError(webError(status));
+        return;
+    }
     if (!collection) {
-        const QString name = path.isEmpty() ? title() : fileName(path.constData());
+        const QString name = location.isEmpty() ? title() : fileName(location.constData());
         setError(status == PV_ERROR_NOT_FOUND ? tr("“%1” no longer exists.").arg(name)
                  : status == PV_ERROR_UNSUPPORTED
                      ? tr("“%1” is not an image or a video Pixvitta can open.").arg(name)
@@ -213,9 +273,11 @@ void Viewer::loaded(const CollectionHandle &collection, int status, const QByteA
         return;
     }
     // A refresh keeps up with moves made while it ran.
-    const int kept = path.isEmpty() ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
-    m_collection = collection;
+    const int kept = location.isEmpty() ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
     m_index = kept >= 0 ? kept : int(pv_collection_selected(collection.get()));
+    // Before the old one goes, so a request that both want goes on.
+    pv_collection_select(collection.get(), size_t(m_index));
+    m_collection = collection;
     pv_library_show(m_library, collection.get());
     m_files.setCollection(collection);
     m_settings->reload();
@@ -224,7 +286,7 @@ void Viewer::loaded(const CollectionHandle &collection, int status, const QByteA
     setError(QString());
     emit collectionChanged();
     emit currentChanged();
-    emit recentFoldersChanged();
+    emit recentsChanged();
 }
 
 void Viewer::setLoading(bool loading)
@@ -266,17 +328,30 @@ void Viewer::showInFolder(const QString &id)
     });
 }
 
+// One from the web is copied once it has arrived, unless another is asked for
+// by then.
 void Viewer::copyImage(const QString &id)
 {
-    m_pool.start([this, path = mediaPath(m_collection, id)] {
+    const int index = findMedia(m_collection, id);
+    const QString name = itemName(m_collection, index);
+    m_copied = std::make_shared<Fetch>(m_collection, index, PV_PART_MEDIA,
+                                       [this, name] { imageArrived(name); });
+    imageArrived(name);
+}
+
+void Viewer::imageArrived(const QString &name)
+{
+    if (!m_copied || m_copied->pending())
+        return;
+    m_pool.start([this, file = std::exchange(m_copied, nullptr), name] {
         pv_image *image = nullptr;
-        const int status = pv_image_decode(path.constData(), &image);
+        const int status = file->ready() ? pv_image_decode(file->path(), &image) : file->status();
         const QImage picture = status == PV_OK ? holdImage(image) : QImage();
         QMetaObject::invokeMethod(
             this,
-            [this, picture, path] {
+            [this, picture, name] {
                 if (picture.isNull())
-                    setError(tr("“%1” could not be copied.").arg(fileName(path.constData())));
+                    setError(tr("“%1” could not be copied.").arg(name));
                 else
                     QGuiApplication::clipboard()->setImage(picture);
             },

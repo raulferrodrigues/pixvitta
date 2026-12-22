@@ -20,6 +20,8 @@ QtObject {
     onLoopSettingChanged: looping = loopSetting
 
     signal folderWanted
+    // The dialog to open an address with.
+    signal webWanted
     // `page` is "settings" or "shortcuts".
     signal settingsWanted(string page)
     // The context menu for a file, at the pointer or on `item`.

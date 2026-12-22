@@ -1,7 +1,7 @@
 import QtQuick
 import Pixvitta
 
-// The open folder as one long column. The file being looked at is the one
+// The open collection as one long column. The file being looked at is the one
 // near the top of the view, and changes as it scrolls; choosing another file
 // elsewhere scrolls to it.
 Item {
@@ -99,6 +99,12 @@ Item {
                     video: file.isVideo
                     mediaSize: Settings.FitWindow
                     onContentSizeChanged: layout.setItemSize(file.itemIndex, contentSize)
+                }
+                LoadingOverlay {
+                    anchors.fill: parent
+                    mediaId: file.mediaId
+                    isVideo: file.isVideo
+                    running: Viewer.web && picture.status === ImageItem.Loading
                 }
                 Text {
                     anchors.centerIn: parent
