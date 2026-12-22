@@ -17,7 +17,9 @@ T.Popup {
     }
 
     parent: T.Overlay.overlay
-    anchors.centerIn: parent
+    // Not anchored, as that doesn't follow the scale.
+    x: Math.round((parent.width - width * scale) / 2)
+    y: Math.round((parent.height - height * scale) / 2)
     scale: Ui.scale
     transformOrigin: T.Popup.TopLeft
     width: Math.min(720, parent.width / scale - 32)
