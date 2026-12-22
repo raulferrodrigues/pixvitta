@@ -30,7 +30,7 @@ isn't, and why.
 | `ffmpeg-9.0.2.tar.xz` | https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz | `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e` | signature, FFmpeg release key `FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8` |
 | `libplacebo-7.387.0.tar.xz` | made here from https://code.videolan.org/videolan/libplacebo tag `v7.387.0` (commit `275f7dea27924cdd34ab2e6c20e448b6bc4fab65`); see below | `7cee2b412283e124ec4e8b40beb405a7b76fa862e27d4f6eb4018e3afefcc86d` | the tag's commit |
 | `mpv-0.42.0.tar.gz` | https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz | `bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd` | signature (`mpv-0.42.0.tar.gz.asc` on the release), Kacper Michajłow `D83F 25E4 4BD6 B948 724A B75F 6580 1323 38AB D4E2` |
-| `rav1d-1.1.0/` | `include/dav1d/*.h`, `version.h.in` and `COPYING` from https://github.com/memorysafety/rav1d tag `v1.1.0` | (files) | the tag |
+| `rav1d-1.1.0/` | `include/dav1d/*.h`, `version.h.in`, `src/arm/asm-offsets.h` (under `asm/`) and `COPYING` from https://github.com/memorysafety/rav1d tag `v1.1.0` | (files) | the tag |
 
 Licences, as built: libde265 and libheif LGPL-3.0 (libheif's examples are
 MIT; they aren't built); FFmpeg LGPL-2.1 or later (none of its GPL parts
@@ -78,6 +78,10 @@ exports dav1d's C API, so AV1 video and AV1 images share one decoder. They
 must match the rav1d version in `Cargo.lock`: update them, and
 `DAV1D_API_VERSION` in `build_media.rs` (rav1d's `DAV1D_API_VERSION_*`),
 whenever rav1d is upgraded.
+
+`asm/src/arm/asm-offsets.h` is for rav1d itself: its crate leaves out every
+`.h` file, and its ARM assembly includes this one.
+[`../.cargo/config.toml`](../.cargo/config.toml) points the compiler at it.
 
 ## Updating
 

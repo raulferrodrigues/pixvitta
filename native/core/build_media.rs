@@ -5,8 +5,9 @@
 //! Every library is configured with the features it needs switched on by
 //! name and everything else off, so nothing found on the machine is picked
 //! up by accident. The only libraries taken from the system are the ones
-//! that talk to it: OpenGL/EGL, libdrm and libva (the GPU driver), PulseAudio
-//! and ALSA (the sound server), fontconfig (the system's fonts) and libc.
+//! that talk to it. On Linux: OpenGL/EGL, libdrm and libva (the GPU driver),
+//! PulseAudio and ALSA (the sound server), fontconfig (the system's fonts)
+//! and libc. On macOS: its frameworks for the same things, and libSystem.
 //!
 //! Each library is rebuilt only when its source (the tarball's contents),
 //! version or options, or those of a library built before it, change. They add about a minute to a clean
@@ -68,13 +69,16 @@ const HARFBUZZ_OPTIONS: &[&str] = &[
     "-Dbenchmark=disabled",
 ];
 
+/// The system's fonts, through the system's fontconfig.
+#[cfg(not(target_os = "macos"))]
+const LIBASS_FONTS: &[&str] = &["-Dfontconfig=enabled", "-Dcoretext=disabled"];
+#[cfg(target_os = "macos")]
+const LIBASS_FONTS: &[&str] = &["-Dfontconfig=disabled", "-Dcoretext=enabled"];
+
 const LIBASS_OPTIONS: &[&str] = &[
-    // The system's fonts, through the system's fontconfig.
-    "-Dfontconfig=enabled",
     "-Dasm=enabled",
     "-Dlibunibreak=disabled",
     "-Ddirectwrite=disabled",
-    "-Dcoretext=disabled",
     "-Dtest=disabled",
     "-Dcompare=disabled",
     "-Dprofile=disabled",
@@ -104,8 +108,8 @@ const LIBPLACEBO_OPTIONS: &[&str] = &[
 ];
 
 /// Everything off, then the containers and codecs of the formats the app
-/// plays (`docs/native-app-plan.md`), their subtitles, and hardware decoding
-/// through VA-API and NVDEC. configure adds what a decoder depends on (the
+/// plays (`docs/native-app-plan.md`) and their subtitles. Hardware decoding is
+/// in FFMPEG_HARDWARE. configure adds what a decoder depends on (the
 /// VP9 decoder's bitstream filter, the VP3 decoder behind Theora), but not
 /// parsers, which are listed here. `--disable-autodetect` keeps it from
 /// linking anything else it finds on the machine.
@@ -137,7 +141,11 @@ const FFMPEG_OPTIONS: &[&str] = &[
     "--enable-zlib",
     // AV1 in software through rav1d's dav1d API.
     "--enable-libdav1d",
-    // Hardware decoding. VA-API (Intel, AMD, and NVIDIA through
+];
+
+#[cfg(not(target_os = "macos"))]
+const FFMPEG_HARDWARE: &[&str] = &[
+    // VA-API (Intel, AMD, and NVIDIA through
     // nvidia-vaapi-driver) goes through the system's libva; NVDEC loads
     // NVIDIA's driver at run time, so it adds nothing to link.
     "--enable-vaapi",
@@ -147,6 +155,12 @@ const FFMPEG_OPTIONS: &[&str] = &[
     "--enable-nvdec",
     "--enable-hwaccel=h264_vaapi,hevc_vaapi,vp8_vaapi,vp9_vaapi,av1_vaapi,mpeg2_vaapi,mpeg4_vaapi",
     "--enable-hwaccel=h264_nvdec,hevc_nvdec,vp8_nvdec,vp9_nvdec,av1_nvdec,mpeg1_nvdec,mpeg2_nvdec,mpeg4_nvdec",
+];
+#[cfg(target_os = "macos")]
+const FFMPEG_HARDWARE: &[&str] = &[
+    "--enable-videotoolbox",
+    "--enable-hwaccel=h264_videotoolbox,hevc_videotoolbox,vp9_videotoolbox,av1_videotoolbox,prores_videotoolbox",
+    "--enable-hwaccel=mpeg1_videotoolbox,mpeg2_videotoolbox,mpeg4_videotoolbox,h263_videotoolbox",
 ];
 
 const MPV_OPTIONS: &[&str] = &[
@@ -160,6 +174,16 @@ const MPV_OPTIONS: &[&str] = &[
     // Drawing into the app's OpenGL context through the render API.
     "-Dgl=enabled",
     "-Dplain-gl=enabled",
+    "-Dzlib=enabled",
+    "-Diconv=enabled",
+    // Not a feature, so auto_features doesn't cover it: scripts (the
+    // on-screen controller, youtube-dl) aren't used.
+    "-Dlua=disabled",
+];
+
+/// mpv's ways to the GPU's video decoder and to the sound output.
+#[cfg(not(target_os = "macos"))]
+const MPV_SYSTEM: &[&str] = &[
     "-Degl=enabled",
     // VA-API through the GPU's render node, which the app passes in; this
     // works under X11 and Wayland alike. The drm feature is what enables
@@ -172,21 +196,53 @@ const MPV_OPTIONS: &[&str] = &[
     // Sound: PulseAudio's API, which PipeWire also serves, then ALSA.
     "-Dpulse=enabled",
     "-Dalsa=enabled",
-    "-Dzlib=enabled",
-    "-Diconv=enabled",
-    // Not a feature, so auto_features doesn't cover it: scripts (the
-    // on-screen controller, youtube-dl) aren't used.
-    "-Dlua=disabled",
+];
+#[cfg(target_os = "macos")]
+const MPV_SYSTEM: &[&str] = &[
+    // VideoToolbox's frames in the app's OpenGL context.
+    "-Dvideotoolbox-gl=enabled",
+    "-Dcoreaudio=enabled",
+];
+
+/// What to replace in mpv's meson.build. mpv expects a Mac build to have its
+/// own Cocoa window, which brings a whole app written in Swift. What the core
+/// uses needs neither: VideoToolbox does with the app's own OpenGL context,
+/// and CoreAudio with one file of helpers.
+#[cfg(not(target_os = "macos"))]
+const MPV_PATCHES: &[(&str, &str)] = &[];
+#[cfg(target_os = "macos")]
+const MPV_PATCHES: &[(&str, &str)] = &[
+    (
+        "features['gl-cocoa'] or features['ios-gl'],\n",
+        "features['gl-cocoa'] or features['ios-gl'] or features['gl'],\n",
+    ),
+    (
+        "'audio/out/ao_coreaudio_utils.c')\n",
+        "'audio/out/ao_coreaudio_utils.c', 'osdep/utils-mac.c')\n",
+    ),
 ];
 
 /// The system libraries the bundle may link, by pkg-config name: the
 /// interfaces to the machine (see the module comment). The link fails on
 /// anything else, so nothing else from the system creeps in.
+#[cfg(not(target_os = "macos"))]
 const SYSTEM_PACKAGES: &[&str] = &["egl", "libdrm", "libva", "libva-drm", "libpulse", "alsa", "fontconfig"];
+#[cfg(target_os = "macos")]
+const SYSTEM_PACKAGES: &[&str] = &[];
 
 /// libc and the compiler's runtime, which the bundled libraries name
 /// directly with -l.
+#[cfg(not(target_os = "macos"))]
 const SYSTEM_LIBS: &[&str] = &["m", "dl", "pthread", "rt", "atomic", "stdc++"];
+#[cfg(target_os = "macos")]
+const SYSTEM_LIBS: &[&str] = &["m", "dl", "pthread", "c++", "iconv", "objc"];
+
+/// The macOS frameworks mpv uses without naming them, as MPV_PATCHES have it
+/// built. The bundled libraries name the others.
+#[cfg(not(target_os = "macos"))]
+const SYSTEM_FRAMEWORKS: &[&str] = &[];
+#[cfg(target_os = "macos")]
+const SYSTEM_FRAMEWORKS: &[&str] = &["OpenGL", "IOSurface"];
 
 pub struct Media {
     prefix: PathBuf,
@@ -212,19 +268,22 @@ pub fn build(vendor: &Path, sources: &Path, out: &Path) -> Media {
     build.meson(FREETYPE, FREETYPE_OPTIONS);
     build.meson(FRIBIDI, FRIBIDI_OPTIONS);
     build.meson(HARFBUZZ, HARFBUZZ_OPTIONS);
-    build.meson(LIBASS, LIBASS_OPTIONS);
-    build.meson(LIBDISPLAY_INFO, &[]);
-    build.step(NV_CODEC_HEADERS, &[], |build, source, _| {
-        let prefix = format!("PREFIX={}", build.prefix.display());
-        build.make(source, &[prefix.as_str(), "install"]);
-    });
+    build.meson(LIBASS, &[LIBASS_FONTS, LIBASS_OPTIONS].concat());
+    if !cfg!(target_os = "macos") {
+        build.meson(LIBDISPLAY_INFO, &[]);
+        build.step(NV_CODEC_HEADERS, &[], |build, source, _| {
+            let prefix = format!("PREFIX={}", build.prefix.display());
+            build.make(source, &[prefix.as_str(), "install"]);
+        });
+    }
     let (major, minor, patch) = DAV1D_API_VERSION;
     let api = format!("api={major}.{minor}.{patch}");
     build.step(RAV1D, &[api.as_str()], |build, _, dir| install_dav1d_api(build, dir));
-    build.step(FFMPEG, FFMPEG_OPTIONS, |build, source, dir| {
+    let ffmpeg = [FFMPEG_OPTIONS, FFMPEG_HARDWARE].concat();
+    build.step(FFMPEG, &ffmpeg, |build, source, dir| {
         let mut configure = build.command(source.join("configure"));
         configure
-            .args(FFMPEG_OPTIONS)
+            .args(&ffmpeg)
             .arg(format!("--prefix={}", build.prefix.display()))
             .arg(format!("--cc={}", build.cc.display()))
             .arg(format!("--pkg-config={}", build.pkg_config.display()))
@@ -236,7 +295,14 @@ pub fn build(vendor: &Path, sources: &Path, out: &Path) -> Media {
         build.make(dir, &["install"]);
     });
     build.meson(LIBPLACEBO, LIBPLACEBO_OPTIONS);
-    build.meson(MPV, MPV_OPTIONS);
+    let mpv = [MPV_OPTIONS, MPV_SYSTEM].concat();
+    let changed: Vec<&str> = mpv.iter().copied().chain(MPV_PATCHES.iter().map(|(_, to)| *to)).collect();
+    build.step(MPV, &changed, |build, source, dir| {
+        for patch in MPV_PATCHES {
+            patch_source(&source.join("meson.build"), *patch);
+        }
+        build.meson_build(MPV, &mpv, source, dir);
+    });
     // If the built libraries go missing (a cleaned build directory), cargo
     // runs this again instead of linking against what isn't there.
     println!("cargo:rerun-if-changed={}", prefix.join("lib/libmpv.a").display());
@@ -250,9 +316,9 @@ pub fn build(vendor: &Path, sources: &Path, out: &Path) -> Media {
 impl Media {
     /// Tells cargo to link libmpv and everything under it: the bundled
     /// libraries statically, each before the ones it needs, and the system
-    /// libraries in SYSTEM_PACKAGES and SYSTEM_LIBS dynamically. Returns the
-    /// system libraries, which a program linking the core's static library
-    /// has to link itself.
+    /// libraries in SYSTEM_PACKAGES and SYSTEM_LIBS and macOS's frameworks
+    /// dynamically. Returns the linker flags for the system's part, which a
+    /// program linking the core's static library has to pass itself.
     ///
     /// This walks the bundled pkg-config files itself, rather than asking
     /// for `pkg-config --static --libs mpv`, which would also list the
@@ -274,6 +340,7 @@ impl Media {
         }
         let mut walk = Walk {
             allowed,
+            frameworks: SYSTEM_FRAMEWORKS.iter().map(|name| name.to_string()).collect(),
             ..Walk::default()
         };
         walk.visit("mpv", &pkgconfig);
@@ -313,10 +380,15 @@ impl Media {
             if lib.join(format!("lib{name}.a")).exists() {
                 continue;
             }
-            if !system.contains(&name) {
+            let flag = format!("-l{name}");
+            if !system.contains(&flag) {
                 println!("cargo:rustc-link-lib=dylib={name}");
-                system.push(name);
+                system.push(flag);
             }
+        }
+        for name in walk.frameworks {
+            println!("cargo:rustc-link-lib=framework={name}");
+            system.push(format!("-framework {name}"));
         }
         system
     }
@@ -333,6 +405,8 @@ struct Walk {
     packages: Vec<String>,
     /// System libraries named with -l.
     libs: Vec<String>,
+    /// macOS frameworks, all of them interfaces to the machine.
+    frameworks: Vec<String>,
     /// The -l names allowed from the system: SYSTEM_LIBS and the libraries
     /// of SYSTEM_PACKAGES.
     allowed: Vec<String>,
@@ -363,9 +437,18 @@ impl Walk {
                 .join(" ")
         };
         let mut own = Vec::new();
-        for flag in format!("{} {}", field("Libs:"), field("Libs.private:")).split_whitespace() {
+        let libs = format!("{} {}", field("Libs:"), field("Libs.private:"));
+        let mut flags = libs.split_whitespace();
+        while let Some(flag) = flags.next() {
             let name = match flag.strip_prefix("-l") {
                 Some(name) => name,
+                None if flag == "-framework" => {
+                    let name = flags.next().expect("a framework's name").to_string();
+                    if !self.frameworks.contains(&name) {
+                        self.frameworks.push(name);
+                    }
+                    continue;
+                }
                 None if flag == "-pthread" => "pthread",
                 None if flag.starts_with("-L") => continue,
                 None => panic!("unexpected flag {flag} in {}", file.display()),
@@ -452,6 +535,16 @@ fn install_dav1d_api(build: &Build, dir: &Path) {
     .unwrap();
 }
 
+/// Replaces the one place `from` stands in an unpacked source file, unless an
+/// earlier build did.
+fn patch_source(file: &Path, (from, to): (&str, &str)) {
+    let text = std::fs::read_to_string(file).unwrap();
+    if !text.contains(to) {
+        assert_eq!(text.matches(from).count(), 1, "{} has changed; look at the patch again", file.display());
+        std::fs::write(file, text.replace(from, to)).unwrap();
+    }
+}
+
 fn pkg_config_path(prefix: &Path) -> OsString {
     std::env::join_paths([prefix.join("lib/pkgconfig"), prefix.join("share/pkgconfig")]).unwrap()
 }
@@ -519,23 +612,25 @@ impl Build {
     }
 
     fn meson(&mut self, name: &str, options: &[&str]) {
-        self.step(name, options, |build, source, dir| {
-            let mut setup = build.command(&build.meson);
-            setup
-                .arg("setup")
-                .arg(dir)
-                .arg(source)
-                .arg(format!("--prefix={}", build.prefix.display()))
-                .args(["--libdir=lib", "--buildtype=release", "--default-library=static"])
-                // No downloads: a library's optional subprojects (test tools,
-                // fallbacks) are skipped instead of fetched.
-                .args(["-Db_staticpic=true", "-Db_ndebug=true", "--wrap-mode=nodownload"])
-                .args(options);
-            build.run(&mut setup, &format!("meson setup for {name}"));
-            let mut install = build.command(&build.meson);
-            install.args(["install", "-C"]).arg(dir);
-            build.run(&mut install, &format!("building {name}"));
-        });
+        self.step(name, options, |build, source, dir| build.meson_build(name, options, source, dir));
+    }
+
+    fn meson_build(&self, name: &str, options: &[&str], source: &Path, dir: &Path) {
+        let mut setup = self.command(&self.meson);
+        setup
+            .arg("setup")
+            .arg(dir)
+            .arg(source)
+            .arg(format!("--prefix={}", self.prefix.display()))
+            .args(["--libdir=lib", "--buildtype=release", "--default-library=static"])
+            // No downloads: a library's optional subprojects (test tools,
+            // fallbacks) are skipped instead of fetched.
+            .args(["-Db_staticpic=true", "-Db_ndebug=true", "--wrap-mode=nodownload"])
+            .args(options);
+        self.run(&mut setup, &format!("meson setup for {name}"));
+        let mut install = self.command(&self.meson);
+        install.args(["install", "-C"]).arg(dir);
+        self.run(&mut install, &format!("building {name}"));
     }
 
     /// make with as many jobs as cargo was given. Cargo's jobserver isn't

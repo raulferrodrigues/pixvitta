@@ -22,6 +22,7 @@ const LIBDE265: &str = "libde265-1.1.3";
 const LIBHEIF: &str = "libheif-1.23.7";
 
 fn main() {
+    let apple = cfg!(target_os = "macos");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor");
     println!("cargo:rerun-if-changed=build.rs");
@@ -104,17 +105,19 @@ fn main() {
     let system = media::build(&vendor, &sources, &out).link();
     // The core's static library can't carry its dynamic links, so the
     // program that links it reads them from here, one per line
-    // (linux/CMakeLists.txt passes this variable).
+    // (linux/CMakeLists.txt and macos/build.sh pass this variable).
     println!("cargo:rerun-if-env-changed=PIXVITTA_CORE_SYSTEM_LIBS");
     if let Some(file) = std::env::var_os("PIXVITTA_CORE_SYSTEM_LIBS") {
-        let flags: String = system.iter().map(|name| format!("-l{name}\n")).collect();
-        std::fs::write(file, flags).unwrap();
+        std::fs::write(file, system.join("\n") + "\n").unwrap();
     }
     // Keep the bundled libraries' symbols out of the dynamic symbol table
     // of the core's own tests, so a system library loaded with them still
     // binds to its own dependencies (fontconfig to the system's FreeType,
-    // for one). The app does the same in CMake.
-    println!("cargo:rustc-link-arg-tests=-Wl,--exclude-libs,ALL");
+    // for one). The app does the same in CMake. On macOS a library names
+    // the one each symbol comes from, so they can't meet.
+    if !apple {
+        println!("cargo:rustc-link-arg-tests=-Wl,--exclude-libs,ALL");
+    }
 
     // Order matters for the static link: the shim calls libheif, which calls
     // libde265, and all three need the C++ standard library. The shim also
@@ -124,7 +127,6 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", de265_lib.display());
     println!("cargo:rustc-link-lib=static=heif");
     println!("cargo:rustc-link-lib=static=de265");
-    let apple = std::env::var("CARGO_CFG_TARGET_VENDOR").as_deref() == Ok("apple");
     println!("cargo:rustc-link-lib={}", if apple { "c++" } else { "stdc++" });
 }
 
