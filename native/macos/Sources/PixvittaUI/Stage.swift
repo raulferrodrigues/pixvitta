@@ -70,7 +70,7 @@ final class Stage: NSView {
     private static let trayHeight = 84.0
     private static let margin = 12.0
 
-    init(viewer: Viewer, player: Player) {
+    init(viewer: Viewer, player: Player, updates: Updates) {
         self.viewer = viewer
         self.player = player
         picture = PictureView(thumbnailer: viewer.thumbnailer)
@@ -85,7 +85,7 @@ final class Stage: NSView {
         flash = Overlay(FilenameFlash(state: flashed), takesMouse: false)
         notice = Overlay(ErrorNotice(viewer: viewer))
         message = Overlay(StageMessage(viewer: viewer))
-        start = Overlay(StartScreen(viewer: viewer))
+        start = Overlay(StartScreen(viewer: viewer, updates: updates))
         super.init(frame: .zero)
         wantsLayer = true
         spinner.style = .spinning

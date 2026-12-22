@@ -4,6 +4,7 @@ import SwiftUI
 /// The settings window.
 struct SettingsView: View {
     let viewer: Viewer
+    let updates: Updates
 
     var body: some View {
         Form {
@@ -34,6 +35,15 @@ struct SettingsView: View {
                 } label: {
                     label(viewer.signedIn ? "ExHentai (signed in)" : "ExHentai",
                           "Opens ExHentai galleries with your E-Hentai forums account.")
+                }
+            }
+            Section("Updates") {
+                LabeledContent {
+                    Button(updates.found == nil ? "Check for Updates…" : "Update…", action: updates.check)
+                        .disabled(!Updates.isPossible)
+                } label: {
+                    label(updates.found.map { "Pixvitta \($0) is available" } ?? "\(Build.name) \(Build.version)",
+                          Updates.isPossible ? "Looks for updates by itself too." : "This build doesn’t get updates.")
                 }
             }
         }

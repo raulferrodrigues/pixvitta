@@ -7,16 +7,18 @@ import CPixvitta
 final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation, NSMenuDelegate {
     private let viewer: Viewer
     private let player: Player
+    private let updates: Updates
     /// Set by the app once there is a window.
     weak var window: MainWindow?
-    private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer))
+    private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer, updates: updates))
     private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView(), closingKey: "?")
 
     private var signInWindow: SignInWindow?
 
-    init(viewer: Viewer, player: Player) {
+    init(viewer: Viewer, player: Player, updates: Updates) {
         self.viewer = viewer
         self.player = player
+        self.updates = updates
         super.init()
     }
 
@@ -109,6 +111,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     @objc func seekForward() { window?.stage.seek(by: 5) }
     @objc func toggleLoop() { viewer.looping.toggle() }
     @objc func toggleMute() { viewer.change(\.video_muted, to: !viewer.settings.video_muted) }
+    @objc func checkForUpdates() { updates.check() }
     @objc func showSettings() { settingsWindow.show() }
     @objc func showShortcuts() { shortcutsWindow.show() }
 
@@ -172,6 +175,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         case #selector(showPrevious): hasFiles && viewer.canStep(-1)
         case #selector(refresh), #selector(toggleSources): viewer.collection != nil
         case #selector(clearRecent): !viewer.recents.isEmpty
+        case #selector(checkForUpdates): Updates.isPossible
         case #selector(openOrigin): viewer.collection?.origin != nil
         case #selector(setOrder), #selector(toggleReverse): viewer.collection?.canSort != false
         case #selector(zoomIn), #selector(zoomOut), #selector(resetZoom):
@@ -297,6 +301,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         let menus: [NSMenu] = [
             menu("Pixvitta", [
                 item("About Pixvitta", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                item("Check for Updates…", #selector(checkForUpdates)),
                 .separator(),
                 item("Settings…", #selector(showSettings), ",", symbol: "gear"),
                 .separator(),

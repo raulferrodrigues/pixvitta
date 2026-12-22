@@ -16,6 +16,9 @@ on:
       version:
         description: The version, if not the one in package.json.
         type: string
+    secrets:
+      SPARKLE_PRIVATE_KEY:
+        description: The private key updates are signed with.
 
 permissions:
   contents: read
@@ -55,11 +58,14 @@ jobs:
       - name: Build
         env:
           PIXVITTA_VERSION: ${{ inputs.version }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: native/macos/package.sh
 
-      - name: Keep the file
+      - name: Keep the files
         uses: actions/upload-artifact@v7
         with:
           name: native-macos
-          path: native/macos/build/*.dmg
+          path: |
+            native/macos/build/*.dmg
+            native/macos/build/appcast.xml
           if-no-files-found: error

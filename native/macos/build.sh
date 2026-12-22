@@ -5,6 +5,10 @@
 #   PIXVITTA_FLAVOR   dev, or stable for `build/Pixvitta.app`, which is the
 #                     same app to the system as the Electron one
 #   PIXVITTA_VERSION  the version, if not the one in package.json
+#   PIXVITTA_FEED     where a stable app looks for updates, if not at the
+#                     latest release
+#   PIXVITTA_KEY      the public key they are signed with, if not the one in
+#                     update-key.txt. Without either it doesn't look for any
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -23,7 +27,8 @@ mkdir -p build
 (cd ../core && PIXVITTA_CORE_SYSTEM_LIBS=$flags cargo build --release)
 
 # The core's static library, then the system's part, as the core lists it.
-link=(-Xlinker "$PWD/../core/target/release/libpixvitta_core.a" -Xlinker -lc++)
+link=(-Xlinker -rpath -Xlinker @executable_path/../Frameworks
+      -Xlinker "$PWD/../core/target/release/libpixvitta_core.a" -Xlinker -lc++)
 for flag in $(cat "$flags"); do link+=(-Xlinker "$flag"); done
 # SwiftPM doesn't know about the core, so it wouldn't link a new one.
 if [ ../core/target/release/libpixvitta_core.a -nt .build/release/Pixvitta ]; then rm -f .build/release/Pixvitta; fi
@@ -39,7 +44,14 @@ set_info CFBundleName "$name"
 set_info CFBundleShortVersionString "$version"
 set_info CFBundleVersion "$version"
 set_info PixvittaFlavor "$flavor"
+key=${PIXVITTA_KEY:-$(cat update-key.txt 2> /dev/null || true)}
+if [ $flavor = stable ] && [ -n "$key" ]; then
+    set_info SUPublicEDKey "$key"
+    set_info SUFeedURL "${PIXVITTA_FEED:-https://github.com/raulferrodrigues/pixvitta/releases/latest/download/appcast.xml}"
+fi
 cp .build/release/Pixvitta "$app/Contents/MacOS/"
+mkdir "$app/Contents/Frameworks"
+cp -R .build/release/Sparkle.framework "$app/Contents/Frameworks/"
 if [ $flavor = stable ]; then
     cp ../../build/icon.icns "$app/Contents/Resources/"
     # Only this one is given to others, and it has to carry them.
