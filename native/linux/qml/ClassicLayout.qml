@@ -95,10 +95,16 @@ Item {
 
             ControlButtons.FilmstripToggle {}
             Item { width: 8; height: 1 }
+            ControlButtons.Origin {
+                anchors.verticalCenter: parent.verticalCenter
+                showText: layout.width >= 900
+            }
+            Item { width: 8; height: 1; visible: Viewer.web }
             ControlButtons.Divider { anchors.verticalCenter: parent.verticalCenter }
             Item { width: 4; height: 1 }
             ControlButtons.OpenFolder {}
-            ControlButtons.RecentFolders {}
+            ControlButtons.OpenWeb {}
+            ControlButtons.Recents {}
             ControlButtons.Refresh {}
         }
 

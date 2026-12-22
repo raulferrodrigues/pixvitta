@@ -255,3 +255,31 @@ export function addNHentaiGallery(
   }
   return { pageUrl: `https://nhentai.net/g/${galleryId}/`, apiUrl, cdnUrl, mediaUrls, thumbnailUrls };
 }
+
+/** An E-Hentai gallery of synthetic PNGs, with the pages the provider reads. A web has one at a time. */
+export function addEHentaiGallery(
+  web: FakeWeb,
+  { galleryId, pages }: { galleryId: number; pages: number }
+): { pageUrl: string; mediaUrls: string[]; thumbnailUrls: string[] } {
+  const pageUrl = `https://e-hentai.org/g/${galleryId}/abcdef1234/`;
+  const numbers = Array.from({ length: pages }, (value, index) => index + 1);
+  const mediaUrls = numbers.map((number) => `https://images.hath.network/${galleryId}/${number}.png`);
+  const thumbnailUrls = numbers.map((number) => `https://ehgt.org/${galleryId}/${number}.png`);
+  const html = (body: string) => new Response(body, { headers: { "Content-Type": "text/html" } });
+  const imagePagePath = (number: number) => `/s/abcdef/${galleryId}-${number}`;
+  for (let first = 0; first < pages; first += 20) {
+    const links = numbers.slice(first, first + 20).map((number) =>
+      `<a href="${imagePagePath(number)}"><div style="background:url(${thumbnailUrls[number - 1]})"></div></a>`
+    );
+    web.route(first === 0 ? pageUrl : `${pageUrl}?p=${first / 20}`, () => html(`<div id="gdt">${links.join("")}</div>`));
+  }
+  for (const number of numbers) {
+    web.route(`https://e-hentai.org${imagePagePath(number)}`, () => html(`<img id="img" src="${mediaUrls[number - 1]}">`));
+    web.route(mediaUrls[number - 1], () => pngResponse(syntheticPng(40, 30)));
+    web.route(thumbnailUrls[number - 1], () => pngResponse(syntheticPng(40, 30)));
+  }
+  web.route("https://api.e-hentai.org/api.php", () =>
+    Response.json({ gmetadata: [{ gid: galleryId, title: `Sample gallery ${galleryId}`, filecount: String(pages) }] })
+  );
+  return { pageUrl, mediaUrls, thumbnailUrls };
+}

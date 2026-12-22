@@ -32,13 +32,13 @@ int main(int argc, char *argv[])
 
     // Qt has removed its own options by now.
     if (argc > 2) {
-        qCritical("Usage: pixvitta [folder or file]");
+        qCritical("Usage: pixvitta [folder, file or address]");
         return 2;
     }
 
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     Viewer viewer(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation),
-                  cache + QStringLiteral("/thumbnails"));
+                  cache + QStringLiteral("/thumbnails"), cache + QStringLiteral("/web"));
     // The path as given: it need not be valid text.
     if (argc == 2)
         viewer.open(argv[1]);

@@ -243,7 +243,9 @@ final class ContinuousView: NSScrollView {
     private func rowChanged(_ row: PictureView, _ index: Int) {
         if row.status == .ready { row.layer?.backgroundColor = nil }
         guard let file = row.source?.file else { return }
-        if row.status == .failed, row.subviews.isEmpty { row.addSubview(FailureLabel(file: file, in: row.bounds)) }
+        if row.status == .failed, !row.subviews.contains(where: { $0 is FailureLabel }) {
+            row.addSubview(FailureLabel(file: file, in: row.bounds))
+        }
         let size = row.contentSize
         guard size.width > 0, size.height > 0, sizes[file] != size else { return }
         sizes[file] = size

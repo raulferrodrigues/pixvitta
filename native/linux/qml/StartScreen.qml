@@ -2,14 +2,14 @@ import QtQuick
 import QtQuick.Templates as T
 import Pixvitta
 
-// What shows until a folder is open: a way to open one, and the recent ones.
+// What shows until a source is open: ways to open one, and the recent ones.
 Item {
     id: screen
 
     Column {
         anchors.centerIn: parent
         width: Math.min(720, parent.width - 48)
-        spacing: 32
+        spacing: 24
 
         Item {
             width: parent.width
@@ -58,38 +58,52 @@ Item {
             }
         }
 
+        Rectangle {
+            width: parent.width
+            height: web.height + 32
+            radius: 12
+            color: Theme.recent
+            border.color: Theme.border
+
+            Column {
+                id: web
+                x: 16
+                y: 16
+                width: parent.width - 32
+                spacing: 10
+
+                Heading { text: qsTr("Open from the web") }
+                WebForm { width: parent.width }
+            }
+        }
+
         Column {
             width: parent.width
             spacing: 10
 
-            Text {
+            Heading {
                 leftPadding: 4
-                text: qsTr("Recent folders")
-                color: Theme.section
-                font.pixelSize: 11
-                font.weight: Font.DemiBold
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: 0.9
+                text: qsTr("Recent sources")
             }
             Rectangle {
                 width: parent.width
                 height: 68
-                visible: Viewer.recentFolders.length === 0
+                visible: Viewer.recents.length === 0
                 radius: 12
                 color: "transparent"
                 border.color: Theme.recentBorder
 
                 Text {
                     anchors.centerIn: parent
-                    text: qsTr("No recent folders yet.")
+                    text: qsTr("No recent sources yet.")
                     color: Theme.empty
                     font.pixelSize: 14
                 }
             }
             Item {
                 width: parent.width
-                height: Math.min(list.contentHeight, Math.max(122, screen.height - 280))
-                visible: Viewer.recentFolders.length > 0
+                height: Math.min(list.contentHeight, Math.max(122, screen.height - 430))
+                visible: Viewer.recents.length > 0
 
                 ListView {
                     id: list
@@ -97,7 +111,7 @@ Item {
                     spacing: 6
                     interactive: false
                     clip: contentHeight > height
-                    model: Viewer.recentFolders
+                    model: Viewer.recents
                     delegate: RecentRow { width: ListView.view.width }
                 }
                 ScrollArea {
@@ -123,6 +137,14 @@ Item {
         }
     }
 
+    component Heading: Text {
+        color: Theme.section
+        font.pixelSize: 11
+        font.weight: Font.DemiBold
+        font.capitalization: Font.AllUppercase
+        font.letterSpacing: 0.9
+    }
+
     component RecentRow: T.AbstractButton {
         id: row
 
@@ -132,8 +154,8 @@ Item {
         height: 58
         hoverEnabled: true
         focusPolicy: Qt.TabFocus
-        text: modelData.name
-        Accessible.description: modelData.path
+        text: modelData.title
+        Accessible.description: modelData.location
         onClicked: Viewer.openRecent(index)
         onVisualFocusChanged: {
             if (visualFocus)
@@ -163,7 +185,7 @@ Item {
 
                 Icon {
                     anchors.centerIn: parent
-                    glyph: Icons.folderOpen
+                    glyph: row.modelData.web ? Icons.web : Icons.folderOpen
                     color: Theme.muted
                 }
             }
@@ -179,7 +201,8 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: row.modelData.name
+                    text: row.modelData.title
+                    textFormat: Text.PlainText
                     color: Theme.recentText
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
@@ -187,7 +210,8 @@ Item {
                 }
                 Text {
                     width: parent.width
-                    text: row.modelData.path
+                    text: row.modelData.location
+                    textFormat: Text.PlainText
                     color: Theme.recentPath
                     font.pixelSize: 12
                     elide: Text.ElideMiddle
@@ -205,7 +229,7 @@ Item {
                 opacity: row.hovered || hovered ? 1 : 0
                 glyph: Icons.close
                 iconSize: 15
-                text: qsTr("Remove from recent folders")
+                text: qsTr("Remove from recent sources")
                 onClicked: Viewer.forgetRecent(row.index)
             }
         }

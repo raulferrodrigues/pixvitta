@@ -196,8 +196,11 @@ struct StageMessage: View {
             } description: {
                 Text("There is nothing to show in “\(viewer.collection?.title ?? "")”.")
             } actions: {
-                Button("Open Folder…") { NSApp.sendAction(#selector(Commands.openFolder), to: nil, from: nil) }
-                    .buttonStyle(.glass)
+                HStack {
+                    Button("Open Folder…") { NSApp.sendAction(#selector(Commands.openFolder), to: nil, from: nil) }
+                    Button("Open from the Web…") { NSApp.sendAction(#selector(Commands.openAddress), to: nil, from: nil) }
+                }
+                .buttonStyle(.glass)
             }
         }
     }

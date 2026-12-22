@@ -2,8 +2,9 @@ import AppKit
 import CPixvitta
 
 /// Shows a file fitted to the view: an image, which plays if it is animated,
-/// or the first frame of a video, or only the thumbnail of either. Until the
-/// file is decoded it shows the thumbnail, if there is one, at the same size.
+/// or the first frame of a video, or only the thumbnail of either. Until a
+/// file in a folder is decoded it shows the thumbnail, if there is one, at the
+/// same size; one from the web shows as loading.
 /// Frames are decoded on worker threads, one ahead of the one on screen. It
 /// can be zoomed and panned; the core keeps both within their limits, and a
 /// new source starts unzoomed.
@@ -30,8 +31,16 @@ final class PictureView: NSView {
     var mediaSize = MediaSize.nativeOrSmaller {
         didSet { if mediaSize != oldValue { setZoom(pv_view_pan_by(content, area, zoom, 0, 0)) } }
     }
+    /// What will cover the thumbnail of a video from the web isn't there yet.
+    var waiting = false {
+        didSet { if waiting != oldValue { updateLoading() } }
+    }
     private(set) var status = Status.empty {
-        didSet { if status != oldValue { onChange?(self) } }
+        didSet {
+            guard status != oldValue else { return }
+            updateLoading()
+            onChange?(self)
+        }
     }
     /// The size of the file's own picture, once known.
     private(set) var contentSize = CGSize.zero {
@@ -50,6 +59,8 @@ final class PictureView: NSView {
 
     private let thumbnailer: Thumbnailer
     private let canvas = CALayer()
+    /// Made when it is first needed.
+    private var loading: LoadingView?
     private var reader: Reader?
     /// Readers of the neighbours, nil for one that is not worth keeping.
     private var preloads: [MediaItem: Reader?] = [:]
@@ -82,7 +93,24 @@ final class PictureView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         setZoom(pv_view_pan_by(content, area, zoom, 0, 0))
+        loading?.frame = bounds
     }
+
+    private func updateLoading() {
+        let item = source.flatMap { source in
+            source.file.isFromWeb && (waiting || status == .loading && !source.thumbnailOnly) ? source.file : nil
+        }
+        if loading == nil, item != nil {
+            let view = LoadingView(thumbnailer: thumbnailer)
+            view.frame = bounds
+            addSubview(view)
+            loading = view
+        }
+        loading?.show(item)
+    }
+
+    /// Reads a file that failed again. After a refresh it may be there.
+    func retry() { if status == .failed { load() } }
 
     /// Stops reading. Call it when the view is no longer used.
     func leave() {
@@ -146,13 +174,15 @@ final class PictureView: NSView {
             }
         }
         status = .loading
+        // Also when it was loading another one.
+        updateLoading()
         if !source.isVideo, !source.thumbnailOnly, let preload = preloads.removeValue(forKey: source.file) ?? nil {
             reader = preload
             if let first = preload.first { decoded(first, by: preload) }
         } else {
             let reader = Reader(source, preload: false, thumbnailer: thumbnailer)
             self.reader = reader
-            decodeNext(reader)
+            start(reader)
         }
         updatePreloads()
     }
@@ -168,13 +198,13 @@ final class PictureView: NSView {
         for file in neighbours where file != source?.file && preloads[file] == nil {
             let reader = Reader(Source(file: file), preload: true, thumbnailer: thumbnailer)
             preloads[file] = .some(reader)
-            decodeNext(reader)
+            start(reader)
         }
     }
 
-    private func decodeNext(_ reader: Reader) {
-        reader.next { [weak self] result in
-            guard let self, !reader.cancelled else { return }
+    private func start(_ reader: Reader) {
+        reader.start { [weak self, weak reader] result in
+            guard let self, let reader, !reader.cancelled else { return }
             switch result {
             case .thumbnail(let picture): thumbnailRead(picture, by: reader)
             case .frame(let frame): decoded(frame, by: reader)
@@ -234,7 +264,7 @@ final class PictureView: NSView {
             frameTimer = timer
             // Also while a menu is open or the window is resized.
             RunLoop.main.add(timer, forMode: .common)
-            decodeNext(reader)
+            reader.next()
         }
         updatePreloads()
     }
@@ -259,7 +289,7 @@ private struct Frame: Sendable {
     let duration: TimeInterval?
 }
 
-/// Reads one file for a PictureView. One job runs at a time.
+/// Reads one file for a PictureView, once it has arrived.
 @MainActor
 private final class Reader {
     enum Result: Sendable {
@@ -274,54 +304,101 @@ private final class Reader {
     var cancelled: Bool { job.cancelled.value }
 
     private let job: Job
+    /// What to read, each unless it isn't wanted, or once a job has it.
+    private var thumbnail: Fetch?
+    private var media: Fetch?
+    private let preload: Bool
+    private var tell: (@MainActor @Sendable (Result) -> Void)?
 
     init(_ source: PictureView.Source, preload: Bool, thumbnailer: Thumbnailer) {
         self.source = source
-        job = Job(source: source, thumbnailer: preload ? nil : thumbnailer)
+        self.preload = preload
+        job = Job(source: source, thumbnailer: thumbnailer)
     }
 
-    func cancel() { job.cancelled.value = true }
+    func cancel() {
+        job.cancelled.value = true
+        thumbnail = nil
+        media = nil
+    }
 
-    /// Decodes the next frame. The first time, `tell` may hear of the
-    /// thumbnail before it.
-    func next(_ tell: @escaping @MainActor (Result) -> Void) {
+    /// `tell` hears of the first frame, and of the thumbnail before it if
+    /// that is there.
+    func start(_ tell: @escaping @MainActor @Sendable (Result) -> Void) {
+        self.tell = tell
+        let arrived: @MainActor @Sendable () -> Void = { [weak self] in self?.read() }
+        if source.thumbnailOnly || !preload && !source.file.isFromWeb {
+            thumbnail = Fetch(source.file, PV_PART_THUMBNAIL, done: arrived)
+        }
+        if !source.thumbnailOnly { media = Fetch(source.file, PV_PART_MEDIA, done: arrived) }
+        read()
+    }
+
+    /// Decodes the next frame of an animation.
+    func next() { run { $0.readFrame($1) } }
+
+    /// Reads the files that have arrived and weren't read yet.
+    private func read() {
+        if let last = source.thumbnailOnly ? thumbnail : media, !last.pending, !last.ready {
+            NSLog("Could not get %@: %s", source.file.name, pv_error_string(last.status))
+            tell?(.failure)
+            return
+        }
+        let thumbnail = thumbnail?.ready == true ? thumbnail : nil
+        let media = media?.ready == true ? media : nil
+        if thumbnail != nil { self.thumbnail = nil }
+        if media != nil { self.media = nil }
+        guard thumbnail != nil || media != nil else { return }
+        run { job, tell in
+            if let thumbnail { job.readThumbnail(thumbnail, tell) }
+            if let media {
+                job.media = media
+                job.readFrame(tell)
+            }
+        }
+    }
+
+    private func run(_ work: @escaping @Sendable (Job, (Result) -> Void) -> Void) {
+        guard let tell else { return }
         let job = job
         let queue = source.thumbnailOnly ? Decoders.thumbnails : Decoders.pictures
         queue.addOperation {
-            job.run { result in
+            guard !job.cancelled.value else { return }
+            work(job) { result in
                 DispatchQueue.main.async { MainActor.assumeIsolated { tell(result) } }
             }
         }
     }
 }
 
-/// The part of a Reader that runs on worker threads.
+/// The part of a Reader that runs on worker threads. One reads frames at a
+/// time.
 private final class Job: @unchecked Sendable {
     let cancelled = Flag()
 
     private let source: PictureView.Source
-    /// Nil when there is no need for the thumbnail.
-    private let thumbnailer: Thumbnailer?
+    private let thumbnailer: Thumbnailer
+    /// Set before the first frame is read.
+    var media: Fetch?
     private var animation: OpaquePointer?
 
-    init(source: PictureView.Source, thumbnailer: Thumbnailer?) {
+    init(source: PictureView.Source, thumbnailer: Thumbnailer) {
         self.source = source
         self.thumbnailer = thumbnailer
     }
 
     deinit { pv_animation_release(animation) }
 
-    func run(_ tell: (Reader.Result) -> Void) {
-        guard !cancelled.value else { return }
-        let path = source.file.path
-        if animation == nil, let thumbnailer {
-            let picture = thumbnailer.load(source.file, onlyCached: !source.thumbnailOnly)
-            if let picture { tell(.thumbnail(picture)) }
-            if source.thumbnailOnly {
-                if picture == nil { tell(.failure) }
-                return
-            }
+    func readThumbnail(_ fetch: Fetch, _ tell: (Reader.Result) -> Void) {
+        if let picture = fetch.thumbnail(from: thumbnailer, onlyCached: !source.thumbnailOnly) {
+            tell(.thumbnail(picture))
+        } else if source.thumbnailOnly {
+            tell(.failure)
         }
+    }
+
+    func readFrame(_ tell: (Reader.Result) -> Void) {
+        guard let path = media?.path else { return }
         var image: UnsafeMutablePointer<pv_image>?
         var milliseconds: UInt32 = 0
         var status = Int32(PV_OK)
@@ -332,7 +409,7 @@ private final class Job: @unchecked Sendable {
             if status == PV_OK { status = pv_animation_next_frame(animation, &image, &milliseconds) }
         }
         guard status == PV_OK, let image, let picture = Picture(taking: image) else {
-            NSLog("Could not open %@: %s", path, pv_error_string(status))
+            NSLog("Could not open %@: %s", source.file.name, pv_error_string(status))
             tell(.failure)
             return
         }

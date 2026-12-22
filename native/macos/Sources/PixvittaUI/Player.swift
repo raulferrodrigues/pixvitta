@@ -16,8 +16,10 @@ final class Player {
     /// The size the video is meant to be shown at. Zero until it starts.
     private(set) var size = CGSize.zero
     private(set) var paused = true
-    /// The file can't be played.
+    /// The file can't be had, or played.
     private(set) var failed = false
+    /// The video hasn't started yet, and may still.
+    var loading: Bool { file != nil && size == .zero && !failed }
 
     /// Set it while something on screen shows the position.
     @ObservationIgnored var positionShown = false {
@@ -27,6 +29,9 @@ final class Player {
     @ObservationIgnored private let handle: OpaquePointer?
     @ObservationIgnored private let picture: VideoPicture?
     @ObservationIgnored private var activity: NSObjectProtocol?
+    @ObservationIgnored private var fetch: Fetch?
+    /// How to start the file once it is there. Nil when it has been.
+    @ObservationIgnored private var startsPaused: Bool?
 
     init() {
         var player: OpaquePointer?
@@ -48,29 +53,37 @@ final class Player {
     /// Call it before quitting; nothing may be played after.
     func shutDown() {
         guard let handle else { return }
+        fetch = nil
         pv_player_set_wakeup_callback(handle, nil, nil)
         picture?.shutDown()
         pv_player_destroy(handle)
     }
 
     func load(_ file: MediaItem?, paused: Bool) {
-        guard file != self.file, let handle, let picture else {
+        guard file != self.file || failed, let handle, let picture else {
             failed = file != nil && handle == nil
             return
         }
         self.file = file
-        if let file {
-            pv_player_load(handle, file.path, paused)
-        } else {
-            pv_player_stop(handle)
+        startsPaused = file == nil ? nil : paused
+        fetch = file.map { Fetch($0, PV_PART_MEDIA) { [weak self] in self?.start() } }
+        if fetch?.ready != true { pv_player_stop(handle) }
+        start()
+        picture.requestDisplay()
+    }
+
+    /// Starts the file if it has arrived and wasn't started yet.
+    private func start() {
+        if let handle, let fetch, fetch.ready, let paused = startsPaused {
+            startsPaused = nil
+            pv_player_load(handle, fetch.path, paused)
         }
         update()
-        picture.requestDisplay()
     }
 
     func setPaused(_ paused: Bool) {
         guard let handle, file != nil else { return }
-        pv_player_set_paused(handle, paused)
+        if startsPaused != nil { startsPaused = paused } else { pv_player_set_paused(handle, paused) }
         update()
     }
 
@@ -101,8 +114,9 @@ final class Player {
             position = playback.position
         }
         if playback.duration != duration { duration = playback.duration }
-        if playback.failed != failed { failed = playback.failed }
-        let paused = playback.paused || file == nil
+        let failed = playback.failed || fetch.map { !$0.pending && !$0.ready } ?? false
+        if failed != self.failed { self.failed = failed }
+        let paused = startsPaused ?? (playback.paused || file == nil)
         if paused != self.paused { self.paused = paused }
         picture?.blank.value = file == nil || size.width == 0
         keepDisplayAwake(!paused && size.width > 0)

@@ -57,12 +57,19 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, layout.width - actionsZone.width - titleTools.width - counter.width - 80)
+                width: Math.min(implicitWidth, layout.width - actionsZone.width - titleTools.width - counter.width
+                                               - (origin.visible ? origin.width + 8 : 0) - 80)
                 text: Viewer.title
+                textFormat: Text.PlainText
                 color: Theme.text
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
+            }
+            ControlButtons.Origin {
+                id: origin
+                anchors.verticalCenter: parent.verticalCenter
+                showText: layout.width >= 900
             }
             ControlButtons.Counter {
                 id: counter
@@ -76,7 +83,8 @@ Item {
                 ControlButtons.Divider { anchors.verticalCenter: parent.verticalCenter }
                 Item { width: 5; height: 1 }
                 ControlButtons.OpenFolder {}
-                ControlButtons.RecentFolders {}
+                ControlButtons.OpenWeb {}
+                ControlButtons.Recents {}
                 ControlButtons.Refresh {}
                 ControlButtons.FileOrder {}
             }

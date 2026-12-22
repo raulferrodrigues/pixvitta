@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What the app opens with when it isn't given anything: a button to open a
-/// folder, and the ones opened before.
+/// What the app opens with when it isn't given anything: ways to open a folder
+/// or an address, and what was opened before.
 struct StartScreen: View {
     let viewer: Viewer
 
@@ -24,18 +24,22 @@ struct StartScreen: View {
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
             }
-            if !viewer.recentFolders.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("From the Web").font(.headline).foregroundStyle(.secondary)
+                AddressField(viewer: viewer)
+            }
+            .padding(.horizontal, 12)
+            if !viewer.recents.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Recent").font(.headline).foregroundStyle(.secondary).padding(.leading, 12)
                     ScrollView {
                         LazyVStack(spacing: 2) {
-                            ForEach(viewer.recentFolders, id: \.self) { RecentFolder(viewer: viewer, path: $0) }
+                            ForEach(viewer.recents, id: \.self) { RecentRow(viewer: viewer, recent: $0) }
                         }
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: min(320, Double(viewer.recentFolders.count) * 50))
+                    .frame(maxHeight: min(320, Double(viewer.recents.count) * 50))
                 }
             }
         }
@@ -45,9 +49,9 @@ struct StartScreen: View {
     }
 }
 
-private struct RecentFolder: View {
+private struct RecentRow: View {
     let viewer: Viewer
-    let path: String
+    let recent: Recent
     // Not `@State`: from macOS 27 that is a macro, and only Xcode has what
     // expands it. This is what it stands for.
     private let hover = State(initialValue: false)
@@ -57,13 +61,13 @@ private struct RecentFolder: View {
     var body: some View {
         HStack(spacing: 0) {
             Button {
-                viewer.open(URL(fileURLWithPath: path))
+                viewer.open(recent)
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "folder.fill").font(.system(size: 18)).foregroundStyle(.tint).frame(width: 26)
+                    Image(systemName: recent.isFromWeb ? "globe" : "folder.fill").font(.system(size: 18)).foregroundStyle(.tint).frame(width: 26)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(FileManager.default.displayName(atPath: path)).fontWeight(.medium)
-                        Text((path as NSString).abbreviatingWithTildeInPath)
+                        Text(recent.title).fontWeight(.medium)
+                        Text(recent.shownLocation)
                             .font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
                     }
                     .lineLimit(1)
@@ -75,7 +79,7 @@ private struct RecentFolder: View {
             }
             .buttonStyle(.plain)
             Button {
-                viewer.forgetRecent(path)
+                viewer.forgetRecent(recent)
             } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 32, height: 32)
                     .contentShape(.rect)

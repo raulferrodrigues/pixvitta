@@ -117,6 +117,7 @@ qt_add_qml_module(pixvitta
         qml/ClassicLayout.qml
         qml/ContinuousView.qml
         qml/ControlButtons.qml
+        qml/Dialog.qml
         qml/ErrorNotice.qml
         qml/FilenameFlash.qml
         qml/Filmstrip.qml
@@ -125,6 +126,7 @@ qt_add_qml_module(pixvitta
         qml/IconButton.qml
         qml/Icons.qml
         qml/ImmersiveLayout.qml
+        qml/LoadingOverlay.qml
         qml/Main.qml
         qml/MediaArea.qml
         qml/MediaError.qml
@@ -135,6 +137,7 @@ qt_add_qml_module(pixvitta
         qml/MenuSeparator.qml
         qml/Options.qml
         qml/PrimaryButton.qml
+        qml/RateLimitDialog.qml
         qml/RevealZone.qml
         qml/ScrollArea.qml
         qml/ScrollBar.qml
@@ -145,10 +148,13 @@ qt_add_qml_module(pixvitta
         qml/Spinner.qml
         qml/StartScreen.qml
         qml/Switch.qml
+        qml/TextField.qml
         qml/Theme.qml
         qml/ToolTip.qml
         qml/Ui.qml
         qml/VideoControls.qml
+        qml/WebDialog.qml
+        qml/WebForm.qml
         qml/ZoomGestures.qml
     RESOURCES
         ${PIXVITTA_ICON}

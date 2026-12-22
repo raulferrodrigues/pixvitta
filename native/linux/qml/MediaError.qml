@@ -9,6 +9,7 @@ Column {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(implicitWidth, 480)
         text: qsTr("Could not load %1.").arg(Viewer.currentName)
+        textFormat: Text.PlainText
         color: Theme.state
         font.pixelSize: 16
         wrapMode: Text.Wrap

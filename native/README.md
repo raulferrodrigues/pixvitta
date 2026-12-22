@@ -1,11 +1,12 @@
 # Pixvitta native
 
 The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-plan.md).
-The Linux and macOS apps view local folders, with what the Electron app's
-interface has for them: the start screen with recent folders, the classic and
-immersive layouts, the filmstrip, continuous scroll, file orders, video
-controls and settings. They have no web sources, mixes or downloads yet. What is known to be missing or
-wrong is listed in [`future-work.md`](future-work.md).
+The Linux and macOS apps view local folders, 4chan threads, and E-Hentai and
+nhentai galleries, with what the Electron app's interface has for them: the
+start screen with recent sources, the classic and immersive layouts, the
+filmstrip, continuous scroll, file orders, video controls and settings. They
+have no accounts, mixes or downloads yet. What is known to be missing or wrong
+is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
   ([`core/include/pixvitta.h`](core/include/pixvitta.h)). It lists folders
@@ -35,8 +36,8 @@ wrong is listed in [`future-work.md`](future-work.md).
   in 4:2:0 or 4:2:2 shows wrong colours.
   Web sources (4chan, E-Hentai and nhentai) are in
   [`core/src/web/`](core/src/web/mod.rs), with the request limits, cache and
-  prefetching of the Electron app. The C API doesn't offer them yet. Its
-  tests answer from memory, and never send a request to a real site.
+  prefetching of the Electron app. Its tests answer from memory, and never
+  send a request to a real site.
 - `linux/`: the Linux app, Qt 6 and QML with a thin C++ layer over the C API.
   Video is drawn by libmpv into a `QQuickFramebufferObject`. The C++ in
   `src/` exposes the core to QML; everything on screen is in `qml/`, built on
@@ -93,7 +94,7 @@ To use a library from Homebrew, pass `-DCMAKE_PREFIX_PATH=<homebrew>/opt/<formul
 `MESON` and `PKG_CONFIG` (environment variables) choose other meson and
 pkg-config programs for the core's own build.
 
-Run it on a folder or a file, or on nothing for the start screen:
+Run it on a folder, a file or an address, or on nothing for the start screen:
 
 ```sh
 native/linux/build/pixvitta [path]
@@ -102,8 +103,9 @@ native/linux/build/pixvitta [path]
 Press `?` in the app for the keyboard shortcuts.
 
 The library is `~/.config/pixvitta-native/library.json`, and thumbnails are
-cached in `~/.cache/pixvitta-native/thumbnails`. Neither is shared with the
-Electron app.
+cached in `~/.cache/pixvitta-native/thumbnails`. Files from the web are in
+`~/.cache/pixvitta-native/web`, which is emptied each time the app starts
+using it. None of them is shared with the Electron app.
 
 ## macOS
 
@@ -135,6 +137,16 @@ only reads there:
 
 ```sh
 cd native/core && cargo test --release
+```
+
+## The web
+
+Never try the apps against the real sites: they limit requests. This answers
+for them, with a thread and two galleries, and prints what to open and the
+variable that sends the app there:
+
+```sh
+node native/fake-web.mts
 ```
 
 ## Corpus

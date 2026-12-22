@@ -2,9 +2,8 @@
 
 ## Status
 
-The Linux and macOS apps in `native/` view local folders (see
-`native/README.md`). The core can load web sources, but neither app shows them
-yet. Mixes, downloads and packaging are not started.
+The Linux and macOS apps in `native/` view local folders and web sources (see
+`native/README.md`). Accounts, mixes, downloads and packaging are not started.
 The Electron app keeps shipping while this is worked out. `pixvitta-rs` (Rust, Slint, libmpv) was an earlier throwaway
 experiment; its libmpv and image decoding code is a starting point, not the
 architecture.

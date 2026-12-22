@@ -1,5 +1,6 @@
 #include "imageitem.h"
 
+#include "fetch.h"
 #include "viewer.h"
 
 #include <QGuiApplication>
@@ -126,7 +127,12 @@ struct ImageItem::Reader
         return item != nullptr;
     }
 
-    QByteArray path;
+    // For the log.
+    QByteArray name;
+    // What to read, each unless it isn't wanted. The `read` ones are only used
+    // on the GUI thread, and say that a job has taken it on.
+    std::unique_ptr<Fetch> thumbnail, media;
+    bool thumbnailRead = false, mediaRead = false;
     bool video = false;
     bool thumbnailOnly = false;
     // Set by the first job, then only read.
@@ -157,6 +163,13 @@ ImageItem::ImageItem(QQuickItem *parent)
     m_staleTimer.setSingleShot(true);
     m_staleTimer.setInterval(staleMilliseconds);
     connect(&m_staleTimer, &QTimer::timeout, this, [this] { show(QImage(), QSizeF()); });
+    // After a refresh the file may be there, under the same id.
+    connect(Viewer::instance(), &Viewer::collectionChanged, this, [this] {
+        if (m_status == Failed) {
+            m_loaded.clear();
+            scheduleLoad();
+        }
+    });
 }
 
 ImageItem::~ImageItem()
@@ -300,14 +313,42 @@ void ImageItem::leaveReader(const ReaderHandle &reader)
 
 ImageItem::ReaderHandle ImageItem::startReader(const QString &id, bool preload)
 {
+    const CollectionHandle &collection = Viewer::instance()->collection();
+    const int index = findMedia(collection, id);
     const auto reader = std::make_shared<Reader>();
-    reader->path = mediaPath(Viewer::instance()->collection(), id);
+    reader->name = itemName(collection, index).toUtf8();
     reader->video = m_video && !preload;
     reader->thumbnailOnly = m_thumbnailOnly && !preload;
     reader->preload = preload;
     reader->item = this;
-    decodeNext(reader, preload ? 0 : 1);
+    const auto arrived = [this, waiting = std::weak_ptr<Reader>(reader)] {
+        const ReaderHandle reader = waiting.lock();
+        if (reader && reader->wanted())
+            readFiles(reader);
+    };
+    if (reader->thumbnailOnly || (!preload && !Viewer::instance()->web()))
+        reader->thumbnail = std::make_unique<Fetch>(collection, index, PV_PART_THUMBNAIL, arrived);
+    if (!reader->thumbnailOnly)
+        reader->media = std::make_unique<Fetch>(collection, index, PV_PART_MEDIA, arrived);
+    readFiles(reader);
     return reader;
+}
+
+// Reads the files that have arrived and weren't read yet.
+void ImageItem::readFiles(const ReaderHandle &reader)
+{
+    const int status = (reader->thumbnailOnly ? reader->thumbnail : reader->media)->status();
+    if (status != PV_OK && status != PV_PENDING) {
+        qWarning("Could not get %s: %s", reader->name.constData(), pv_error_string(status));
+        reader->tell([this, reader] { readFailed(reader); });
+        return;
+    }
+    const bool thumbnail = reader->thumbnail && !reader->thumbnailRead && reader->thumbnail->ready();
+    const bool media = reader->media && !reader->mediaRead && reader->media->ready();
+    reader->thumbnailRead |= thumbnail;
+    reader->mediaRead |= media;
+    if (thumbnail || media)
+        decodeNext(reader, reader->preload ? 0 : 1, thumbnail);
 }
 
 void ImageItem::preloadNeighbours()
@@ -318,24 +359,25 @@ void ImageItem::preloadNeighbours()
     }
 }
 
-void ImageItem::decodeNext(const ReaderHandle &reader, int priority)
+// The thumbnail comes before the first frame, if it was asked for.
+void ImageItem::decodeNext(const ReaderHandle &reader, int priority, bool readThumbnail)
 {
     // The newest thumbnail first: it is what has just scrolled into view.
     static int thumbnails = 0;
     if (reader->thumbnailOnly)
         priority = ++thumbnails;
     (reader->thumbnailOnly ? thumbnailMakers() : decoders())->start(
-        [this, reader, thumbnailer = Viewer::instance()->thumbnailer()] {
+        [this, reader, readThumbnail, thumbnailer = Viewer::instance()->thumbnailer()] {
             // `this` may be gone by now: use it only inside tell().
             if (!reader->wanted())
                 return;
             const auto fail = [&](int status) {
-                qWarning("Could not open %s: %s", reader->path.constData(), pv_error_string(status));
+                qWarning("Could not open %s: %s", reader->name.constData(), pv_error_string(status));
                 reader->tell([this, reader] { readFailed(reader); });
             };
-            if (!reader->animation && !reader->preload) {
+            if (readThumbnail) {
                 pv_thumbnail thumbnail;
-                const int status = pv_thumbnailer_load(thumbnailer.get(), reader->path.constData(),
+                const int status = pv_thumbnailer_load(thumbnailer.get(), reader->thumbnail->get(),
                                                        !reader->thumbnailOnly, &thumbnail);
                 if (status == PV_OK) {
                     const QSizeF size(thumbnail.source_width, thumbnail.source_height);
@@ -353,10 +395,10 @@ void ImageItem::decodeNext(const ReaderHandle &reader, int priority)
             uint32_t duration = 0;
             int status = PV_OK;
             if (reader->video) {
-                status = pv_video_first_frame(reader->path.constData(), &image);
+                status = pv_video_first_frame(reader->media->path(), &image);
             } else {
                 if (!reader->animation)
-                    status = pv_animation_open(reader->path.constData(), &reader->animation);
+                    status = pv_animation_open(reader->media->path(), &reader->animation);
                 if (status == PV_OK)
                     status = pv_animation_next_frame(reader->animation, &image, &duration);
             }

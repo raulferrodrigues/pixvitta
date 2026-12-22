@@ -4,8 +4,8 @@
  * Two rules, taken from libmpv:
  * - The core owns every buffer it hands out. Give each one back with its
  *   release call (pv_collection_release, pv_image_release, ...).
- * - The core never calls into the UI from its own threads, except for the
- *   one wake-up callback set with pv_player_set_wakeup_callback.
+ * - The core never calls into the UI from its own threads, except for
+ *   wake-up callbacks (pv_wakeup_fn).
  *
  * Paths are NUL-terminated byte strings, passed through to the file system
  * unchanged. They are not required to be UTF-8.
@@ -31,15 +31,33 @@ enum {
     PV_ERROR_DECODE = -4,
     PV_ERROR_MPV = -5,
     PV_ERROR_NOT_FOUND = -6,
+    /* Only for the web, from here on. */
+    PV_ERROR_INVALID_LOCATION = -7,     /* not a complete address */
+    PV_ERROR_UNSUPPORTED_LOCATION = -8, /* of a site the core doesn't know */
+    PV_ERROR_RATE_LIMITED = -9,         /* the site asked for fewer requests */
+    PV_ERROR_UNAVAILABLE = -10,         /* the site can't be reached */
+    PV_ERROR_INVALID_RESPONSE = -11,
+    PV_ERROR_NO_MEDIA = -12, /* there is nothing to show at the address */
+    PV_ERROR_CANCELLED = -13,
+    PV_ERROR_HALTED = -14, /* see pv_library_rate_limited and pv_library_halt */
+    PV_ERROR_BUSY = -15,   /* another running copy of the app uses the web */
 };
+
+/* What a call that doesn't wait returns while there is no answer yet. */
+enum { PV_PENDING = 1 };
 
 /* A static string. Never free it. */
 const char *pv_error_string(int code);
 
+/* Called from any thread, including the core's own, when the UI should wake
+ * up and ask for what it was waiting for. It must return quickly and must not
+ * call into the core: schedule the work on the UI's own thread instead. */
+typedef void (*pv_wakeup_fn)(void *ctx);
+
 /* Library ---------------------------------------------------------------- */
 
 /* What the app remembers between runs: its settings, what each folder
- * overrides, and the recent folders. */
+ * overrides, and the recent sources. */
 
 /* The order a folder's files are in. */
 typedef enum pv_file_order {
@@ -89,8 +107,12 @@ typedef struct pv_collection pv_collection;
 
 /* Reads the library from the app's configuration folder, which need not
  * exist. Whatever is missing or damaged there has its default. NULL keeps
- * the library in memory only. */
-pv_library *pv_library_open(const char *config_directory);
+ * the library in memory only. The other folder is for files from the web, and
+ * is emptied each time the app starts using it; NULL allows no web sources.
+ *
+ * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
+ * https://host/path go to http://127.0.0.1:port/host/path instead. */
+pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory);
 /* Closing does not save. */
 void pv_library_close(pv_library *library);
 /* Writes what has changed since the last save, if anything has. Nothing else
@@ -108,11 +130,13 @@ int pv_library_change_settings(pv_library *library, const pv_settings *settings)
 
 /* Loads the media files at the top level of a folder, in the order that
  * folder remembers. The path may also be a file: its folder is loaded, with
- * the file selected. It changes nothing in the library, so it can run on any
- * thread, and its result can be dropped; pass it to pv_library_show to open
- * it. PV_ERROR_NOT_FOUND if the path doesn't exist, PV_ERROR_UNSUPPORTED for
- * a file that is not an image or a video. */
-int pv_library_load(const pv_library *library, const char *path, pv_collection **out);
+ * the file selected. An address starting with https:// loads what is there
+ * instead: a thread or a gallery. It waits for the disk or the site, so call
+ * it from a worker thread. It changes nothing in the library, and its result
+ * can be dropped; pass it to pv_library_show to open it. PV_ERROR_NOT_FOUND
+ * if there is no such thing, PV_ERROR_UNSUPPORTED for a file that is not an
+ * image or a video. */
+int pv_library_load(const pv_library *library, const char *location, pv_collection **out);
 /* Loads the open collection again, with the settings now in effect. The item
  * at `index` stays selected, or the one that takes its place if it is
  * gone. */
@@ -122,10 +146,27 @@ int pv_library_reload(const pv_library *library, const pv_collection *collection
  * and it becomes the most recent. The library doesn't keep the pointer. */
 void pv_library_show(pv_library *library, const pv_collection *collection);
 
-/* The folders opened before, newest first. */
+/* Called when pv_library_rate_limited changes. NULL removes it. */
+void pv_library_set_wakeup_callback(pv_library *library, pv_wakeup_fn callback, void *ctx);
+/* Whether a site refused a request for coming too soon. No request is sent
+ * any more until the app restarts: tell the user, and quit. */
+bool pv_library_rate_limited(const pv_library *library);
+/* Ends every request, now and later. Loads that are waiting for a site
+ * return. Call it before quitting. */
+void pv_library_halt(pv_library *library);
+
+/* A source opened before. */
+typedef struct pv_recent {
+    const char *location; /* a folder's path, or an address */
+    const char *title;    /* what to call it, in UTF-8 */
+    bool web;             /* it is an address */
+} pv_recent;
+
+/* Newest first. */
 size_t pv_library_recent_count(const pv_library *library);
-/* NULL out of range. Valid until the list changes. */
-const char *pv_library_recent_path(const pv_library *library, size_t index);
+/* The strings are valid until the list changes. PV_ERROR_NOT_FOUND out of
+ * range. */
+int pv_library_recent(const pv_library *library, size_t index, pv_recent *out);
 void pv_library_forget_recent(pv_library *library, size_t index);
 
 /* Collections ------------------------------------------------------------ */
@@ -140,10 +181,13 @@ typedef enum pv_media_kind {
  * All calls are safe from any thread. Strings belong to the collection, and
  * are NULL out of range. */
 
-/* Where it is from: the folder's absolute path. */
+/* Where it is from: the folder's absolute path, or the address of its page. */
 const char *pv_collection_location(const pv_collection *collection);
 /* What to call it, in UTF-8. */
 const char *pv_collection_title(const pv_collection *collection);
+/* The site it is from and how much is there, such as "nhentai · 20 pages".
+ * NULL for a folder. Only folders have a file order. */
+const char *pv_collection_origin(const pv_collection *collection);
 size_t pv_collection_count(const pv_collection *collection);
 /* The item to show first. 0 in an empty collection. */
 size_t pv_collection_selected(const pv_collection *collection);
@@ -157,7 +201,7 @@ ptrdiff_t pv_collection_find(const pv_collection *collection, uint64_t id);
 ptrdiff_t pv_collection_find_same(const pv_collection *collection, const pv_collection *before, size_t index);
 /* What to call an item, in UTF-8. */
 const char *pv_collection_name(const pv_collection *collection, size_t index);
-/* Where an item's file is. */
+/* Where an item's file is. NULL for one from the web: see pv_fetch. */
 const char *pv_collection_path(const pv_collection *collection, size_t index);
 /* A pv_media_kind, or 0 out of range. The first call for an item may
  * read its file's header. Unambiguous content takes precedence over the
@@ -165,7 +209,35 @@ const char *pv_collection_path(const pv_collection *collection, size_t index);
 int pv_collection_kind(const pv_collection *collection, size_t index);
 /* The kind as far as it is known without reading the file. For lists. */
 int pv_collection_listed_kind(const pv_collection *collection, size_t index);
+/* Says which item is on screen. A source on the web fetches it first, and
+ * then what is around it. Call it for a new collection too, before
+ * pv_library_show. An index past the end says that none is any more, and only
+ * what a pv_fetch wants still comes. */
+void pv_collection_select(const pv_collection *collection, size_t index);
 void pv_collection_release(pv_collection *collection);
+
+/* Item files ------------------------------------------------------------- */
+
+/* Wants an item's file until it is released. The file of an item in a folder
+ * is there at once. One from the web comes when the site's limits allow; if
+ * nobody wants it any more by then, it isn't requested. */
+typedef struct pv_fetch pv_fetch;
+
+typedef enum pv_part {
+    PV_PART_MEDIA = 0,
+    PV_PART_THUMBNAIL = 1, /* for pv_thumbnailer_load only */
+} pv_part;
+
+/* `done` is called once, when pv_fetch_status is no longer PV_PENDING, unless
+ * it wasn't to begin with. Not after pv_fetch_release returns. NULL out of
+ * range. */
+pv_fetch *pv_fetch_start(const pv_collection *collection, size_t index, int part,
+                         pv_wakeup_fn done, void *ctx);
+/* PV_PENDING, PV_OK or an error. */
+int pv_fetch_status(const pv_fetch *fetch);
+/* The file, once the status is PV_OK. Valid until pv_fetch_release. */
+const char *pv_fetch_path(const pv_fetch *fetch);
+void pv_fetch_release(pv_fetch *fetch);
 
 /* Images ----------------------------------------------------------------- */
 
@@ -201,11 +273,12 @@ typedef struct pv_thumbnail {
  * limit. NULL keeps none. */
 pv_thumbnailer *pv_thumbnailer_create(const char *cache_directory);
 void pv_thumbnailer_release(pv_thumbnailer *thumbnailer);
-/* A small picture of an image or a video, from the cache or made now. A file
- * that has changed gets a new one. With `only_cached` it never decodes the
- * file: PV_ERROR_NOT_FOUND if there is no thumbnail yet. Safe to call from
- * several threads at once. */
-int pv_thumbnailer_load(const pv_thumbnailer *thumbnailer, const char *path, bool only_cached,
+/* A small picture of the item a finished PV_PART_THUMBNAIL fetch is for: from
+ * the cache or made now for a file in a folder, and the site's own for an
+ * item from the web, which is not kept. A file that has changed gets a new
+ * one. With `only_cached` it never makes one: PV_ERROR_NOT_FOUND if there is
+ * none yet. Safe to call from several threads at once. */
+int pv_thumbnailer_load(const pv_thumbnailer *thumbnailer, const pv_fetch *fetch, bool only_cached,
                         pv_thumbnail *out);
 
 /* Animations ------------------------------------------------------------- */
@@ -299,7 +372,7 @@ double pv_view_touchpad_zoom_factor(double pixels);
 
 /* Lays a collection's items out in one column, one under another, for a view
  * that scrolls through them. An item's height is a guess until its size is
- * set, so setting one moves the items below it: keep the item on screen in
+ * known, from the collection or by being set, so setting one moves the items below it: keep the item on screen in
  * place by moving the scroll position along. One thread at a time. */
 typedef struct pv_scroll pv_scroll;
 
@@ -330,12 +403,9 @@ int pv_player_create(pv_player **out);
  * created from the player stays valid until pv_video_renderer_destroy. */
 void pv_player_destroy(pv_player *player);
 
-/* Called from any thread, including the core's own, when the UI should wake
- * up: a new video frame is ready to draw, or playback has moved. Redraw and
- * call pv_player_playback. The callback must return quickly and must not call
- * into the core: schedule the work on the UI's own thread instead. Setting a
- * callback also calls it once. NULL removes it. */
-typedef void (*pv_wakeup_fn)(void *ctx);
+/* Called when a new video frame is ready to draw, or playback has moved.
+ * Redraw and call pv_player_playback. Setting a callback also calls it once.
+ * NULL removes it. */
 void pv_player_set_wakeup_callback(pv_player *player, pv_wakeup_fn callback, void *ctx);
 
 /* Loads a file from its beginning, playing or paused on its first frame.

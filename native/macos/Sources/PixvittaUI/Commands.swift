@@ -36,8 +36,19 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     }
 
     @objc func openRecent(_ item: NSMenuItem) {
-        if let path = item.representedObject as? String { viewer.open(URL(fileURLWithPath: path)) }
+        if let recent = item.representedObject as? Recent { viewer.open(recent) }
     }
+
+    @objc func openAddress() {
+        guard let window, window.attachedSheet == nil else { return }
+        viewer.dismissError()
+        let sheet = AddressSheet(viewer: viewer) { [weak window] in
+            if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
+        }
+        window.beginSheet(SmallWindow(title: "Open from the Web", content: sheet))
+    }
+
+    @objc func openOrigin() { viewer.openOrigin() }
 
     @objc func clearRecent() { viewer.forgetAllRecent() }
     @objc func refresh() { viewer.refresh() }
@@ -77,6 +88,11 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         (sender as? NSMenuItem)?.representedObject as? MediaItem ?? viewer.current
     }
 
+    /// The Edit menu's Copy, while no text has the focus.
+    @objc func copy(_ sender: Any?) {
+        if viewer.currentIsVideo { copyFile(sender) } else { copyImage(sender) }
+    }
+
     @objc func copyImage(_ sender: Any?) { file(sender).map(viewer.copyImage) }
     @objc func copyFile(_ sender: Any?) { file(sender).map(viewer.copyFile) }
     @objc func copyPath(_ sender: Any?) { file(sender).map(viewer.copyPath) }
@@ -102,7 +118,6 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
             item.title = viewer.filmstripVisible ? "Hide Filmstrip" : "Show Filmstrip"
         }
         if item.action == #selector(togglePlayback) { item.title = player.paused ? "Play" : "Pause" }
-        if item.action == #selector(copyImage), item.representedObject == nil, viewer.currentIsVideo { return false }
         return item.action.map(canDo) ?? true
     }
 
@@ -114,14 +129,16 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         case #selector(showNext): hasFiles && viewer.canStep(1)
         case #selector(showPrevious): hasFiles && viewer.canStep(-1)
         case #selector(refresh): viewer.collection != nil
-        case #selector(clearRecent): !viewer.recentFolders.isEmpty
+        case #selector(clearRecent): !viewer.recents.isEmpty
+        case #selector(openOrigin): viewer.collection?.isFromWeb == true
+        case #selector(setOrder), #selector(toggleReverse): viewer.collection?.isFromWeb != true
+        case #selector(copy(_:)): hasFiles && !(viewer.currentIsVideo && viewer.current?.isFromWeb == true)
         case #selector(zoomIn), #selector(zoomOut), #selector(resetZoom):
             hasFiles && (viewer.settings.continuous || !viewer.currentIsVideo)
         case #selector(togglePlayback), #selector(seekBack), #selector(seekForward):
             hasFiles && viewer.currentIsVideo && !player.failed
-        case #selector(toggleFilmstrip), #selector(copyImage), #selector(copyFile), #selector(copyPath),
-             #selector(showInFinder):
-            hasFiles
+        case #selector(toggleFilmstrip), #selector(copyImage): hasFiles
+        case #selector(copyFile), #selector(copyPath), #selector(showInFinder): viewer.current?.isFromWeb == false
         default: true
         }
     }
@@ -174,7 +191,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
 
     /// The menu of a file, for a click on it.
     func fileMenu(for file: MediaItem, isVideo: Bool) -> NSMenu {
-        var items: [NSMenuItem] = [
+        var items: [NSMenuItem] = file.isFromWeb ? [] : [
             item("Copy File", #selector(copyFile), symbol: "doc.on.doc"),
             item("Copy Path", #selector(copyPath), symbol: "link"),
             .separator(),
@@ -185,8 +202,8 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         return menu(file.name, items)
     }
 
-    /// Opens a folder, or one opened before. Its items follow the recent
-    /// folders.
+    /// Opens a folder or an address, or what was opened before. Its items
+    /// follow the recent sources.
     func recentMenu(withOpen: Bool) -> NSMenu {
         let menu = RecentMenu(title: "Open Recent")
         menu.withOpen = withOpen
@@ -200,15 +217,16 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         menu.removeAllItems()
         if menu.withOpen {
             menu.addItem(item("Open…", #selector(openFolder)))
+            menu.addItem(item("Open from the Web…", #selector(openAddress)))
             menu.addItem(.separator())
         }
-        for path in viewer.recentFolders {
-            let item = item(FileManager.default.displayName(atPath: path), #selector(openRecent), symbol: "folder")
-            item.representedObject = path
-            item.toolTip = (path as NSString).abbreviatingWithTildeInPath
+        for recent in viewer.recents {
+            let item = item(recent.title, #selector(openRecent), symbol: recent.symbol)
+            item.representedObject = recent
+            item.toolTip = recent.shownLocation
             menu.addItem(item)
         }
-        if !viewer.recentFolders.isEmpty { menu.addItem(.separator()) }
+        if !viewer.recents.isEmpty { menu.addItem(.separator()) }
         menu.addItem(item("Clear Menu", #selector(clearRecent)))
     }
 
@@ -240,15 +258,21 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
             ]),
             menu("File", [
                 item("Open…", #selector(openFolder), "o", symbol: "folder"),
+                item("Open from the Web…", #selector(openAddress), "o", [.command, .option], symbol: "globe"),
                 submenu("Open Recent", recentMenu(withOpen: false), symbol: "clock"),
                 .separator(),
-                item("Refresh Folder", #selector(refresh), "r", symbol: "arrow.clockwise"),
+                item("Refresh", #selector(refresh), "r", symbol: "arrow.clockwise"),
+                item("Open in Browser", #selector(openOrigin), symbol: "safari"),
                 item("Show in Finder", #selector(showInFinder), "r", [.command, .shift], symbol: "finder"),
                 .separator(),
                 item("Close", #selector(NSWindow.performClose), "w"),
             ]),
             menu("Edit", [
-                item("Copy Image", #selector(copyImage), "c", symbol: "photo.on.rectangle"),
+                item("Cut", #selector(NSText.cut(_:)), "x"),
+                item("Copy", #selector(NSText.copy(_:)), "c"),
+                item("Paste", #selector(NSText.paste(_:)), "v"),
+                item("Select All", #selector(NSText.selectAll(_:)), "a"),
+                .separator(),
                 item("Copy File", #selector(copyFile), "c", [.command, .shift], symbol: "doc.on.doc"),
                 item("Copy Path", #selector(copyPath), "c", [.command, .option], symbol: "link"),
             ]),

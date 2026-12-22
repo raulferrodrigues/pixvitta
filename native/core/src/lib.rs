@@ -4,8 +4,8 @@
 //! The API follows libmpv's two rules:
 //! - The core owns every buffer it hands out, and the caller gives it back
 //!   with the matching release call.
-//! - The core never calls into the UI from its own threads, except for the
-//!   one wake-up callback (`pv_player_set_wakeup_callback`).
+//! - The core never calls into the UI from its own threads, except for
+//!   wake-up callbacks (`pv_wakeup_fn`).
 
 // Safety contracts for the exported functions are in pixvitta.h.
 #![allow(clippy::missing_safety_doc)]
@@ -34,6 +34,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::ptr;
+use web::service::{Callback, Part};
 
 pub const PV_OK: c_int = 0;
 pub const PV_ERROR_INVALID_ARGUMENT: c_int = -1;
@@ -42,6 +43,16 @@ pub const PV_ERROR_UNSUPPORTED: c_int = -3;
 pub const PV_ERROR_DECODE: c_int = -4;
 pub const PV_ERROR_MPV: c_int = -5;
 pub const PV_ERROR_NOT_FOUND: c_int = -6;
+pub const PV_ERROR_INVALID_LOCATION: c_int = -7;
+pub const PV_ERROR_UNSUPPORTED_LOCATION: c_int = -8;
+pub const PV_ERROR_RATE_LIMITED: c_int = -9;
+pub const PV_ERROR_UNAVAILABLE: c_int = -10;
+pub const PV_ERROR_INVALID_RESPONSE: c_int = -11;
+pub const PV_ERROR_NO_MEDIA: c_int = -12;
+pub const PV_ERROR_CANCELLED: c_int = -13;
+pub const PV_ERROR_HALTED: c_int = -14;
+pub const PV_ERROR_BUSY: c_int = -15;
+pub const PV_PENDING: c_int = 1;
 
 #[no_mangle]
 pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
@@ -53,6 +64,16 @@ pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
         PV_ERROR_DECODE => c"could not decode the file",
         PV_ERROR_MPV => c"libmpv error",
         PV_ERROR_NOT_FOUND => c"not found",
+        PV_ERROR_INVALID_LOCATION => c"not a complete address",
+        PV_ERROR_UNSUPPORTED_LOCATION => c"no provider for the address",
+        PV_ERROR_RATE_LIMITED => c"the site asked for fewer requests",
+        PV_ERROR_UNAVAILABLE => c"could not reach the site",
+        PV_ERROR_INVALID_RESPONSE => c"unexpected answer from the site",
+        PV_ERROR_NO_MEDIA => c"no images or videos there",
+        PV_ERROR_CANCELLED => c"no longer needed",
+        PV_ERROR_HALTED => c"requests are halted until the app restarts",
+        PV_ERROR_BUSY => c"another running app uses the web",
+        PV_PENDING => c"not there yet",
         _ => c"unknown error",
     };
     message.as_ptr()
@@ -63,6 +84,26 @@ pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
 /// unwinding into C.
 fn catching_panics(call: impl FnOnce() -> c_int) -> c_int {
     catch_unwind(AssertUnwindSafe(call)).unwrap_or(PV_ERROR_DECODE)
+}
+
+fn web_error(error: web::Error) -> c_int {
+    use web::ErrorKind::*;
+    match error.kind {
+        InvalidLocation => PV_ERROR_INVALID_LOCATION,
+        UnsupportedLocation => PV_ERROR_UNSUPPORTED_LOCATION,
+        NotFound => PV_ERROR_NOT_FOUND,
+        RateLimited => PV_ERROR_RATE_LIMITED,
+        Unavailable => PV_ERROR_UNAVAILABLE,
+        InvalidResponse => PV_ERROR_INVALID_RESPONSE,
+        NoMedia => PV_ERROR_NO_MEDIA,
+        Cancelled => PV_ERROR_CANCELLED,
+        Halted => PV_ERROR_HALTED,
+        Busy => PV_ERROR_BUSY,
+    }
+}
+
+fn callback_from(callback: Option<player::WakeupCallback>, ctx: *mut c_void) -> Option<Callback> {
+    callback.map(|call| Callback { call, ctx })
 }
 
 unsafe fn path_from<'a>(path: *const c_char) -> Option<&'a Path> {
@@ -149,8 +190,12 @@ impl PvSettings {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_library_open(config_directory: *const c_char) -> *mut PvLibrary {
-    Box::into_raw(Box::new(PvLibrary(library::Library::open(path_from(config_directory)))))
+pub unsafe extern "C" fn pv_library_open(
+    config_directory: *const c_char,
+    web_cache_directory: *const c_char,
+) -> *mut PvLibrary {
+    let library = library::Library::open(path_from(config_directory), path_from(web_cache_directory));
+    Box::into_raw(Box::new(PvLibrary(library)))
 }
 
 #[no_mangle]
@@ -218,15 +263,44 @@ pub unsafe extern "C" fn pv_library_reload(
     catching_panics(|| loaded(library.0.reload(&collection.0, index), out))
 }
 
-unsafe fn loaded(result: Result<collection::Collection, folder::OpenError>, out: *mut *mut PvCollection) -> c_int {
+unsafe fn loaded(result: Result<collection::Collection, library::LoadError>, out: *mut *mut PvCollection) -> c_int {
     match result {
         Ok(collection) => {
             *out = Box::into_raw(Box::new(PvCollection(collection)));
             PV_OK
         }
-        Err(folder::OpenError::NotFound) => PV_ERROR_NOT_FOUND,
-        Err(folder::OpenError::Io) => PV_ERROR_IO,
-        Err(folder::OpenError::Unsupported) => PV_ERROR_UNSUPPORTED,
+        Err(library::LoadError::Folder(error)) => match error {
+            folder::OpenError::NotFound => PV_ERROR_NOT_FOUND,
+            folder::OpenError::Io => PV_ERROR_IO,
+            folder::OpenError::Unsupported => PV_ERROR_UNSUPPORTED,
+        },
+        Err(library::LoadError::Web(error)) => {
+            eprintln!("Pixvitta: {error}");
+            web_error(error)
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_set_wakeup_callback(
+    library: *mut PvLibrary,
+    callback: Option<player::WakeupCallback>,
+    ctx: *mut c_void,
+) {
+    if let Some(library) = library.as_ref() {
+        library.0.notice.set(callback_from(callback, ctx));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_rate_limited(library: *const PvLibrary) -> bool {
+    library.as_ref().is_some_and(|library| library.0.limited())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_halt(library: *mut PvLibrary) {
+    if let Some(library) = library.as_ref() {
+        library.0.halt();
     }
 }
 
@@ -242,9 +316,31 @@ pub unsafe extern "C" fn pv_library_recent_count(library: *const PvLibrary) -> u
     library.as_ref().map_or(0, |library| library.0.recent_count())
 }
 
+/// Matches `pv_recent` in pixvitta.h.
+#[repr(C)]
+pub struct PvRecent {
+    location: *const c_char,
+    title: *const c_char,
+    web: bool,
+}
+
 #[no_mangle]
-pub unsafe extern "C" fn pv_library_recent_path(library: *const PvLibrary, index: usize) -> *const c_char {
-    library.as_ref().map_or(ptr::null(), |library| library.0.recent(index))
+pub unsafe extern "C" fn pv_library_recent(library: *const PvLibrary, index: usize, out: *mut PvRecent) -> c_int {
+    let (Some(library), false) = (library.as_ref(), out.is_null()) else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    let recent = library.0.recent(index, |recent| PvRecent {
+        location: recent.location.as_ptr(),
+        title: recent.title.as_ptr(),
+        web: recent.web,
+    });
+    match recent {
+        Some(recent) => {
+            *out = recent;
+            PV_OK
+        }
+        None => PV_ERROR_NOT_FOUND,
+    }
 }
 
 #[no_mangle]
@@ -260,12 +356,17 @@ pub struct PvCollection(collection::Collection);
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_collection_location(collection: *const PvCollection) -> *const c_char {
-    collection.as_ref().map_or(ptr::null(), |collection| collection.0.folder.location.as_ptr())
+    collection.as_ref().map_or(ptr::null(), |collection| collection.0.location.as_ptr())
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_collection_title(collection: *const PvCollection) -> *const c_char {
     collection.as_ref().map_or(ptr::null(), |collection| collection.0.title.as_ptr())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_origin(collection: *const PvCollection) -> *const c_char {
+    collection.as_ref().and_then(|collection| collection.0.origin.as_deref()).map_or(ptr::null(), CStr::as_ptr)
 }
 
 #[no_mangle]
@@ -275,7 +376,7 @@ pub unsafe extern "C" fn pv_collection_count(collection: *const PvCollection) ->
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_collection_selected(collection: *const PvCollection) -> usize {
-    collection.as_ref().map_or(0, |collection| collection.0.folder.selected)
+    collection.as_ref().map_or(0, |collection| collection.0.selected)
 }
 
 #[no_mangle]
@@ -319,9 +420,58 @@ pub unsafe extern "C" fn pv_collection_listed_kind(collection: *const PvCollecti
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn pv_collection_select(collection: *const PvCollection, index: usize) {
+    if let Some(collection) = collection.as_ref() {
+        collection.0.select(index);
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn pv_collection_release(collection: *mut PvCollection) {
     if !collection.is_null() {
         drop(Box::from_raw(collection));
+    }
+}
+
+// Item files
+
+pub struct PvFetch(collection::ItemFile);
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_fetch_start(
+    collection: *const PvCollection,
+    index: usize,
+    part: c_int,
+    done: Option<player::WakeupCallback>,
+    ctx: *mut c_void,
+) -> *mut PvFetch {
+    let part = value_from(part, &[(Part::Media, 0), (Part::Thumbnail, 1)]);
+    let file = collection.as_ref().zip(part).and_then(|(collection, part)| {
+        collection.0.fetch(index, part, callback_from(done, ctx))
+    });
+    file.map_or(ptr::null_mut(), |file| Box::into_raw(Box::new(PvFetch(file))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_fetch_status(fetch: *const PvFetch) -> c_int {
+    match fetch.as_ref().map(|fetch| fetch.0.path()) {
+        None => PV_ERROR_INVALID_ARGUMENT,
+        Some(None) => PV_PENDING,
+        Some(Some(Ok(_))) => PV_OK,
+        Some(Some(Err(error))) => web_error(error),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_fetch_path(fetch: *const PvFetch) -> *const c_char {
+    let path = fetch.as_ref().and_then(|fetch| fetch.0.path()).and_then(Result::ok);
+    path.map_or(ptr::null(), CStr::as_ptr)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_fetch_release(fetch: *mut PvFetch) {
+    if !fetch.is_null() {
+        drop(Box::from_raw(fetch));
     }
 }
 
@@ -427,7 +577,7 @@ pub unsafe extern "C" fn pv_thumbnailer_release(thumbnailer: *mut PvThumbnailer)
 #[no_mangle]
 pub unsafe extern "C" fn pv_thumbnailer_load(
     thumbnailer: *const PvThumbnailer,
-    path: *const c_char,
+    fetch: *const PvFetch,
     only_cached: bool,
     out: *mut PvThumbnail,
 ) -> c_int {
@@ -435,20 +585,14 @@ pub unsafe extern "C" fn pv_thumbnailer_load(
         return PV_ERROR_INVALID_ARGUMENT;
     }
     *out = PvThumbnail { image: ptr::null_mut(), source_width: 0, source_height: 0 };
-    let (Some(thumbnailer), Some(path)) = (thumbnailer.as_ref(), path_from(path)) else {
+    let (Some(thumbnailer), Some(fetch)) = (thumbnailer.as_ref(), fetch.as_ref()) else {
         return PV_ERROR_INVALID_ARGUMENT;
     };
     catching_panics(|| {
-        let thumbnail = if only_cached {
-            match thumbnailer.0.cached(path) {
-                Some(thumbnail) => thumbnail,
-                None => return PV_ERROR_NOT_FOUND,
-            }
-        } else {
-            match thumbnailer.0.load(path) {
-                Ok(thumbnail) => thumbnail,
-                Err(error) => return decode_error(error),
-            }
+        let thumbnail = match fetch.0.thumbnail(&thumbnailer.0, only_cached) {
+            Ok(Some(thumbnail)) => thumbnail,
+            Ok(None) => return PV_ERROR_NOT_FOUND,
+            Err(error) => return decode_error(error),
         };
         *out = PvThumbnail {
             source_width: thumbnail.width,
@@ -603,10 +747,11 @@ pub struct PvScroll(scroll::Scroll);
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_scroll_create(collection: *const PvCollection) -> *mut PvScroll {
-    let kinds = collection.as_ref().into_iter().flat_map(|collection| {
-        (0..collection.0.count()).filter_map(|index| collection.0.listed_kind(index))
+    let items = collection.as_ref().into_iter().flat_map(|collection| {
+        let collection = &collection.0;
+        (0..collection.count()).filter_map(|index| Some((collection.listed_kind(index)?, collection.size(index))))
     });
-    Box::into_raw(Box::new(PvScroll(scroll::Scroll::new(kinds))))
+    Box::into_raw(Box::new(PvScroll(scroll::Scroll::new(items))))
 }
 
 #[no_mangle]

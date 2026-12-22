@@ -5,7 +5,9 @@ import Pixvitta
 Rectangle {
     id: notice
 
-    visible: Viewer.error !== ""
+    property bool wanted: true
+
+    visible: wanted && Viewer.error !== ""
     width: Math.min(row.implicitWidth, parent.width - 32)
     height: Math.max(44, label.height + 20)
     radius: 10
@@ -43,6 +45,7 @@ Rectangle {
                 verticalCenter: parent.verticalCenter
             }
             text: Viewer.error
+            textFormat: Text.PlainText
             color: Theme.text
             font.pixelSize: 14
             wrapMode: Text.Wrap

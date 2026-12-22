@@ -96,6 +96,11 @@ VideoItem::VideoItem(QQuickItem *parent)
                                       Qt::QueuedConnection);
         },
         this);
+    // After a refresh the file may be there, under the same id.
+    connect(Viewer::instance(), &Viewer::collectionChanged, this, [this] {
+        if (m_failed)
+            loadSource();
+    });
 }
 
 VideoItem::~VideoItem()
@@ -118,8 +123,9 @@ void VideoItem::updatePlayback()
     if (m_loadPending || pv_player_playback(m_player, &playback) != PV_OK)
         return;
     setVideoSize(QSizeF(playback.width, playback.height));
-    if (playback.failed != m_failed) {
-        m_failed = playback.failed;
+    const bool failed = playback.failed || (m_fetch && !m_fetch->pending() && !m_fetch->ready());
+    if (failed != m_failed) {
+        m_failed = failed;
         emit failedChanged();
     }
     if (playback.paused != m_paused && !m_source.isEmpty()) {
@@ -153,6 +159,12 @@ void VideoItem::setSource(const QString &source)
     if (source == m_source)
         return;
     m_source = source;
+    loadSource();
+    emit sourceChanged();
+}
+
+void VideoItem::loadSource()
+{
     // Stopping can't wait: the item is hidden and won't be drawn. A file is
     // loaded on the next draw instead (loadPendingSource), once the render
     // context exists; libmpv started without one shows no picture. The one
@@ -160,23 +172,29 @@ void VideoItem::setSource(const QString &source)
     if (m_player)
         pv_player_stop(m_player);
     m_loadPending = false;
+    m_fetch.reset();
     updatePlayback();
-    m_loadPending = !source.isEmpty();
+    m_loadPending = !m_source.isEmpty();
+    if (m_loadPending) {
+        const CollectionHandle &collection = Viewer::instance()->collection();
+        // Drawing it again loads it.
+        m_fetch = std::make_unique<Fetch>(collection, findMedia(collection, m_source), PV_PART_MEDIA, [this] { update(); });
+    }
     update();
     const bool paused = !m_autoplay;
     if (paused != m_paused) {
         m_paused = paused;
         emit pausedChanged();
     }
-    emit sourceChanged();
 }
 
 void VideoItem::loadPendingSource(bool reload)
 {
-    if (!m_player || m_source.isEmpty() || !(m_loadPending || reload))
+    if (!m_player || !m_fetch || !(m_loadPending || reload) || m_fetch->pending())
         return;
     m_loadPending = false;
-    pv_player_load(m_player, mediaPath(Viewer::instance()->collection(), m_source).constData(), m_paused);
+    if (m_fetch->ready())
+        pv_player_load(m_player, m_fetch->path(), m_paused);
     updatePlayback();
 }
 

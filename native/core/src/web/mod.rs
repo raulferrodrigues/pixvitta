@@ -14,6 +14,7 @@
 //!   and drops it when nobody does.
 //! - `viewing` keeps what is on screen, and what is likely to be next, coming.
 //! - `four_chan`, `e_hentai` and `nhentai` know the sites.
+//! - `service` runs the thread, for the ones that are not on it.
 
 pub mod acquire;
 pub mod broker;
@@ -23,6 +24,7 @@ pub mod e_hentai;
 pub mod fake;
 pub mod four_chan;
 pub mod nhentai;
+pub mod service;
 pub mod source;
 pub mod transport;
 pub mod viewing;
@@ -52,6 +54,9 @@ pub enum ErrorKind {
     /// A site refused a request for coming too soon. Nothing is sent again
     /// until the app restarts.
     Halted,
+    /// Another running copy of the app uses the web. Two of them would send
+    /// twice what a site allows.
+    Busy,
 }
 
 #[derive(Clone, Debug)]

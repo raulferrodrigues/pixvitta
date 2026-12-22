@@ -3,8 +3,8 @@
 What is known to be missing or wrong in the native app as built so far. Each
 entry records the problem and the proposed direction, so it can be picked up
 without repeating the investigation. Steps of
-[the plan](../docs/native-app-plan.md#order) that have not been started (web
-sources, downloads, packaging, updates) are not repeated here.
+[the plan](../docs/native-app-plan.md#order) that have not been started
+(accounts, downloads, packaging, updates) are not repeated here.
 
 Remove an entry when it is done.
 

@@ -59,6 +59,7 @@ final class Stage: NSView {
     private var spinnerTimer: Timer?
     private var busy = false
     private var shownFile: MediaItem?
+    private var shownCollection: Collection?
     /// The mouse went down here, and hasn't moved or been let go since.
     private var pressed: CGPoint?
     private var panning = false
@@ -126,13 +127,17 @@ final class Stage: NSView {
         player.setVolume(settings.video_volume)
         player.setMuted(settings.video_muted)
         player.setLooping(viewer.looping)
-        if file != shownFile {
+        let reloaded = viewer.collection !== shownCollection
+        shownCollection = viewer.collection
+        if reloaded { picture.retry() }
+        if file != shownFile || reloaded && player.failed {
             shownFile = file
             controls.sourceChanged()
             player.load(isVideo ? file : nil, paused: !settings.video_autoplay)
             wake()
             flashName()
         }
+        updateWaiting()
         _ = (viewer.loading, viewer.error)
         needsLayout = true
         updateOverlays()
@@ -140,9 +145,12 @@ final class Stage: NSView {
 
     private func updatePlayer() {
         _ = (player.size, player.failed, player.paused, controls.scrubbing)
+        updateWaiting()
         needsLayout = true
         updateOverlays()
     }
+
+    private func updateWaiting() { picture.waiting = !continuous && viewer.currentIsVideo && player.loading }
 
     private func placeVideo() {
         if continuous {
@@ -216,7 +224,9 @@ final class Stage: NSView {
         shade.setShown(hasFiles && mediaArea.minY == 0 && toolbarShown)
         onToolbarShown?(toolbarShown)
 
-        let decoding = hasFiles && !continuous && !viewer.currentIsVideo && picture.status == .loading
+        // One from the web shows as loading by itself.
+        let decoding = hasFiles && viewer.collection?.isFromWeb == false && !continuous && !viewer.currentIsVideo
+            && picture.status == .loading
         setBusy(viewer.loading && !opened || decoding)
     }
 
@@ -374,7 +384,9 @@ final class Stage: NSView {
         let point = column.convert(event.locationInWindow, from: nil)
         guard let index = continuous ? column.file(at: point) : viewer.index, let file = collection.item(at: index)
         else { return nil }
-        return fileMenu?(file, collection.isVideo(at: index))
+        let isVideo = collection.isVideo(at: index)
+        // There is nothing to do yet with a video from the web.
+        return file.isFromWeb && isVideo ? nil : fileMenu?(file, isVideo)
     }
 
     override func scrollWheel(with event: NSEvent) {
