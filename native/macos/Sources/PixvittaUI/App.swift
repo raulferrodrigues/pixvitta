@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         let manager = FileManager.default
         func directory(_ place: FileManager.SearchPathDirectory) -> URL {
-            manager.urls(for: place, in: .userDomainMask)[0].appending(path: "Pixvitta Native", directoryHint: .isDirectory)
+            manager.urls(for: place, in: .userDomainMask)[0].appending(path: Build.dataName, directoryHint: .isDirectory)
         }
         viewer = Viewer(configDirectory: directory(.applicationSupportDirectory),
                         cacheDirectory: directory(.cachesDirectory))

@@ -13,7 +13,12 @@ struct StartScreen: View {
                     .frame(width: 72, height: 72)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Pixvitta").font(.system(size: 30, weight: .bold))
+                    HStack(spacing: 10) {
+                        // The badge says which build it is.
+                        Text("Pixvitta").font(.system(size: 30, weight: .bold))
+                        if !Build.isStable { DevBadge() }
+                        Text("v\(Build.version)").foregroundStyle(.secondary)
+                    }
                     Text("Open a folder, or drop one here.").foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -55,6 +60,20 @@ struct StartScreen: View {
         .frame(maxWidth: 560)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Marks a development build.
+private struct DevBadge: View {
+    var body: some View {
+        Text("DEV")
+            .font(.system(size: 10, weight: .bold))
+            .tracking(1.2)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(Color(red: 0x7c / 255, green: 0x3a / 255, blue: 0xed / 255), in: .capsule)
+            .help("Development build \(Build.version)")
     }
 }
 
