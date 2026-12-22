@@ -2,11 +2,17 @@
 """Writes the licences of everything in the native app to one file, which its
 packages have to include.
 
-usage: licenses.py <output> [target]
+usage: licenses.py <output> [target] [--qt <directory>]
 
 `target` is the Rust target the package is for, the machine's own if left out.
+`--qt` is the Qt release a package brings, such as qt/6.12.1/gcc_64.
 Needs cargo on PATH, with the core's crates downloaded.
+
+licenses/ has the standard texts, by their SPDX names, for parts that only name
+their licence.
 """
+import argparse
+import glob
 import json
 import os
 import re
@@ -16,20 +22,22 @@ import tarfile
 
 CORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core")
 VENDOR = os.path.join(CORE, "vendor")
+STANDARD = os.path.join(CORE, "..", "licenses")
 LICENCE_FILE = re.compile(r"(licen[cs]e|copying|copyright|notice|unlicense)([.-].*)?$", re.I)
+
+# Parts of a Qt release that a package has no use for.
+QT_LEFT_OUT = ("Bootstrap", "QSQLite", "Test", "WaylandCompositor")
 
 HEADER = """\
 Pixvitta
 https://github.com/raulferrodrigues/pixvitta
 
 Pixvitta is free software under the GNU General Public License, version 3. Its
-source, and that of the libraries it includes, is at the address above.
+source is at the address above, with that of the C libraries built into it. The
+source of the Rust crates is at https://crates.io.
 
 Portions of this software are copyright (c) The FreeType Project
 (www.freetype.org). All rights reserved.
-
-The Linux app includes Qt (https://www.qt.io), copyright (c) The Qt Company
-Ltd. and others, under the GNU Lesser General Public License, version 3.
 
 The parts it is made of, and the licences they are under, follow.
 """
@@ -90,8 +98,56 @@ def crates(target):
     for package in sorted((packages[id] for id in used - {root}), key=lambda package: package["name"]):
         folder = os.path.dirname(package["manifest_path"])
         texts = [read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if LICENCE_FILE.match(name)]
-        about = "\n".join(filter(None, [package["license"], package["repository"]]))
+        about = [package["license"], package["repository"]]
+        if not any(texts):
+            texts = standard(package["license"], package["name"])
+            about += package["authors"]
+        about = "\n".join(filter(None, about))
         yield f'{package["name"]} {package["version"]}', about, texts
+
+
+def qt(directory):
+    """Qt, and each library inside it, from the notices its release comes with."""
+    notices = sorted(glob.glob(os.path.join(directory, "sbom", "*.spdx.json")))
+    if not notices:
+        sys.exit(f"No notices in {directory}/sbom")
+    version = os.path.basename(notices[0]).split("-")[1].removesuffix(".spdx.json")
+    yield f"Qt {version}", (
+        "GNU Lesser General Public License, version 3\n"
+        "Copyright (C) The Qt Company Ltd. and other contributors.\n"
+        "https://download.qt.io/official_releases/qt/"
+    ), []
+
+    parts = {}
+    for path in notices:
+        with open(path, encoding="utf-8") as file:
+            document = json.load(file)
+        own = {licence["licenseId"]: licence["extractedText"] for licence in document["hasExtractedLicensingInfos"]}
+        for package in document["packages"]:
+            module, attribution, name = package["name"].partition("_Attribution_")
+            if module.startswith(QT_LEFT_OUT) or not (attribution or module.startswith("Bundled")):
+                continue
+            name = f'{name or module.removeprefix("Bundled")} {package["versionInfo"]}'.removesuffix(" unknown")
+            licence = package["licenseConcluded"]
+            about = "\n".join(["In Qt", licence, package["copyrightText"]])
+            parts[name] = about, standard(licence, name, own)
+    for name in sorted(parts, key=str.lower):
+        yield name, *parts[name]
+
+    for path in glob.glob(os.path.join(directory, "lib", "libicudata.so.*.*")):
+        yield f'ICU {path.split(".so.")[1]}', "https://github.com/unicode-org/icu", standard("ICU", "ICU")
+
+
+def standard(expression, name, own={}):
+    """The texts of an SPDX expression, with the first of each choice."""
+    texts = []
+    for choice in expression.strip("()").split(" AND "):
+        licence = re.split(r" OR |/", choice)[0].strip("() ")
+        text = own.get(licence) or read(os.path.join(STANDARD, f"{licence}.txt"))
+        if not text:
+            sys.exit(f"{name} needs the text of {licence} in native/licenses")
+        texts.append(text)
+    return texts
 
 
 def read(path):
@@ -106,14 +162,18 @@ def decode(data):
 
 
 def main():
-    output = sys.argv[1]
-    target = sys.argv[2] if len(sys.argv) > 2 else re.search(
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output")
+    parser.add_argument("target", nargs="?")
+    parser.add_argument("--qt")
+    options = parser.parse_args()
+    target = options.target or re.search(
         r"^host: (.*)$", subprocess.check_output(["rustc", "-vV"], text=True), re.M
     ).group(1)
 
     # Many share a text, which is written once.
     names, order = {}, []
-    parts = [*vendored(), *crates(target)]
+    parts = [*vendored(), *(qt(options.qt) if options.qt else []), *crates(target)]
     for name, _, texts in parts:
         for text in filter(None, texts):
             if text not in names:
@@ -122,7 +182,7 @@ def main():
             names[text].append(name)
 
     rule = "-" * 78
-    with open(output, "w", encoding="utf-8") as file:
+    with open(options.output, "w", encoding="utf-8") as file:
         file.write(HEADER)
         file.write(f"\n{rule}\nGNU General Public License, version 3\n{rule}\n\n")
         file.write(read(os.path.join(CORE, "..", "..", "LICENSE")) + "\n")

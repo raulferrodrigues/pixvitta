@@ -39,6 +39,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 install(CODE "
     execute_process(COMMAND \"${CMAKE_COMMAND}\" -E env \"RUSTC=${RUSTC}\" \"PATH=${PIXVITTA_CARGO_DIR}:$ENV{PATH}\"
         \"${Python3_EXECUTABLE}\" \"${CMAKE_CURRENT_SOURCE_DIR}/../licenses.py\" \"${PIXVITTA_PACKAGE_DIR}/copyright\"
+        --qt \"${QT6_INSTALL_PREFIX}\"
         COMMAND_ERROR_IS_FATAL ANY)")
 install(FILES "${PIXVITTA_PACKAGE_DIR}/copyright" DESTINATION "/usr/share/doc/${PIXVITTA_ID}")
 
