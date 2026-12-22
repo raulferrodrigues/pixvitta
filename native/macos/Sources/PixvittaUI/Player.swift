@@ -131,7 +131,7 @@ final class Player {
         let paused = startsPaused ?? (playback.paused || file == nil)
         if paused != self.paused { self.paused = paused }
         picture?.blank.value = file == nil || size.width == 0
-        keepDisplayAwake(!paused && size.width > 0)
+        keepDisplayAwake(!paused && size.width > 0 && view.window?.isMiniaturized != true)
         nowPlaying.follow(file == nil || failed ? nil : playback, paused: paused, audible: !muted && volume > 0)
     }
 
