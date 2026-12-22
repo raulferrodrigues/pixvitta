@@ -1,5 +1,5 @@
 //! Hand-written bindings for the part of libmpv the core uses: the client
-//! API and the OpenGL render API. libmpv itself is built into the core
+//! API and the render API. libmpv itself is built into the core
 //! from `vendor/` (`build_media.rs`).
 
 use std::ffi::{c_char, c_int, c_void};
@@ -65,13 +65,27 @@ pub struct EventProperty {
     pub data: *mut c_void,
 }
 
+/// The start of the `data` of an `EVENT_END_FILE`.
+#[repr(C)]
+pub struct EventEndFile {
+    pub reason: c_int,
+    pub error: c_int,
+}
+
+pub const END_FILE_REASON_ERROR: c_int = 4;
+
 pub const EVENT_NONE: c_int = 0;
 /// A file is about to be opened. Looping doesn't send it again.
 pub const EVENT_START_FILE: c_int = 6;
+pub const EVENT_END_FILE: c_int = 7;
+/// The size or format of the video has changed.
+pub const EVENT_VIDEO_RECONFIG: c_int = 17;
 /// Playback has started, or continues after a seek.
 pub const EVENT_PLAYBACK_RESTART: c_int = 21;
 pub const EVENT_PROPERTY_CHANGE: c_int = 22;
 
+pub const FORMAT_FLAG: c_int = 3;
+pub const FORMAT_INT64: c_int = 4;
 pub const FORMAT_DOUBLE: c_int = 5;
 
 pub const PARAM_INVALID: c_int = 0;
@@ -80,8 +94,13 @@ pub const PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 pub const PARAM_OPENGL_FBO: c_int = 3;
 pub const PARAM_FLIP_Y: c_int = 4;
 pub const PARAM_DRM_DISPLAY_V2: c_int = 16;
+pub const PARAM_SW_SIZE: c_int = 17;
+pub const PARAM_SW_FORMAT: c_int = 18;
+pub const PARAM_SW_STRIDE: c_int = 19;
+pub const PARAM_SW_POINTER: c_int = 20;
 
 pub const RENDER_API_TYPE_OPENGL: &std::ffi::CStr = c"opengl";
+pub const RENDER_API_TYPE_SW: &std::ffi::CStr = c"sw";
 
 extern "C" {
     pub fn mpv_create() -> *mut Handle;
@@ -89,6 +108,7 @@ extern "C" {
     pub fn mpv_terminate_destroy(handle: *mut Handle);
     pub fn mpv_set_option_string(handle: *mut Handle, name: *const c_char, data: *const c_char) -> c_int;
     pub fn mpv_set_property_string(handle: *mut Handle, name: *const c_char, data: *const c_char) -> c_int;
+    pub fn mpv_get_property(handle: *mut Handle, name: *const c_char, format: c_int, data: *mut c_void) -> c_int;
     pub fn mpv_command(handle: *mut Handle, args: *mut *const c_char) -> c_int;
     pub fn mpv_command_async(handle: *mut Handle, reply_userdata: u64, args: *mut *const c_char) -> c_int;
     pub fn mpv_observe_property(handle: *mut Handle, id: u64, name: *const c_char, format: c_int) -> c_int;

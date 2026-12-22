@@ -1,17 +1,19 @@
 # Pixvitta native
 
 The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-plan.md).
-For now it is a thin slice: open a folder, show its images fitted to the
-window (scaled down, never up; animated GIF and WebP play), step through
-them, and play videos through libmpv, with controls to seek and set the
-volume. What is known to be missing or wrong
-is listed in [`future-work.md`](future-work.md).
+The Linux and macOS apps view local folders, with what the Electron app's
+interface has for them: the start screen with recent folders, the classic and
+immersive layouts, the filmstrip, continuous scroll, file orders, video
+controls and settings. They have no web sources, mixes or downloads yet. What is known to be missing or
+wrong is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
-  ([`core/include/pixvitta.h`](core/include/pixvitta.h)). It lists folders,
-  decodes images to sRGB RGBA, owns the libmpv player, and does the
-  view calculations both UIs share: where an image is drawn to fit the
-  view (scaled down, never up, and centred), and how it zooms and pans. A
+  ([`core/include/pixvitta.h`](core/include/pixvitta.h)). It lists folders
+  and puts their files in order, decodes images to sRGB RGBA, makes and
+  caches thumbnails, owns the libmpv player, and keeps the library: the
+  recent folders, the settings, and the view each folder remembers. It also
+  does the view calculations both UIs share: how an image fits the view, how
+  it zooms and pans, and where each file sits in continuous scroll. A
   folder lists a file with an image or video extension as that kind without
   opening it, and reads the first bytes of every other file to tell whether
   it is an image or a video; TIFF and ICO are only listed by extension. A
@@ -32,7 +34,13 @@ is listed in [`future-work.md`](future-work.md).
   smaller layer) is refused; and an image cropped (`clap`) at an odd offset
   in 4:2:0 or 4:2:2 shows wrong colours.
 - `linux/`: the Linux app, Qt 6 and QML with a thin C++ layer over the C API.
-  Video is drawn by libmpv into a `QQuickFramebufferObject`.
+  Video is drawn by libmpv into a `QQuickFramebufferObject`. The C++ in
+  `src/` exposes the core to QML; everything on screen is in `qml/`, built on
+  the unstyled `QtQuick.Templates` controls, with colours in `Theme.qml`.
+- `macos/`: the macOS app, in Swift over the same C API. AppKit has the
+  window, the media, the scrolling and the filmstrip; SwiftUI has the start
+  screen, the settings and what floats over the media, in Liquid Glass.
+  Video is drawn by libmpv into a `CAOpenGLLayer`.
 
 ## Linux
 
@@ -50,7 +58,8 @@ why. On Ubuntu 24.04 or Linux Mint 22:
 sudo apt install cmake g++ make nasm pkg-config meson ninja-build python3 hwdata \
     libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev \
     qt6-base-dev qt6-declarative-dev \
-    qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript
+    qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+    qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs
 ```
 
 Build from the repository root. CMake runs cargo for the core. A clean
@@ -80,18 +89,49 @@ To use a library from Homebrew, pass `-DCMAKE_PREFIX_PATH=<homebrew>/opt/<formul
 `MESON` and `PKG_CONFIG` (environment variables) choose other meson and
 pkg-config programs for the core's own build.
 
-Run it on a folder:
+Run it on a folder or a file, or on nothing for the start screen:
 
 ```sh
-native/linux/build/pixvitta path/to/folder
+native/linux/build/pixvitta [path]
 ```
 
-Left and Right step through the files. Space, K or a click plays or pauses a
-video, and J and L go back and forward 5 seconds. The bar over the video has
-the volume and a seek bar; it fades while the video plays and the pointer
-rests.
-To zoom an image, pinch on the touchpad, hold Ctrl and turn the wheel, or
-press Ctrl+= or Ctrl+-. Once zoomed in, drag or use the wheel to pan.
+Press `?` in the app for the keyboard shortcuts.
+
+The library is `~/.config/pixvitta-native/library.json`, and thumbnails are
+cached in `~/.cache/pixvitta-native/thumbnails`. Neither is shared with the
+Electron app.
+
+## macOS
+
+Needs macOS 27 or newer on Apple Silicon, Xcode or its command line tools
+(`xcode-select --install`), Rust (through rustup), CMake, meson (1.3 or
+newer), ninja, python3 and pkg-config. With Homebrew:
+
+```sh
+brew install cmake meson ninja pkgconf
+```
+
+Build and run:
+
+```sh
+native/macos/build.sh
+open "native/macos/build/Pixvitta Native.app"
+```
+
+The first build takes about 10 minutes on an M2, half of it Swift preparing
+the system's own modules. The app is signed for the Mac it was built on only.
+It opens folders, images and videos from the Finder too (Open With), and
+`Contents/MacOS/Pixvitta <path>` opens one from a terminal.
+
+The library is in `~/Library/Application Support/Pixvitta Native`, and the
+thumbnails in `~/Library/Caches/Pixvitta Native`.
+
+The core's tests need the settings in `core/.cargo/config.toml`, which cargo
+only reads there:
+
+```sh
+cd native/core && cargo test --release
+```
 
 ## Corpus
 

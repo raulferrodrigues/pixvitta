@@ -1,0 +1,8 @@
+# Used when cargo runs in this directory, as macos/build.sh does and the core's
+# tests must on a Mac.
+[env]
+# rav1d's crate leaves out a header its ARM assembly includes. Compilers also
+# look for headers in CPATH.
+CPATH = { value = "vendor/rav1d-1.1.0/asm", relative = true }
+# The oldest macOS the app runs on (docs/native-app-plan.md).
+MACOSX_DEPLOYMENT_TARGET = "27.0"

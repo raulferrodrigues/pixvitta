@@ -1,0 +1,192 @@
+import AppKit
+import SwiftUI
+
+/// The viewer's window: the filmstrip in a sidebar, or not, and the stage
+/// under a toolbar.
+@MainActor
+final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
+    let stage: Stage
+
+    private let viewer: Viewer
+    private let commands: Commands
+    private let split = NSSplitViewController()
+    private let sidebar: NSSplitViewItem
+    private var controlsShown = true
+
+    init(viewer: Viewer, player: Player, commands: Commands) {
+        self.viewer = viewer
+        self.commands = commands
+        stage = Stage(viewer: viewer, player: player)
+        let strip = NSViewController()
+        strip.view = Filmstrip(viewer: viewer, axis: .vertical)
+        sidebar = NSSplitViewItem(sidebarWithViewController: strip)
+        super.init(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760),
+                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                   backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        tabbingMode = .disallowed
+        backgroundColor = NSColor(srgbRed: 0x10 / 255, green: 0x12 / 255, blue: 0x14 / 255, alpha: 1)
+
+        // Room for the window's buttons and the filmstrip's.
+        sidebar.minimumThickness = 168
+        sidebar.maximumThickness = 320
+        // The filmstrip command does it, so the menus always know.
+        sidebar.canCollapse = false
+        split.splitView.autosaveName = "Filmstrip"
+        let content = NSViewController()
+        content.view = stage
+        split.addSplitViewItem(sidebar)
+        split.addSplitViewItem(NSSplitViewItem(viewController: content))
+        contentViewController = split
+        setContentSize(CGSize(width: 1180, height: 760))
+        minSize = CGSize(width: 640, height: 420)
+        center()
+        setFrameAutosaveName("Main")
+
+        let toolbar = NSToolbar(identifier: "main")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        self.toolbar = toolbar
+        toolbarStyle = .unified
+        titlebarSeparatorStyle = .none
+
+        delegate = self
+        nextResponder = commands
+        stage.fileMenu = { [commands] file, isVideo in commands.fileMenu(for: file, isVideo: isVideo) }
+        stage.onToolbarShown = { [weak self] shown in self?.showControls(shown) }
+        stage.follow(split.view)
+        initialFirstResponder = stage
+        makeFirstResponder(stage)
+        autoupdate(self) { $0.followViewer() }
+    }
+
+    private func followViewer() {
+        let hasFiles = viewer.count > 0
+        title = viewer.current?.name ?? viewer.folder?.name ?? "Pixvitta"
+        subtitle = hasFiles ? "\(viewer.folder?.name ?? "") — \(viewer.index + 1) of \(viewer.count)" : ""
+        toolbar?.isVisible = viewer.folder != nil
+        titleVisibility = viewer.folder != nil ? .visible : .hidden
+        // The column scrolls under a toolbar that stays, which then needs a
+        // background. Over the media, the stage shades what is under it.
+        titlebarAppearsTransparent = !(viewer.settings.continuous && hasFiles) || viewer.settings.auto_hide_controls
+            || viewer.settings.arrangement == .immersive
+        let collapsed = !(hasFiles && viewer.filmstripVisible && viewer.settings.arrangement == .classic)
+        if sidebar.isCollapsed != collapsed { sidebar.isCollapsed = collapsed }
+        let continuous = viewer.settings.continuous
+        if let item = toolbar?.items.first(where: { $0.itemIdentifier == .continuous }) {
+            item.image = NSImage(systemSymbolName: continuous ? "rectangle.grid.1x2.fill" : "rectangle.grid.1x2",
+                                 accessibilityDescription: "Continuous Scroll")
+        }
+        toolbar?.validateVisibleItems()
+    }
+
+    /// Fades the title bar and the toolbar with it. In full screen the system
+    /// hides them.
+    private func showControls(_ shown: Bool) {
+        let shown = shown || styleMask.contains(.fullScreen)
+        guard shown != controlsShown, let bar = standardWindowButton(.closeButton)?.superview?.superview else { return }
+        controlsShown = shown
+        bar.fade(to: shown ? 1 : 0)
+    }
+
+    func window(_ window: NSWindow,
+                willUseFullScreenPresentationOptions options: NSApplication.PresentationOptions = [])
+        -> NSApplication.PresentationOptions {
+        viewer.settings.auto_hide_controls ? options.union(.autoHideToolbar) : options
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) { showControls(true) }
+
+    // MARK: Toolbar
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.filmstrip, .sidebarTrackingSeparator, .step, .flexibleSpace, .open, .order, .continuous, .view]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch identifier {
+        case .filmstrip:
+            return button(identifier, "Filmstrip", "sidebar.left", #selector(Commands.toggleFilmstrip))
+        case .step:
+            let group = NSToolbarItemGroup(itemIdentifier: identifier)
+            group.subitems = [
+                button(.previous, "Previous", "chevron.left", #selector(Commands.showPrevious)),
+                button(.next, "Next", "chevron.right", #selector(Commands.showNext)),
+            ]
+            group.label = "Previous and Next"
+            group.isNavigational = true
+            return group
+        case .open: return menu(identifier, "Open", "folder", commands.recentMenu(withOpen: true))
+        case .order: return menu(identifier, "Sort", "arrow.up.arrow.down", commands.orderMenu())
+        case .continuous:
+            return button(identifier, "Continuous Scroll", "rectangle.grid.1x2", #selector(Commands.toggleContinuous))
+        case .view: return menu(identifier, "View Options", "slider.horizontal.3", commands.viewMenu())
+        default: return nil
+        }
+    }
+
+    private func button(_ identifier: NSToolbarItem.Identifier, _ title: String, _ symbol: String,
+                        _ action: Selector) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        describe(item, title, symbol)
+        item.target = commands
+        item.action = action
+        item.isBordered = true
+        return item
+    }
+
+    private func menu(_ identifier: NSToolbarItem.Identifier, _ title: String, _ symbol: String,
+                      _ menu: NSMenu) -> NSToolbarItem {
+        let item = NSMenuToolbarItem(itemIdentifier: identifier)
+        describe(item, title, symbol)
+        item.menu = menu
+        item.showsIndicator = false
+        item.isBordered = true
+        return item
+    }
+
+    private func describe(_ item: NSToolbarItem, _ title: String, _ symbol: String) {
+        item.label = title
+        item.toolTip = title
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+    }
+}
+
+private extension NSToolbarItem.Identifier {
+    static let filmstrip = Self("filmstrip")
+    static let step = Self("step")
+    static let previous = Self("previous")
+    static let next = Self("next")
+    static let open = Self("open")
+    static let order = Self("order")
+    static let continuous = Self("continuous")
+    static let view = Self("view")
+}
+
+/// A window of its content's size, for the settings and the shortcuts.
+@MainActor
+final class SmallWindow: NSWindow {
+    init(title: String, content: some View) {
+        super.init(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        contentViewController = NSHostingController(rootView: content)
+        self.title = title
+        isReleasedWhenClosed = false
+        tabbingMode = .disallowed
+    }
+
+    func show() {
+        if !isVisible {
+            contentView?.layoutSubtreeIfNeeded()
+            center()
+        }
+        makeKeyAndOrderFront(nil)
+    }
+
+    override func cancelOperation(_ sender: Any?) { performClose(sender) }
+}

@@ -1,0 +1,213 @@
+import QtQuick
+import QtQuick.Templates as T
+import Pixvitta
+
+// What shows until a folder is open: a way to open one, and the recent ones.
+Item {
+    id: screen
+
+    Column {
+        anchors.centerIn: parent
+        width: Math.min(720, parent.width - 48)
+        spacing: 32
+
+        Item {
+            width: parent.width
+            height: 56
+
+            Image {
+                id: icon
+                width: 56
+                height: 56
+                source: "../icon.png"
+                sourceSize: Qt.size(112, 112)
+                mipmap: true
+            }
+            Text {
+                anchors {
+                    left: icon.right
+                    leftMargin: 16
+                    verticalCenter: parent.verticalCenter
+                }
+                text: "Pixvitta"
+                color: Theme.heading
+                font.pixelSize: 30
+                font.weight: Font.Bold
+            }
+            Row {
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                spacing: 8
+
+                PrimaryButton {
+                    glyph: Icons.folderOpen
+                    iconSize: 18
+                    text: qsTr("Open Folder")
+                    onClicked: Ui.folderWanted()
+                }
+                ControlButtons.OpenSettings {
+                    width: 44
+                    height: 44
+                    radius: 8
+                    color: Theme.text
+                    fill: Theme.panel
+                    outline: Theme.controlBorder
+                }
+            }
+        }
+
+        Column {
+            width: parent.width
+            spacing: 10
+
+            Text {
+                leftPadding: 4
+                text: qsTr("Recent folders")
+                color: Theme.section
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 0.9
+            }
+            Rectangle {
+                width: parent.width
+                height: 68
+                visible: Viewer.recentFolders.length === 0
+                radius: 12
+                color: "transparent"
+                border.color: Theme.recentBorder
+
+                Text {
+                    anchors.centerIn: parent
+                    text: qsTr("No recent folders yet.")
+                    color: Theme.empty
+                    font.pixelSize: 14
+                }
+            }
+            Item {
+                width: parent.width
+                height: Math.min(list.contentHeight, Math.max(122, screen.height - 280))
+                visible: Viewer.recentFolders.length > 0
+
+                ListView {
+                    id: list
+                    anchors.fill: parent
+                    spacing: 6
+                    interactive: false
+                    clip: contentHeight > height
+                    model: Viewer.recentFolders
+                    delegate: RecentRow { width: ListView.view.width }
+                }
+                ScrollArea {
+                    id: scroll
+                    anchors.fill: parent
+                    z: -1
+                    position: list.contentY
+                    maximum: Math.max(0, list.contentHeight - list.height)
+                    onMoved: (position) => list.contentY = position
+                }
+                ScrollBar {
+                    anchors {
+                        top: parent.top
+                        left: parent.right
+                        bottom: parent.bottom
+                    }
+                    position: scroll.position
+                    maximum: scroll.maximum
+                    view: list.height
+                    onMoved: (position) => scroll.scrollTo(position, false)
+                }
+            }
+        }
+    }
+
+    component RecentRow: T.AbstractButton {
+        id: row
+
+        required property var modelData
+        required property int index
+
+        height: 58
+        hoverEnabled: true
+        focusPolicy: Qt.TabFocus
+        text: modelData.name
+        Accessible.description: modelData.path
+        onClicked: Viewer.openRecent(index)
+        onVisualFocusChanged: {
+            if (visualFocus)
+                ListView.view.positionViewAtIndex(index, ListView.Contain)
+        }
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
+        Keys.onDeletePressed: Viewer.forgetRecent(index)
+
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+        background: Rectangle {
+            radius: 12
+            color: row.hovered ? Theme.recentHover : Theme.recent
+            border.width: row.visualFocus ? 2 : 1
+            border.color: row.visualFocus ? Theme.accent : Theme.recentBorder
+        }
+        contentItem: Item {
+            Rectangle {
+                id: badge
+                x: 12
+                anchors.verticalCenter: parent.verticalCenter
+                width: 34
+                height: 34
+                radius: 8
+                color: Theme.highlight
+
+                Icon {
+                    anchors.centerIn: parent
+                    glyph: Icons.folderOpen
+                    color: Theme.muted
+                }
+            }
+            Column {
+                anchors {
+                    left: badge.right
+                    leftMargin: 12
+                    right: forget.left
+                    rightMargin: 12
+                    verticalCenter: parent.verticalCenter
+                }
+                spacing: 3
+
+                Text {
+                    width: parent.width
+                    text: row.modelData.name
+                    color: Theme.recentText
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    width: parent.width
+                    text: row.modelData.path
+                    color: Theme.recentPath
+                    font.pixelSize: 12
+                    elide: Text.ElideMiddle
+                }
+            }
+            IconButton {
+                id: forget
+                anchors {
+                    right: parent.right
+                    rightMargin: 12
+                    verticalCenter: parent.verticalCenter
+                }
+                // Delete does it from the keyboard.
+                focusPolicy: Qt.NoFocus
+                opacity: row.hovered || hovered ? 1 : 0
+                glyph: Icons.close
+                iconSize: 15
+                text: qsTr("Remove from recent folders")
+                onClicked: Viewer.forgetRecent(row.index)
+            }
+        }
+    }
+}

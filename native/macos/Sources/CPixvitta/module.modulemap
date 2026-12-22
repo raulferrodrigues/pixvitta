@@ -1,0 +1,4 @@
+module CPixvitta {
+    header "../../../core/include/pixvitta.h"
+    export *
+}

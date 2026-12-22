@@ -1,186 +1,159 @@
 import QtQuick
+import QtQuick.Dialogs
 import Pixvitta
 
 Window {
     id: window
 
-    required property MediaFolder folder
-
-    // How far J and L move a video.
-    readonly property int seekSeconds: 5
-
-    width: 1280
-    height: 800
+    width: 1180
+    height: 760
+    minimumWidth: 760
+    minimumHeight: 480
     visible: true
-    color: "black"
-    title: folder.count > 0 ? folder.name + " - Pixvitta" : "Pixvitta"
+    color: Theme.background
+    title: Viewer.currentName || Viewer.folderName
+    visibility: Ui.fullscreen ? Window.FullScreen : Window.AutomaticVisibility
+    // The window manager can leave fullscreen too.
+    onVisibilityChanged: Ui.fullscreen = visibility === Window.FullScreen
+    Component.onCompleted: Ui.pointer.window = window
 
-    ImageItem {
-        id: image
-        anchors.fill: parent
-        visible: !window.folder.isVideo
-        source: window.folder.count > 0 && !window.folder.isVideo ? window.folder.pathId : ""
-
-        // Ctrl and the wheel zoom at the pointer. Once zoomed in, the wheel
-        // and dragging pan, as in the Electron app.
-        MouseArea {
-            property point start
-
-            anchors.fill: parent
-            cursorShape: image.zoomed ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
-
-            onWheel: (wheel) => {
-                // A touchpad scrolls in phases; a slow scroll can round its
-                // pixels to nothing, which must not count as a wheel turn.
-                const touchpad = wheel.phase !== Qt.NoScrollPhase
-                    || wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
-                // A wheel notch pans 120 pixels.
-                let delta = touchpad ? wheel.pixelDelta : wheel.angleDelta
-                // Shift turns a plain wheel sideways, with Ctrl too.
-                if (delta.x === 0 && (wheel.modifiers & Qt.ShiftModifier))
-                    delta = Qt.point(delta.y, 0)
-                if (wheel.modifiers & Qt.ControlModifier) {
-                    if (touchpad)
-                        image.touchpadZoom(delta.y, wheel.x, wheel.y)
-                    else
-                        image.wheelZoom(delta.y / 120, wheel.x, wheel.y)
-                    // Sideways still pans.
-                    image.panBy(delta.x, 0)
-                } else if (image.zoomed) {
-                    image.panBy(delta.x, delta.y)
-                } else {
-                    wheel.accepted = false
-                }
-            }
-            onPressed: (mouse) => {
-                mouse.accepted = image.zoomed
-                start = Qt.point(mouse.x, mouse.y)
-                image.startDrag()
-            }
-            onPositionChanged: (mouse) => image.dragBy(mouse.x - start.x, mouse.y - start.y)
-
-            // Qt 6.4 reports the scale since the pinch began. Start at 1
-            // because the first update can already include a zoom.
-            PinchHandler {
-                property real lastScale: 1
-
-                target: null
-                onActiveChanged: lastScale = 1
-                onActiveScaleChanged: {
-                    if (active)
-                        image.zoomBy(activeScale / lastScale, centroid.position.x, centroid.position.y)
-                    lastScale = activeScale
-                }
-            }
+    Connections {
+        target: Ui
+        function onFolderWanted() {
+            folderDialog.currentFolder = Viewer.folderToBrowse()
+            folderDialog.open()
+        }
+        function onSettingsWanted(page) { settingsDialog.show(page) }
+        function onMenuWanted(mediaId, isVideo, item) {
+            mediaMenu.mediaId = mediaId
+            mediaMenu.isVideo = isVideo
+            if (item)
+                mediaMenu.popup(item, item.width / 2, item.height / 2)
+            else
+                mediaMenu.popup()
         }
     }
 
-    VideoItem {
-        id: video
-        anchors.fill: parent
-        // Hides after the player has stopped, not before: hiding ends a drag
-        // on the seek bar, which would set the video playing again.
-        visible: source !== ""
-        source: window.folder.isVideo ? window.folder.pathId : ""
-
-        VideoControls {
-            anchors.fill: parent
-            anchors.bottomMargin: bar.height
-            player: video
-        }
-    }
-
-    Text {
-        anchors.centerIn: parent
-        visible: window.folder.count === 0
-        text: "No images or videos in this folder"
-        color: "#aaaaaa"
-        font.pixelSize: 18
-    }
-
-    Rectangle {
-        id: bar
-        anchors {
-            left: parent.left
-            right: parent.right
-            bottom: parent.bottom
-        }
-        height: 44
-        color: "#b0000000"
-        visible: window.folder.count > 0
-
-        Row {
-            anchors.centerIn: parent
-            spacing: 24
-
-            BarButton {
-                label: "Previous"
-                onClicked: window.folder.previous()
-            }
-            BarButton {
-                label: "Next"
-                onClicked: window.folder.next()
-            }
-        }
-
-        Text {
-            anchors {
-                left: parent.left
-                leftMargin: 16
-                verticalCenter: parent.verticalCenter
-            }
-            text: (window.folder.index + 1) + " / " + window.folder.count + "   " + window.folder.name
-            color: "white"
-            font.pixelSize: 14
-        }
-    }
-
-    component BarButton: Text {
-        id: button
-
-        property string label
-        signal clicked
-
-        text: label
-        color: enabled ? "white" : "#666666"
-        font.pixelSize: 15
-
-        // A disabled item also disables this area.
-        MouseArea {
-            anchors.fill: parent
-            anchors.margins: -8
-            onClicked: button.clicked()
-        }
-    }
-
+    // Keys come here from whatever has the focus, unless that used them.
+    // Popups keep theirs.
     Item {
+        id: root
+        anchors.fill: parent
         focus: true
+
         Keys.onPressed: (event) => {
-            // Ctrl alone, on either the main keys or the keypad.
-            const modifiers = event.modifiers & ~(Qt.KeypadModifier | Qt.ShiftModifier)
-            const videoKeys = modifiers === Qt.NoModifier && window.folder.isVideo
-            const zoomKeys = (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier
-                && !window.folder.isVideo
-            if (event.key === Qt.Key_Right) {
-                window.folder.next()
-            } else if (event.key === Qt.Key_Left) {
-                window.folder.previous()
-            } else if (event.key === Qt.Key_Space && window.folder.isVideo) {
-                video.paused = !video.paused
-            } else if (videoKeys && event.key === Qt.Key_K) {
-                video.paused = !video.paused
-            } else if (videoKeys && event.key === Qt.Key_J) {
-                video.seekBy(-window.seekSeconds)
-            } else if (videoKeys && event.key === Qt.Key_L) {
-                video.seekBy(window.seekSeconds)
-            } else if (zoomKeys && (event.key === Qt.Key_Equal || event.key === Qt.Key_Plus)) {
-                image.zoomIn()
-            } else if (zoomKeys && event.key === Qt.Key_Minus) {
-                image.zoomOut()
-            } else {
-                return
-            }
+            const modifiers = event.modifiers & ~Qt.KeypadModifier
+            const plain = modifiers === Qt.NoModifier
+            const control = modifiers === Qt.ControlModifier
             event.accepted = true
+            if (control && event.key === Qt.Key_O)
+                Ui.folderWanted()
+            else if (control && event.key === Qt.Key_Comma)
+                Ui.settingsWanted("settings")
+            else if (control && event.key === Qt.Key_W)
+                window.close()
+            else if (event.text === "?")
+                Ui.settingsWanted("shortcuts")
+            else if (plain && (event.key === Qt.Key_F || event.key === Qt.Key_F11))
+                Ui.fullscreen = !Ui.fullscreen
+            else if (plain && event.key === Qt.Key_Escape) {
+                // Back from a button reached with Tab, before anything else.
+                if (root.Window.activeFocusItem !== root)
+                    root.forceActiveFocus()
+                else
+                    Ui.fullscreen = false
+            } else if (control && event.key === Qt.Key_R)
+                Viewer.refresh()
+            else if (Viewer.count === 0)
+                event.accepted = false
+            else if (plain && event.key === Qt.Key_Right)
+                Viewer.next()
+            else if (plain && event.key === Qt.Key_Left)
+                Viewer.previous()
+            else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && modifiers === Qt.ShiftModifier))
+                Ui.menuWanted(Viewer.currentId, Viewer.currentIsVideo, media)
+            else
+                event.accepted = media.pressKey(event)
         }
+
+        MediaArea {
+            id: media
+            anchors {
+                fill: parent
+                topMargin: layout.item ? layout.item.mediaTop : 0
+                leftMargin: layout.item ? layout.item.mediaLeft : 0
+            }
+            bottomInset: layout.item ? layout.item.mediaBottomInset : 0
+            visible: Viewer.count > 0
+        }
+
+        Loader {
+            id: layout
+            anchors.fill: parent
+            active: Viewer.count > 0
+            source: Viewer.settings.layout === Settings.Immersive ? "ImmersiveLayout.qml" : "ClassicLayout.qml"
+        }
+
+        // Not while the folder the app was started with is still being read.
+        Loader {
+            id: start
+
+            property bool waiting: Viewer.loading
+
+            anchors.fill: parent
+            active: !Viewer.opened && !waiting
+            source: "StartScreen.qml"
+
+            Connections {
+                target: Viewer
+                enabled: start.waiting
+                function onLoadingChanged() { start.waiting = false }
+            }
+            // Only what is being read at the start counts.
+            Component.onCompleted: waiting = Viewer.loading
+        }
+
+        Column {
+            anchors.centerIn: parent
+            visible: Viewer.opened && Viewer.count === 0
+            spacing: 16
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("No images or videos in “%1”.").arg(Viewer.folderName)
+                color: Theme.state
+                font.pixelSize: 16
+            }
+            PrimaryButton {
+                anchors.horizontalCenter: parent.horizontalCenter
+                glyph: Icons.folderOpen
+                text: qsTr("Open Folder")
+                onClicked: Ui.folderWanted()
+            }
+        }
+
+        Spinner {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: start.active ? parent.height - height - 32 : (parent.height - height) / 2
+            running: Viewer.loading
+        }
+
+        ErrorNotice {
+            anchors {
+                horizontalCenter: parent.horizontalCenter
+                bottom: parent.bottom
+                bottomMargin: 24 + media.bottomInset
+            }
+        }
+    }
+
+    MediaMenu { id: mediaMenu }
+
+    SettingsDialog { id: settingsDialog }
+
+    FolderDialog {
+        id: folderDialog
+        title: qsTr("Open Folder")
+        onAccepted: Viewer.openUrl(selectedFolder)
     }
 }

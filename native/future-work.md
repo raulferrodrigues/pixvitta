@@ -3,9 +3,8 @@
 What is known to be missing or wrong in the native app as built so far. Each
 entry records the problem and the proposed direction, so it can be picked up
 without repeating the investigation. Steps of
-[the plan](../docs/native-app-plan.md#order) that have not been started (the
-macOS UI, web sources, downloads, thumbnails, packaging, updates) are not
-repeated here.
+[the plan](../docs/native-app-plan.md#order) that have not been started (web
+sources, downloads, packaging, updates) are not repeated here.
 
 Remove an entry when it is done.
 
@@ -21,21 +20,28 @@ audio-only `.ogg` is listed and has no picture. An MP4 audio file with a
 generic brand (`isom`, `mp42`) and no extension is listed as video too,
 because the brands can't tell them apart.
 
-## View
+## Both interfaces
 
-### Only the default fit is in the core
+### Parts of the Electron app's interface that are missing
 
-`pv_view_fit` does the Electron app's default, "native or smaller": scaled
-down to fit, never up. The Electron app also has a "Fit window" setting
-(`mediaScaleMode` in `src/shared/settings.ts`) that scales small images up.
+- Mixes, which open several folders as one collection.
+- Interface zoom (Shift+Ctrl+= and Shift+Ctrl+- on Linux).
+- The glow around the media.
+- Translations. On Linux the text is wrapped in `qsTr`, but there are no
+  translation files.
 
-Proposed direction: a mode argument on `pv_view_fit` when settings reach
-the native app.
+## Linux interface
 
-### Scroll layout is not in the core yet
+### Smaller than in the Electron app
 
-The plan puts the item sizes for continuous scroll in the core, with tests,
-next to fitting, zoom and pan.
+- Blur behind menus and dialogs. Qt's blur needs a newer version than 6.4,
+  so they are more opaque instead.
+- Ctrl and the wheel to change the column width in continuous scroll.
+  Ctrl+= and Ctrl+- do it.
+
+### Touchscreens can't scroll or zoom
+
+The gestures are for a mouse or a touchpad.
 
 ## Video
 
@@ -71,11 +77,14 @@ separate process would contain it but is a large change.
 
 ## Not yet seen working
 
+- The Linux interface on Qt 6.4, the oldest version it accepts, and under
+  Wayland. It has only run on Qt 6.10 under X11.
 - VA-API decoding of any kind, zero-copy (Wayland) or `vaapi-copy` (X11).
   Only NVDEC has been seen working, on an NVIDIA card. Under EGL the render
   node reaches libva, which found no VA-API driver on that machine.
-- The core's link line for the C++ standard library on macOS (`c++`) is
-  written and has never been built.
+- The macOS app with a real pointer and trackpad, in full screen, with
+  sound, and opened from the Finder. It has only been driven by events sent
+  to a window off the screen.
 
 ## Deferred: images
 

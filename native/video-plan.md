@@ -99,7 +99,7 @@ that ships, is the one tested.
 - Against: building needs meson (1.3 or newer), ninja, python3, nasm, make
   and the development packages of the system libraries above, even to
   work on images only. Ubuntu 24.04's meson (1.3.2) is new enough.
-- Later: the macOS build needs its own list of system frameworks in the
+- The macOS build has its own list of system frameworks and options in the
   same place (step 5).
 
 ### Bundle the subtitle text stack too
@@ -247,9 +247,13 @@ supported (Ubuntu 24.04), as is usual. The .deb then depends on `libva2`,
    play without a picture, because it was loaded before the render context
    existed; the item now loads a file only once it has one, from the GUI
    thread, since libmpv's render thread may only use the render API.
-5. macOS: the same libraries with VideoToolbox, CoreText for libass instead
-   of fontconfig, and CoreAudio. No DRM, VA-API, PulseAudio, ALSA or
-   fontconfig.
+5. **Done:** macOS: the same libraries with VideoToolbox, CoreText for
+   libass instead of fontconfig, and CoreAudio. No DRM, VA-API, PulseAudio,
+   ALSA or fontconfig. mpv's own macOS window needs its Swift app, so Cocoa
+   is off, and two small changes to mpv's `meson.build` (`MPV_PATCHES` in
+   `core/build_media.rs`) keep VideoToolbox's OpenGL frames and CoreAudio
+   building without it. On an M2 with macOS 27.3 the corpus passes, and
+   H.264 decodes with VideoToolbox in the app.
 6. Player parity, drawn by the app from state the core reports. **Done on
    Linux:** seek, time, volume, mute and J/K/L. Left: "native or smaller"
    sizing (libmpv scales a small video up to the window), and loop and
