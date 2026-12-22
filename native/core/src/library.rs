@@ -268,6 +268,8 @@ impl Library {
         let folder = collection.folder().and_then(|folder| folder.location.to_str().ok());
         let options = self.scan_options(folder);
         let members = match collection.only() {
+            // No site is asked for a page either.
+            Some(source) if only_folders && is_address(source_path(source)) => collection.members.clone(),
             Some(source) => vec![self.load_again(source, options)?.into()],
             None => self.load_members(&collection.members, options, only_folders)?,
         };
@@ -699,6 +701,11 @@ mod tests {
         assert_eq!((mix.count(), mix.members[0].error.is_some()), (3, true));
         std::fs::remove_dir_all(fixture.0.join("two")).unwrap();
         assert!(library.reload(&mix, 0, false).is_err());
+
+        // A page is not a folder, also when it is the only source.
+        let page = Collection::alone(Source::missing(c"https://nhentai.net/g/1/".into(), c"".into()));
+        assert!(library.reload(&page, 0, false).is_err());
+        assert!(library.reload(&page, 0, true).is_ok());
 
         library.show(&mix.without(0, 0));
         assert_eq!(titles(&library), ["two", "one"]);
