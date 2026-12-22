@@ -51,7 +51,7 @@ public:
     explicit Updates(QObject *parent = nullptr);
 
     State state() const { return m_state; }
-    QString version() const { return m_version; }
+    QString version() const;
     int percent() const { return m_percent; }
     QString problem() const { return m_problem; }
     bool pending() const { return m_state == Available || m_state == Installed; }
@@ -71,7 +71,14 @@ private slots:
     void propertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
 
 private:
+    // Looks at what the system knows, without telling the user of problems.
     void look();
+    // Has the system read its repositories again, and looks at what it found.
+    void refresh();
+    // Installs what was found.
+    void update();
+    // Puts the update the system knows in `m_found`, or nothing.
+    void find(std::function<void(bool)> then);
     // Runs a method in a new transaction, and `then` with whether it worked.
     // One runs at a time.
     void run(const QString &method, const QVariantList &arguments, std::function<void(bool)> then);
@@ -80,7 +87,6 @@ private:
     void set(State state, const QString &problem = {});
 
     State m_state = Idle;
-    QString m_version;
     QString m_problem;
     int m_percent = 0;
     QTimer m_timer;
@@ -89,6 +95,9 @@ private:
     std::function<void(bool)> m_then;
     QString m_transaction;
     QString m_error;
-    // The update of the app's package, as PackageKit names it.
+    // The update of the app's package, as PackageKit names it:
+    // name;version;architecture;repository. The one the last look found, and
+    // the one that a running look has seen.
     QString m_found;
+    QString m_seen;
 };

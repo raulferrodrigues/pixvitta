@@ -58,14 +58,28 @@ Updates::Updates(QObject *parent)
 
 void Updates::look()
 {
-    if (m_then || pending())
+    if (m_then || m_state == Installed)
         return;
-    m_found.clear();
-    run(QStringLiteral("GetUpdates"), {filterNone}, [this](bool succeeded) {
-        if (succeeded && !m_found.isEmpty())
-            set(Available);
-        else if (m_state == Checking)
-            set(succeeded ? UpToDate : Idle, m_error);
+    find([this, before = m_found](bool succeeded) {
+        // The user may have asked for a step meanwhile, which waited for this.
+        if (m_state == Checking)
+            refresh();
+        else if (m_state == Installing && m_found.isEmpty())
+            set(UpToDate);
+        else if (m_state == Installing)
+            update();
+        else if (succeeded && m_found != before)
+            set(m_found.isEmpty() ? Idle : Available);
+    });
+}
+
+void Updates::find(std::function<void(bool)> then)
+{
+    m_seen.clear();
+    run(QStringLiteral("GetUpdates"), {filterNone}, [this, then = std::move(then)](bool succeeded) {
+        if (succeeded)
+            m_found = m_seen;
+        then(succeeded);
     });
 }
 
@@ -74,25 +88,50 @@ void Updates::check()
     if (m_state != Idle && m_state != UpToDate)
         return;
     set(Checking);
-    // A look that runs already answers this one too, if from older lists.
-    if (m_then)
-        return;
-    run(QStringLiteral("RefreshCache"), {false}, [this](bool succeeded) {
-        if (succeeded)
-            look();
-        else
-            set(Idle, m_error);
+    if (!m_then)
+        refresh();
+}
+
+void Updates::refresh()
+{
+    run(QStringLiteral("RefreshCache"), {false}, [this](bool refreshed) {
+        // It fails when any of the system's repositories does, and the app's
+        // may still have been read.
+        find([this, refreshed, problem = m_error](bool succeeded) {
+            if (succeeded && !m_found.isEmpty())
+                set(Available);
+            else if (refreshed && succeeded)
+                set(UpToDate);
+            else
+                set(Idle, refreshed ? m_error : problem);
+        });
     });
 }
 
 void Updates::install()
 {
-    if (m_state != Available || m_then)
+    if (m_state != Available)
         return;
     m_percent = 0;
     set(Installing);
-    run(QStringLiteral("UpdatePackages"), {onlyTrusted, QStringList(m_found)},
-        [this](bool succeeded) { set(succeeded ? Installed : Available, m_error); });
+    if (!m_then)
+        update();
+}
+
+void Updates::update()
+{
+    m_percent = 0;
+    run(QStringLiteral("UpdatePackages"), {onlyTrusted, QStringList(m_found)}, [this](bool succeeded) {
+        if (succeeded)
+            return set(Installed);
+        // The system may know a newer version by now, and that one no longer.
+        find([this, tried = m_found, problem = m_error](bool) {
+            if (m_found.isEmpty())
+                set(UpToDate);
+            else
+                set(Available, m_found == tried ? problem : QString());
+        });
+    });
 }
 
 void Updates::restart()
@@ -149,14 +188,15 @@ void Updates::listen(bool on)
         SLOT(propertiesChanged(QString, QVariantMap, QStringList)));
 }
 
+QString Updates::version() const
+{
+    return m_found.section(QLatin1Char(';'), 1, 1).replace(QLatin1Char('~'), QLatin1Char('-'));
+}
+
 void Updates::package(uint, const QString &id, const QString &)
 {
-    // name;version;architecture;repository
-    const QStringList parts = id.split(QLatin1Char(';'));
-    if (m_state == Installing || parts.value(0) != QLatin1String(PIXVITTA_ID))
-        return;
-    m_found = id;
-    m_version = parts.value(1).replace(QLatin1Char('~'), QLatin1Char('-'));
+    if (id.section(QLatin1Char(';'), 0, 0) == QLatin1String(PIXVITTA_ID))
+        m_seen = id;
 }
 
 void Updates::errorCode(uint, const QString &details)
