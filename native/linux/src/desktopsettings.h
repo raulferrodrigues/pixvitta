@@ -5,7 +5,9 @@
 #include <QtQml/qqmlregistration.h>
 
 // What the user has set for the whole desktop, read from its settings portal
-// and followed as it changes. Without a portal it is the defaults.
+// and followed as it changes. Without a portal it is the defaults, and so is
+// what the portal doesn't pass on: Cinnamon's and XFCE's portals leave out
+// their own switch for animations.
 class DesktopSettings : public QObject
 {
     Q_OBJECT
