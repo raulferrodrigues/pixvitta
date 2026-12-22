@@ -202,6 +202,9 @@ Item {
 
         MouseArea {
             id: mouse
+
+            property bool touch: false
+
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             hoverEnabled: true
@@ -212,9 +215,11 @@ Item {
                 else if (!scroll.caught)
                     Viewer.index = tile.index
             }
-            // A finger held still has no other button.
+            // A finger held still has no other button. Only the press tells it
+            // from a mouse.
+            onPressed: (event) => touch = event.source !== Qt.MouseEventNotSynthesized
             onPressAndHold: (event) => {
-                event.accepted = event.source !== Qt.MouseEventNotSynthesized
+                event.accepted = touch
                 if (event.accepted)
                     Ui.menuWanted(tile.mediaId, tile.isVideo, tile)
             }
