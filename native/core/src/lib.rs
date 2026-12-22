@@ -1124,6 +1124,16 @@ pub unsafe extern "C" fn pv_scroll_item_at(scroll: *const PvScroll, y: f64) -> u
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn pv_scroll_hold(scroll: *const PvScroll, y: f64, height: f64, current: usize) -> scroll::Place {
+    scroll.as_ref().map_or_else(scroll::Place::default, |scroll| scroll.0.hold(y, height, current))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_scroll_held(scroll: *const PvScroll, place: scroll::Place) -> f64 {
+    scroll.as_ref().map_or(0.0, |scroll| scroll.0.held(place))
+}
+
+#[no_mangle]
 pub extern "C" fn pv_scroll_step_column(column: f64, steps: c_int) -> f64 {
     scroll::step_column(column, steps)
 }

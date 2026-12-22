@@ -12,6 +12,18 @@ const IMAGE_ASPECT: f64 = 1.42;
 const VIDEO_ASPECT: f64 = 9.0 / 16.0;
 /// How narrow the column gets, as a part of the view's width.
 const MIN_COLUMN: f64 = 0.3;
+/// The part of the view's height where the apps look for the current item.
+const CURRENT_LINE: f64 = 0.4;
+
+/// What stays where it is on screen when the layout changes: a line of an
+/// item, `part` of the way down it and `offset` below the top of the view.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Place {
+    index: usize,
+    part: f64,
+    offset: f64,
+}
 
 struct Item {
     kind: Kind,
@@ -102,6 +114,23 @@ impl Scroll {
     pub fn item_at(&self, y: f64) -> usize {
         self.tops.partition_point(|&top| top <= y).saturating_sub(1).min(self.items.len().saturating_sub(1))
     }
+
+    /// The place to hold in a view of that height, scrolled to `y`. It is in
+    /// the current item, if any of it shows, so that stays on screen.
+    pub fn hold(&self, y: f64, height: f64, current: usize) -> Place {
+        let line = y + height * CURRENT_LINE;
+        let shows = |item: &Rect| item.y < y + height && item.y + item.height > y;
+        let index = if shows(&self.item(current)) { current } else { self.item_at(line) };
+        let item = self.item(index);
+        let line = line.max(item.y).min(item.y + item.height);
+        Place { index, part: if item.height > 0.0 { (line - item.y) / item.height } else { 0.0 }, offset: line - y }
+    }
+
+    /// Where to scroll to for a place to be back where it was.
+    pub fn held(&self, place: Place) -> f64 {
+        let item = self.item(place.index);
+        item.y + place.part * item.height - place.offset
+    }
 }
 
 /// The column width after `steps` keyboard steps wider (narrower if
@@ -178,5 +207,24 @@ mod tests {
         assert_eq!(step_column(1.0, 1), 1.0);
         assert_eq!(step_column(1.0, -1), 1.0 / 1.35);
         assert_eq!(step_column(0.31, -1), 0.3);
+    }
+
+    #[test]
+    fn the_current_item_stays_on_screen_in_a_wider_column() {
+        let mut scroll = Scroll::new((0..9).map(|_| (Kind::Image, Some(size(3000.0, 2000.0)))));
+        for y in [0.0, 240.0, 500.0, 700.0] {
+            scroll.set_view(1200.0, 0.3, MediaSize::NativeOrSmaller);
+            let current = scroll.item_at(y + 320.0);
+            let place = scroll.hold(y, 800.0, current);
+            assert!((scroll.held(place) - y).abs() < 1e-9);
+            scroll.set_view(1200.0, 1.0, MediaSize::NativeOrSmaller);
+            assert_eq!(scroll.item_at(scroll.held(place) + 320.0), current);
+        }
+        // Near an end it isn't at that line, but it still shows.
+        scroll.set_view(1200.0, 0.3, MediaSize::NativeOrSmaller);
+        let place = scroll.hold(0.0, 800.0, 0);
+        scroll.set_view(1200.0, 1.0, MediaSize::NativeOrSmaller);
+        let y = scroll.held(place).max(0.0);
+        assert!(scroll.item(0).y + scroll.item(0).height > y + 200.0);
     }
 }

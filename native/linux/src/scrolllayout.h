@@ -102,8 +102,7 @@ private:
     // The file at the top of the view and the part of it above, while the
     // layout changes.
     bool m_holding = false;
-    int m_heldIndex = 0;
-    qreal m_heldPart = 0;
+    pv_scroll_place m_held{};
     // The files that are rows: from the first, up to but not the end.
     int m_first = 0;
     int m_end = 0;

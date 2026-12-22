@@ -134,9 +134,7 @@ void ScrollLayout::holdPlace()
     if (m_holding)
         return;
     m_holding = true;
-    m_heldIndex = int(pv_scroll_item_at(m_scroll, m_y + gap));
-    const QRectF rect = rectOf(m_heldIndex);
-    m_heldPart = rect.height() > 0 ? (m_y + gap - rect.top()) / rect.height() : 0;
+    m_held = pv_scroll_hold(m_scroll, m_y, m_viewHeight, size_t(m_current));
 }
 
 void ScrollLayout::restorePlace()
@@ -144,8 +142,7 @@ void ScrollLayout::restorePlace()
     if (!m_holding)
         return;
     m_holding = false;
-    const QRectF held = rectOf(m_heldIndex);
-    const qreal y = m_pinned ? topOf(m_current) : held.top() - gap + m_heldPart * held.height();
+    const qreal y = m_pinned ? topOf(m_current) : pv_scroll_held(m_scroll, m_held);
     const qreal before = m_y;
     m_y = qBound(0.0, y, maxY());
     updateRows();

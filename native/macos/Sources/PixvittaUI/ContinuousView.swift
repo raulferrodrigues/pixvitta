@@ -194,19 +194,16 @@ final class ContinuousView: NSScrollView {
         keepingPlace { super.setFrameSize(newSize) }
     }
 
-    /// Makes a change to the layout, and scrolls so that what is on screen
-    /// stays there.
+    /// Makes a change to the layout, and scrolls so that the current file
+    /// stays on screen.
     private func keepingPlace(_ change: () -> Void) {
-        let held = pv_scroll_item_at(places, y + Self.gap)
-        let before = rect(of: held)
-        let heldPart = before.height > 0 ? (y + Self.gap - before.minY) / before.height : 0
+        let held = pv_scroll_hold(places, y, visibleHeight, current)
         adjusting = true
         change()
         pv_scroll_set_view(places, bounds.width, part, mediaSize.rawValue)
         column.setFrameSize(CGSize(width: bounds.width, height: max(pv_scroll_height(places), visibleHeight)))
         adjusting = false
-        let after = rect(of: held)
-        scroll(toY: pinned ? rect(of: current).minY - Self.gap : after.minY - Self.gap + heldPart * after.height)
+        scroll(toY: pinned ? rect(of: current).minY - Self.gap : pv_scroll_held(places, held))
         updateRows()
         onMove?()
     }
