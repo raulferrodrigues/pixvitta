@@ -80,6 +80,7 @@ Rectangle {
                     verticalCenter: parent.verticalCenter
                 }
                 text: row.name
+                textFormat: Text.PlainText
                 color: Theme.muted
                 font.pixelSize: 11
                 elide: Text.ElideRight
