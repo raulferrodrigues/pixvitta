@@ -131,7 +131,8 @@ core.
 
 ## Open questions
 
-None right now.
+The choices left for the user are at the end of
+[`native/parity.md`](../native/parity.md#for-the-user-to-choose).
 
 ## Deferred
 
