@@ -123,3 +123,12 @@ Installed Electron apps look for `latest-linux.yml` or `nightly-linux.yml` in a
 release and only find the native app through it. Those releases need one that
 lists the new `.deb`. There is no native AppImage, so decide first what the
 people who use the Electron one should get.
+
+## The native macOS package
+
+Not published yet either. The **Native macOS Package** workflow
+(`.github/workflows/native-macos-package.yml`) builds a DMG for Apple Silicon and
+keeps it with the run; `native/macos/package.sh` builds it by hand. It is ad-hoc
+signed, as the Electron app's is, so macOS warns about it when it is first
+opened. The app in it has the Electron app's name and bundle ID, and takes its
+place in Applications.
