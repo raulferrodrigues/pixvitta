@@ -8,10 +8,9 @@
 
 use crate::sniff::{self, Format};
 use image::codecs::gif::GifDecoder;
-use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::metadata::Orientation;
-use image::{AnimationDecoder, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader, Limits};
+use image::{AnimationDecoder, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
@@ -248,11 +247,11 @@ impl Playback {
                 (look(&mut decoder), decoder.into_frames())
             }
             ImageFormat::Png => {
-                let mut decoder = PngDecoder::with_limits(file, Limits::default())?;
-                if !decoder.is_apng()? {
+                let Some(frames) = crate::apng::open(file)? else {
                     return Ok(None);
-                }
-                (look(&mut decoder), decoder.apng()?.into_frames())
+                };
+                let srgb = frames.icc_profile().and_then(srgb_transform);
+                ((frames.orientation(), srgb), Frames::new(Box::new(frames)))
             }
             _ => {
                 let mut decoder = WebPDecoder::new(file)?;

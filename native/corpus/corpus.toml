@@ -95,6 +95,16 @@ frames = [100, 200, 300]
 frame_references = ["pattern.png", "pattern-mirrored.png", "pattern-flipped.png"]
 note = "the still is not one of the frames"
 
+[[sample]]
+file = "png/animated-parts.png"
+width = 96
+height = 64
+reference = "pattern.png"
+max_error = 0.5
+frames = [100, 200, 300, 400, 500]
+frame_references = ["pattern.png", "pattern.png", "pattern-flipped.png", "pattern-mirrored.png", "pattern-alpha.png"]
+note = "16-bit and interlaced; frames that are part of the picture, are cleared and are put back"
+
 # GIF
 [[sample]]
 file = "gif/static.gif"

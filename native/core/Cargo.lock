@@ -1617,6 +1617,7 @@ dependencies = [
  "jxl-oxide",
  "liblzma",
  "moxcms",
+ "png",
  "rav1d",
  "reqwest",
  "resvg",
