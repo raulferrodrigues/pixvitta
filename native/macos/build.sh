@@ -11,7 +11,8 @@
 #                     update-key.txt. Without either it doesn't look for any
 #   PIXVITTA_IDENTITY the certificate in the keychain to sign with, such as
 #                     "Developer ID Application". Without it the app is ad-hoc
-#                     signed, so another Mac warns about it
+#                     signed. Another Mac warns about it either way, until
+#                     notarize.sh had its DMG notarized
 set -euo pipefail
 cd "$(dirname "$0")"
 

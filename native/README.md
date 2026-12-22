@@ -177,7 +177,7 @@ the web at the same time. There is no Nightly for macOS. The version is the one 
 
 The first build takes about 10 minutes on an M2, half of it Swift preparing
 the system's own modules. The app is ad-hoc signed, so another Mac warns about
-it, unless `PIXVITTA_IDENTITY` names a certificate; `docs/releasing.md` has more.
+it. `docs/releasing.md` says how to sign and notarize it.
 It opens folders, images and videos from the Finder too (Open With), and
 `Contents/MacOS/Pixvitta <path>` opens one from a terminal.
 

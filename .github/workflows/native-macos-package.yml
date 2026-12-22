@@ -66,7 +66,8 @@ jobs:
             native/core/target
           key: native-macos-${{ hashFiles('native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
 
-      # In a keychain of its own. Without one the app is signed ad hoc.
+      # In a keychain of its own. The build signs the app, so what it runs could
+      # sign with it too.
       - name: Import the signing certificate
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -94,8 +95,8 @@ jobs:
           PIXVITTA_VERSION: ${{ inputs.version }}
         run: native/macos/package.sh
 
-      # This and the next by themselves, so that nothing the build runs gets to
-      # see the password or the key.
+      # This and the next by themselves, so that the build isn't handed the
+      # password or the key. It could still change the scripts they run.
       - name: Notarize
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
