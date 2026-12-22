@@ -37,7 +37,7 @@ Grid {
                 { label: qsTr("Scroll a page"), combos: [["PgUp"], ["PgDn"], [qsTr("Space")]] },
                 { label: qsTr("Scroll back a page"), combos: [["Shift", qsTr("Space")]] },
                 { label: qsTr("Jump to start or end"), combos: [["Home"], ["End"]] },
-                { label: qsTr("Column width"), combos: [["Ctrl", "="], ["Ctrl", "-"]] }
+                { label: qsTr("Column width"), combos: [["Ctrl", "="], ["Ctrl", "-"], ["Ctrl", qsTr("Scroll")]] }
             ]
         }, {
             title: qsTr("App"),
