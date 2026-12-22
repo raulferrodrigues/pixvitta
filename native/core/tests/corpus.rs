@@ -13,9 +13,9 @@ use std::process::ExitCode;
 use std::ptr;
 
 use pixvitta_core::{
-    pv_animation_next_frame, pv_animation_open, pv_animation_release, pv_folder_count, pv_folder_kind, pv_folder_path,
-    pv_folder_release, pv_image_decode, pv_image_release, pv_library_close, pv_library_open, pv_library_scan,
-    pv_video_first_frame, PvAnimation, PvFolder, PvImage, PV_OK,
+    pv_animation_next_frame, pv_animation_open, pv_animation_release, pv_collection_count, pv_collection_kind,
+    pv_collection_path, pv_collection_release, pv_image_decode, pv_image_release, pv_library_close, pv_library_open, pv_library_load,
+    pv_video_first_frame, PvAnimation, PvCollection, PvImage, PV_OK,
 };
 
 fn corpus() -> PathBuf {
@@ -268,25 +268,25 @@ fn check_scan(entries: &[toml::Value]) -> Vec<String> {
     let mut listed = Vec::new();
     unsafe {
         let path = CString::new(folder.clone().into_os_string().into_encoded_bytes()).unwrap();
-        let mut handle: *mut PvFolder = ptr::null_mut();
+        let mut handle: *mut PvCollection = ptr::null_mut();
         let library = pv_library_open(ptr::null());
-        let status = pv_library_scan(library, path.as_ptr(), &mut handle);
+        let status = pv_library_load(library, path.as_ptr(), &mut handle);
         pv_library_close(library);
         if status != PV_OK {
             println!("FAIL      scan/: does not open (error {status})");
             return vec!["scan/".into()];
         }
-        for index in 0..pv_folder_count(handle) {
-            let path = Path::new(CStr::from_ptr(pv_folder_path(handle, index)).to_str().unwrap());
+        for index in 0..pv_collection_count(handle) {
+            let path = Path::new(CStr::from_ptr(pv_collection_path(handle, index)).to_str().unwrap());
             let name = path.file_name().unwrap().to_str().unwrap().to_string();
-            let kind = match pv_folder_kind(handle, index) {
+            let kind = match pv_collection_kind(handle, index) {
                 1 => "image",
                 2 => "video",
                 _ => "unknown",
             };
             listed.push((format!("scan/{name}"), kind));
         }
-        pv_folder_release(handle);
+        pv_collection_release(handle);
     }
 
     let mut problems = Vec::new();

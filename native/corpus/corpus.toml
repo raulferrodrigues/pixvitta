@@ -18,7 +18,7 @@
 # [[scan]] fields:
 #   file              path under samples/; all are in scan/, the folder
 #                     that is listed
-#   kind              "image" or "video" as pv_folder_kind reports it, or
+#   kind              "image" or "video" as pv_collection_kind reports it, or
 #                     "none" if it must not be listed
 #   note              as for [[sample]]
 
@@ -374,7 +374,7 @@ width = 320
 height = 240
 duration = 2
 
-# Folder scan: samples/scan/ is listed through pv_folder_open, and the
+# Folder scan: samples/scan/ is listed through pv_library_load, and the
 # listing must match these entries. Every file in it has one.
 [[scan]]
 file = "scan/png"

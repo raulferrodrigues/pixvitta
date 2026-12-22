@@ -1,6 +1,6 @@
 import AppKit
 
-/// The thumbnails of the open folder in a row or a column. Clicking one shows
+/// The thumbnails of the open collection in a row or a column. Clicking one shows
 /// that file, and the one being shown scrolls into view.
 @MainActor
 final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
@@ -9,7 +9,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     private let scroll = NSScrollView()
     private let grid = StripCollectionView()
     private let flow = NSCollectionViewFlowLayout()
-    private var folder: Folder?
+    private var collection: Collection?
     private var selected = -1
 
     init(viewer: Viewer, axis: NSUserInterfaceLayoutOrientation) {
@@ -53,9 +53,9 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     }
 
     private func update() {
-        let (folder, index) = (viewer.folder, viewer.index)
-        if folder !== self.folder {
-            self.folder = folder
+        let (collection, index) = (viewer.collection, viewer.index)
+        if collection !== self.collection {
+            self.collection = collection
             selected = index
             grid.reloadData()
             grid.layoutSubtreeIfNeeded()
@@ -72,7 +72,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     /// Brings a thumbnail to the middle, unless it is all in view with the
     /// ones next to it.
     private func reveal(_ index: Int, animated: Bool) {
-        guard let folder, index >= 0, index < folder.count,
+        guard let collection, index >= 0, index < collection.count,
               let frame = flow.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame
         else { return }
         let position: NSCollectionView.ScrollPosition = axis == .vertical ? .centeredVertically : .centeredHorizontally
@@ -88,14 +88,14 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        folder?.count ?? 0
+        collection?.count ?? 0
     }
 
     func collectionView(_ collectionView: NSCollectionView,
                         itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: StripItem.identifier, for: indexPath)
-        if let item = item as? StripItem, let folder, let file = folder.file(at: indexPath.item) {
-            item.show(file, isVideo: folder.isListedVideo(at: indexPath.item), from: viewer.thumbnailer)
+        if let item = item as? StripItem, let collection, let file = collection.item(at: indexPath.item) {
+            item.show(file, isVideo: collection.isListedVideo(at: indexPath.item), from: viewer.thumbnailer)
             item.isCurrent = indexPath.item == selected
         }
         return item
@@ -128,7 +128,7 @@ private final class StripItem: NSCollectionViewItem {
     private let badge = NSImageView()
     /// Stands in for a picture that can't be made.
     private let placeholder = NSImageView()
-    private var file: MediaFile?
+    private var file: MediaItem?
     private var job: Operation?
 
     var isCurrent = false {
@@ -175,7 +175,7 @@ private final class StripItem: NSCollectionViewItem {
         view = tile
     }
 
-    func show(_ file: MediaFile, isVideo: Bool, from thumbnailer: Thumbnailer) {
+    func show(_ file: MediaItem, isVideo: Bool, from thumbnailer: Thumbnailer) {
         guard file != self.file else { return }
         self.file = file
         job?.cancel()
@@ -202,7 +202,7 @@ private final class StripItem: NSCollectionViewItem {
         setPicture(nil)
     }
 
-    private func loaded(_ thumbnail: Picture?, for file: MediaFile) {
+    private func loaded(_ thumbnail: Picture?, for file: MediaItem) {
         guard file == self.file else { return }
         placeholder.isHidden = thumbnail != nil
         setPicture(thumbnail?.image)

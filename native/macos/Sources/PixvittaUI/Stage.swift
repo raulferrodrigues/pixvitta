@@ -24,7 +24,7 @@ enum Key {
     }
 }
 
-/// The open folder's media, one file at a time or as a column, with the
+/// The open collection's media, one file at a time or as a column, with the
 /// controls that float over it. It also takes the keys, the gestures and the
 /// drops.
 @MainActor
@@ -32,7 +32,7 @@ final class Stage: NSView {
     /// Hears whether the window's own controls should show.
     var onToolbarShown: ((Bool) -> Void)?
     /// Makes the menu for a file.
-    var fileMenu: ((MediaFile, _ isVideo: Bool) -> NSMenu)?
+    var fileMenu: ((MediaItem, _ isVideo: Bool) -> NSMenu)?
 
     private let viewer: Viewer
     private let player: Player
@@ -58,7 +58,7 @@ final class Stage: NSView {
     private var flashTimer: Timer?
     private var spinnerTimer: Timer?
     private var busy = false
-    private var shownFile: MediaFile?
+    private var shownFile: MediaItem?
     /// The mouse went down here, and hasn't moved or been let go since.
     private var pressed: CGPoint?
     private var panning = false
@@ -120,7 +120,7 @@ final class Stage: NSView {
         picture.isHidden = continuous
         column.isHidden = !continuous
         column.mediaSize = settings.size
-        column.show(continuous ? viewer.folder : nil, at: viewer.index)
+        column.show(continuous ? viewer.collection : nil, at: viewer.index)
         placeVideo()
 
         player.setVolume(settings.video_volume)
@@ -203,7 +203,7 @@ final class Stage: NSView {
 
     private func updateOverlays() {
         let hides = viewer.settings.auto_hide_controls
-        let (hasFiles, opened) = (viewer.count > 0, viewer.folder != nil)
+        let (hasFiles, opened) = (viewer.count > 0, viewer.collection != nil)
         start.setShown(!opened && !viewer.loading)
         message.setShown(opened && (!hasFiles || failed))
         let sides = immersive && hasFiles
@@ -370,11 +370,11 @@ final class Stage: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard let folder = viewer.folder, viewer.count > 0 else { return nil }
+        guard let collection = viewer.collection, viewer.count > 0 else { return nil }
         let point = column.convert(event.locationInWindow, from: nil)
-        guard let index = continuous ? column.file(at: point) : viewer.index, let file = folder.file(at: index)
+        guard let index = continuous ? column.file(at: point) : viewer.index, let file = collection.item(at: index)
         else { return nil }
-        return fileMenu?(file, folder.isVideo(at: index))
+        return fileMenu?(file, collection.isVideo(at: index))
     }
 
     override func scrollWheel(with event: NSEvent) {

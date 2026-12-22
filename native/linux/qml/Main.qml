@@ -11,7 +11,7 @@ Window {
     minimumHeight: 480
     visible: true
     color: Theme.background
-    title: Viewer.currentName || Viewer.folderName
+    title: Viewer.currentName || Viewer.title
     visibility: Ui.fullscreen ? Window.FullScreen : Window.AutomaticVisibility
     // The window manager can leave fullscreen too.
     onVisibilityChanged: Ui.fullscreen = visibility === Window.FullScreen
@@ -32,6 +32,12 @@ Window {
             else
                 mediaMenu.popup()
         }
+    }
+
+    // Its file may not be in the new collection.
+    Connections {
+        target: Viewer
+        function onCollectionChanged() { mediaMenu.close() }
     }
 
     // Keys come here from whatever has the focus, unless that used them.
@@ -120,7 +126,7 @@ Window {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("No images or videos in “%1”.").arg(Viewer.folderName)
+                text: qsTr("No images or videos in “%1”.").arg(Viewer.title)
                 color: Theme.state
                 font.pixelSize: 16
             }

@@ -194,7 +194,7 @@ struct StageMessage: View {
             ContentUnavailableView {
                 Label("No Images or Videos", systemImage: "photo.on.rectangle.angled")
             } description: {
-                Text("There is nothing to show in “\(viewer.folder?.name ?? "")”.")
+                Text("There is nothing to show in “\(viewer.collection?.title ?? "")”.")
             } actions: {
                 Button("Open Folder…") { NSApp.sendAction(#selector(Commands.openFolder), to: nil, from: nil) }
                     .buttonStyle(.glass)

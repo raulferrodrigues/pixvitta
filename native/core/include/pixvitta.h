@@ -3,7 +3,7 @@
  *
  * Two rules, taken from libmpv:
  * - The core owns every buffer it hands out. Give each one back with its
- *   release call (pv_folder_release, pv_image_release, ...).
+ *   release call (pv_collection_release, pv_image_release, ...).
  * - The core never calls into the UI from its own threads, except for the
  *   one wake-up callback set with pv_player_set_wakeup_callback.
  *
@@ -85,7 +85,7 @@ typedef struct pv_settings {
 } pv_settings;
 
 typedef struct pv_library pv_library;
-typedef struct pv_folder pv_folder;
+typedef struct pv_collection pv_collection;
 
 /* Reads the library from the app's configuration folder, which need not
  * exist. Whatever is missing or damaged there has its default. NULL keeps
@@ -102,24 +102,25 @@ int pv_library_save(pv_library *library);
 void pv_library_settings(const pv_library *library, pv_settings *out);
 /* Takes on the settings that differ from the ones in effect. File order,
  * layout, media size and view mode are also remembered by the open folder.
- * Changing how files are listed doesn't change the open pv_folder: call
- * pv_library_rescan. */
+ * Changing how files are listed doesn't change the open collection: call
+ * pv_library_reload. */
 int pv_library_change_settings(pv_library *library, const pv_settings *settings);
 
-/* Lists the media files at the top level of a folder, in the order that
- * folder remembers. The path may also be a file: its folder is listed, with
+/* Loads the media files at the top level of a folder, in the order that
+ * folder remembers. The path may also be a file: its folder is loaded, with
  * the file selected. It changes nothing in the library, so it can run on any
  * thread, and its result can be dropped; pass it to pv_library_show to open
  * it. PV_ERROR_NOT_FOUND if the path doesn't exist, PV_ERROR_UNSUPPORTED for
  * a file that is not an image or a video. */
-int pv_library_scan(const pv_library *library, const char *path, pv_folder **out);
-/* Lists an open folder again, with the settings now in effect. The file at
- * `index` stays selected, or the one that takes its place if it is gone. */
-int pv_library_rescan(const pv_library *library, const pv_folder *folder, size_t index,
-                      pv_folder **out);
-/* Makes a scanned folder the open one: its settings take effect, and it
- * becomes the most recent folder. The library doesn't keep the pointer. */
-void pv_library_show(pv_library *library, const pv_folder *folder);
+int pv_library_load(const pv_library *library, const char *path, pv_collection **out);
+/* Loads the open collection again, with the settings now in effect. The item
+ * at `index` stays selected, or the one that takes its place if it is
+ * gone. */
+int pv_library_reload(const pv_library *library, const pv_collection *collection, size_t index,
+                      pv_collection **out);
+/* Makes a loaded collection the open one: its folder's settings take effect,
+ * and it becomes the most recent. The library doesn't keep the pointer. */
+void pv_library_show(pv_library *library, const pv_collection *collection);
 
 /* The folders opened before, newest first. */
 size_t pv_library_recent_count(const pv_library *library);
@@ -127,32 +128,44 @@ size_t pv_library_recent_count(const pv_library *library);
 const char *pv_library_recent_path(const pv_library *library, size_t index);
 void pv_library_forget_recent(pv_library *library, size_t index);
 
-/* Folders ---------------------------------------------------------------- */
+/* Collections ------------------------------------------------------------ */
 
 typedef enum pv_media_kind {
     PV_MEDIA_IMAGE = 1,
     PV_MEDIA_VIDEO = 2,
 } pv_media_kind;
 
-/* A pv_folder is a snapshot from pv_library_scan or pv_library_rescan; it
- * does not follow changes on disk. All calls are safe from any thread. */
+/* A pv_collection is a snapshot of the media items of a source, from
+ * pv_library_load or pv_library_reload; it does not follow changes there.
+ * All calls are safe from any thread. Strings belong to the collection, and
+ * are NULL out of range. */
 
-/* The folder's absolute path. */
-const char *pv_folder_location(const pv_folder *folder);
-size_t pv_folder_count(const pv_folder *folder);
-/* The file to show first. 0 in an empty folder. */
-size_t pv_folder_selected(const pv_folder *folder);
-/* Owned by the folder; valid until pv_folder_release. NULL out of range. */
-const char *pv_folder_path(const pv_folder *folder, size_t index);
-/* Differs between versions of a file with the same path. */
-uint64_t pv_folder_stamp(const pv_folder *folder, size_t index);
-/* A pv_media_kind, or 0 out of range. The first call for an entry may
- * read its header. Unambiguous content takes precedence over the extension.
- * Call when about to show a file. */
-int pv_folder_kind(const pv_folder *folder, size_t index);
+/* Where it is from: the folder's absolute path. */
+const char *pv_collection_location(const pv_collection *collection);
+/* What to call it, in UTF-8. */
+const char *pv_collection_title(const pv_collection *collection);
+size_t pv_collection_count(const pv_collection *collection);
+/* The item to show first. 0 in an empty collection. */
+size_t pv_collection_selected(const pv_collection *collection);
+/* Names an item while the app runs, also after a reload. An item whose file
+ * has changed has another ID. 0 out of range. */
+uint64_t pv_collection_id(const pv_collection *collection, size_t index);
+/* The index of the item with an ID, or -1. */
+ptrdiff_t pv_collection_find(const pv_collection *collection, uint64_t id);
+/* Where an item of a collection loaded earlier is in this one, also if its
+ * file has changed since. -1 if it isn't there. */
+ptrdiff_t pv_collection_find_same(const pv_collection *collection, const pv_collection *before, size_t index);
+/* What to call an item, in UTF-8. */
+const char *pv_collection_name(const pv_collection *collection, size_t index);
+/* Where an item's file is. */
+const char *pv_collection_path(const pv_collection *collection, size_t index);
+/* A pv_media_kind, or 0 out of range. The first call for an item may
+ * read its file's header. Unambiguous content takes precedence over the
+ * extension. Call when about to show an item. */
+int pv_collection_kind(const pv_collection *collection, size_t index);
 /* The kind as far as it is known without reading the file. For lists. */
-int pv_folder_listed_kind(const pv_folder *folder, size_t index);
-void pv_folder_release(pv_folder *folder);
+int pv_collection_listed_kind(const pv_collection *collection, size_t index);
+void pv_collection_release(pv_collection *collection);
 
 /* Images ----------------------------------------------------------------- */
 
@@ -284,14 +297,14 @@ double pv_view_touchpad_zoom_factor(double pixels);
 
 /* Continuous scroll ------------------------------------------------------ */
 
-/* Lays a folder's items out in one column, one under another, for a view
+/* Lays a collection's items out in one column, one under another, for a view
  * that scrolls through them. An item's height is a guess until its size is
  * set, so setting one moves the items below it: keep the item on screen in
  * place by moving the scroll position along. One thread at a time. */
 typedef struct pv_scroll pv_scroll;
 
-/* Doesn't keep the folder. NULL makes an empty one. */
-pv_scroll *pv_scroll_create(const pv_folder *folder);
+/* Doesn't keep the collection. NULL makes an empty one. */
+pv_scroll *pv_scroll_create(const pv_collection *collection);
 void pv_scroll_release(pv_scroll *scroll);
 /* `column` is how much of the width the column takes, from 0.3 to 1. */
 void pv_scroll_set_view(pv_scroll *scroll, double width, double column, int media_size);

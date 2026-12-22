@@ -2,9 +2,6 @@
 
 #include "viewer.h"
 
-#include <QFile>
-#include <QFileInfo>
-
 namespace {
 
 // The gap the core leaves between files, kept above one that is gone to.
@@ -19,7 +16,7 @@ ScrollLayout::ScrollLayout(QObject *parent)
     , m_scroll(pv_scroll_create(nullptr))
     , m_mediaSize(Viewer::instance()->settings()->mediaSize())
 {
-    connect(Viewer::instance(), &Viewer::folderChanged, this, &ScrollLayout::readFolder);
+    connect(Viewer::instance(), &Viewer::collectionChanged, this, &ScrollLayout::readCollection);
     connect(Viewer::instance()->settings(), &Settings::changed, this, [this] {
         const int mediaSize = Viewer::instance()->settings()->mediaSize();
         if (mediaSize == m_mediaSize)
@@ -27,7 +24,7 @@ ScrollLayout::ScrollLayout(QObject *parent)
         m_mediaSize = mediaSize;
         readView();
     });
-    readFolder();
+    readCollection();
 }
 
 ScrollLayout::~ScrollLayout()
@@ -36,18 +33,18 @@ ScrollLayout::~ScrollLayout()
 }
 
 // Starts at the viewer's current file.
-void ScrollLayout::readFolder()
+void ScrollLayout::readCollection()
 {
     beginResetModel();
     m_first = m_end = 0;
-    m_folder = Viewer::instance()->folder();
+    m_collection = Viewer::instance()->collection();
     endResetModel();
     pv_scroll_release(m_scroll);
-    m_scroll = pv_scroll_create(m_folder.get());
+    m_scroll = pv_scroll_create(m_collection.get());
     pv_scroll_set_view(m_scroll, m_viewWidth, m_column, m_mediaSize);
     QHash<QString, QSizeF> sizes;
     for (int index = 0; !m_sizes.isEmpty() && index < count(); ++index) {
-        const QString id = mediaId(m_folder, index);
+        const QString id = mediaId(m_collection, index);
         const auto size = m_sizes.constFind(id);
         if (size == m_sizes.constEnd())
             continue;
@@ -107,7 +104,7 @@ void ScrollLayout::setItemSize(int index, const QSizeF &size)
 {
     if (size.isEmpty() || index < 0 || index >= count())
         return;
-    QSizeF &known = m_sizes[mediaId(m_folder, index)];
+    QSizeF &known = m_sizes[mediaId(m_collection, index)];
     if (known == size)
         return;
     known = size;
@@ -255,11 +252,11 @@ QVariant ScrollLayout::data(const QModelIndex &index, int role) const
     case IndexRole:
         return item;
     case MediaIdRole:
-        return mediaId(m_folder, item);
+        return mediaId(m_collection, item);
     case NameRole:
-        return QFileInfo(QFile::decodeName(pv_folder_path(m_folder.get(), size_t(item)))).fileName();
+        return itemName(m_collection, item);
     case IsVideoRole:
-        return pv_folder_kind(m_folder.get(), size_t(item)) == PV_MEDIA_VIDEO;
+        return pv_collection_kind(m_collection.get(), size_t(item)) == PV_MEDIA_VIDEO;
     case RectRole:
         return rectOf(item);
     }

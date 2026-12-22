@@ -7,7 +7,7 @@ import OpenGL.GL3
 /// until the video starts, then filled by it, so give it the video's shape.
 @MainActor @Observable
 final class Player {
-    private(set) var file: MediaFile?
+    private(set) var file: MediaItem?
     /// In seconds. Both are 0 until the video starts. The position is only
     /// kept up while `positionShown`, in steps a seek bar can show, so that a
     /// video playing doesn't redraw the controls for every frame.
@@ -53,7 +53,7 @@ final class Player {
         pv_player_destroy(handle)
     }
 
-    func load(_ file: MediaFile?, paused: Bool) {
+    func load(_ file: MediaItem?, paused: Bool) {
         guard file != self.file, let handle, let picture else {
             failed = file != nil && handle == nil
             return

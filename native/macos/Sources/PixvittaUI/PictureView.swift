@@ -12,7 +12,7 @@ final class PictureView: NSView {
     enum Status { case empty, loading, ready, failed }
 
     struct Source: Equatable {
-        var file: MediaFile
+        var file: MediaItem
         var isVideo = false
         /// Shows only the thumbnail, made if need be, at the size of the
         /// file's own picture. For a video that is about to play.
@@ -24,7 +24,7 @@ final class PictureView: NSView {
     }
     /// The images likely to be shown next. They are decoded once the source
     /// is, and are then shown at once.
-    var neighbours: [MediaFile] = [] {
+    var neighbours: [MediaItem] = [] {
         didSet { if neighbours != oldValue { updatePreloads() } }
     }
     var mediaSize = MediaSize.nativeOrSmaller {
@@ -52,7 +52,7 @@ final class PictureView: NSView {
     private let canvas = CALayer()
     private var reader: Reader?
     /// Readers of the neighbours, nil for one that is not worth keeping.
-    private var preloads: [MediaFile: Reader?] = [:]
+    private var preloads: [MediaItem: Reader?] = [:]
     private var staleTimer: Timer?
     private var frameTimer: Timer?
     /// The next frame of an animation.
