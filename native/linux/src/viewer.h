@@ -14,6 +14,8 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+#include <atomic>
+
 class QJSEngine;
 class QQmlEngine;
 
@@ -111,6 +113,8 @@ public:
     // Takes them from a browser's files instead. Says how it went with
     // signInFinished().
     Q_INVOKABLE void signInFrom(int browser);
+    // Forgets a browser that is still being asked.
+    Q_INVOKABLE void cancelSignIn() { ++m_signIns; }
     Q_INVOKABLE void findBrowsers();
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void openUrl(const QUrl &url) { open(QFile::encodeName(url.toLocalFile())); }
@@ -196,6 +200,9 @@ private:
     QByteArray m_refused;
     std::shared_ptr<pv_browsers> m_browsers;
     bool m_signingIn = false;
+    // Counts the ways the user signed in, out, or changed their mind. A browser
+    // that was asked before the latest is not used any more.
+    std::atomic<int> m_signIns = 0;
     // Groups changes made close together, such as a drag on the volume.
     QTimer m_saveTimer;
     QThreadPool m_pool;

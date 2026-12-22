@@ -19,6 +19,8 @@ Dialog {
             member.forceActiveFocus()
     }
 
+    onAboutToHide: Viewer.cancelSignIn()
+
     function submit() {
         if (Viewer.signIn(member.text, hash.text))
             close()

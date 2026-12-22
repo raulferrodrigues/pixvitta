@@ -1,6 +1,5 @@
 #include "keyring.h"
 
-#include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -33,22 +32,29 @@ QDBusMessage call(const QString &method, const QVariantList &arguments)
 }
 
 // Shows the keyring's own dialog, and waits until it is gone.
-void prompt(const QDBusObjectPath &path)
+void prompt(const QDBusObjectPath &path, const std::function<bool()> &cancelled)
 {
     QDBusInterface dialog(service, path.path(), QStringLiteral("org.freedesktop.Secret.Prompt"));
     QEventLoop loop;
     // Not `Completed`'s arguments: what is still locked shows afterwards.
     dialog.connection().connect(service, path.path(), dialog.interface(), QStringLiteral("Completed"), &loop,
                                 SLOT(quit()));
-    QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit);
-    QTimer::singleShot(120'000, &loop, &QEventLoop::quit);
-    if (dialog.call(QStringLiteral("Prompt"), QString()).type() == QDBusMessage::ReplyMessage)
-        loop.exec();
+    QTimer::singleShot(120'000, &loop, [&] { loop.exit(1); });
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&] {
+        if (cancelled())
+            loop.exit(1);
+    });
+    timer.start(100);
+    if (dialog.call(QStringLiteral("Prompt"), QString()).type() != QDBusMessage::ReplyMessage)
+        return;
+    if (loop.exec() != 0)
+        dialog.call(QStringLiteral("Dismiss"));
 }
 
 } // namespace
 
-QList<QByteArray> browserPasswords()
+QList<QByteArray> browserPasswords(const std::function<bool()> &cancelled)
 {
     qDBusRegisterMetaType<QMap<QString, QString>>();
     const QMap<QString, QString> wanted{
@@ -61,9 +67,11 @@ QList<QByteArray> browserPasswords()
     if (!locked.isEmpty()) {
         const QDBusMessage reply = call(QStringLiteral("Unlock"), {QVariant::fromValue(locked)});
         const auto path = reply.arguments().value(1).value<QDBusObjectPath>();
-        if (path.path().size() > 1)
-            prompt(path);
+        if (path.path().size() > 1 && !cancelled())
+            prompt(path, cancelled);
     }
+    if (cancelled())
+        return {};
     const Paths items = search(0);
     // "plain": they are not encrypted on their way, which is over the user's
     // own bus.

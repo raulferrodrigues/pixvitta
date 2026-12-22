@@ -75,6 +75,7 @@ Viewer::~Viewer()
 {
     // So that no job waits for a site.
     pv_library_halt(m_library);
+    cancelSignIn();
     m_pool.waitForDone();
     save();
     pv_library_close(m_library);
@@ -245,6 +246,7 @@ void Viewer::openForums() const
 
 bool Viewer::signIn(const QString &memberId, const QString &passHash)
 {
+    cancelSignIn();
     const int status = pv_library_sign_in(m_library, memberId.toUtf8().constData(), passHash.toUtf8().constData());
     if (status == PV_OK)
         signedInNow();
@@ -282,23 +284,28 @@ void Viewer::signInFrom(int browser)
     m_signingIn = true;
     emit signingInChanged();
     const QString name = browsers().value(browser);
-    m_pool.start([this, browsers = m_browsers, browser, name] {
+    const int id = ++m_signIns;
+    m_pool.start([this, id, browsers = m_browsers, browser, name] {
         int status = pv_library_sign_in_from(m_library, browsers.get(), size_t(browser), nullptr, 0);
         if (status == PV_ERROR_LOCKED) {
-            const QList<QByteArray> found = browserPasswords();
+            const auto cancelled = [this, id] { return id != m_signIns; };
+            const QList<QByteArray> found = browserPasswords(cancelled);
             QList<const char *> passwords;
             for (const QByteArray &password : found)
                 passwords.append(password.constData());
-            status = pv_library_sign_in_from(m_library, browsers.get(), size_t(browser), passwords.constData(),
-                                             size_t(passwords.size()));
+            if (!cancelled())
+                status = pv_library_sign_in_from(m_library, browsers.get(), size_t(browser), passwords.constData(),
+                                                 size_t(passwords.size()));
         }
         QMetaObject::invokeMethod(
             this,
-            [this, status, name] {
+            [this, id, status, name] {
                 m_signingIn = false;
                 emit signingInChanged();
                 if (status == PV_OK)
                     signedInNow();
+                if (id != m_signIns)
+                    return;
                 emit signInFinished(status == PV_OK ? QString()
                                     : status == PV_ERROR_NOT_FOUND
                                         ? tr("You are not signed in to the forums in %1. If you just signed in, try again in half a minute.").arg(name)
@@ -312,6 +319,7 @@ void Viewer::signInFrom(int browser)
 
 void Viewer::signOut()
 {
+    cancelSignIn();
     pv_library_sign_out(m_library);
     emit signedInChanged();
 }
