@@ -33,6 +33,8 @@ final class Viewer {
     @ObservationIgnored let thumbnailer: Thumbnailer
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loads = 0
+    /// What the latest load opens. Nil for a refresh.
+    @ObservationIgnored private var opening: String?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// The file of an image to copy, until it arrives.
     @ObservationIgnored private var copied: Fetch?
@@ -79,6 +81,8 @@ final class Viewer {
     }
 
     private func open(location: String) {
+        // Asked for twice in a row, such as with a double click, it loads once.
+        guard !loading || location != opening else { return }
         load(opening: location) { library in
             location.withCString { location in
                 var out: OpaquePointer?
@@ -96,7 +100,8 @@ final class Viewer {
 
     /// Loads the open collection again, staying at the current item.
     func refresh() {
-        guard let collection else { return }
+        // One request after another would go out while Command-R is held.
+        guard let collection, !(loading && collection.isFromWeb) else { return }
         let index = index
         load(opening: nil) { library in
             var out: OpaquePointer?
@@ -126,6 +131,7 @@ final class Viewer {
     private func load(opening location: String?,
                       _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
         loads += 1
+        opening = location
         let id = loads
         loading = true
         let library = library

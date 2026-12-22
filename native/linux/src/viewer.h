@@ -157,6 +157,8 @@ private:
     int m_index = 0;
     // Counts the collections asked for; an older one's result is dropped.
     int m_loads = 0;
+    // What the latest load opens. Empty for a refresh.
+    QByteArray m_opening;
     // The file of an image to copy, until it arrives.
     std::shared_ptr<Fetch> m_copied;
     bool m_loading = false;

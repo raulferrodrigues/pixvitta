@@ -194,6 +194,7 @@ template<typename Load>
 void Viewer::load(const QByteArray &location, Load load)
 {
     const int id = ++m_loads;
+    m_opening = location;
     setLoading(true);
     m_pool.start([this, id, location, load] {
         pv_collection *result = nullptr;
@@ -212,7 +213,8 @@ void Viewer::load(const QByteArray &location, Load load)
 
 void Viewer::open(const QByteArray &location)
 {
-    if (location.isEmpty())
+    // Asked for twice in a row, such as with a double click, it loads once.
+    if (location.isEmpty() || (m_loading && location == m_opening))
         return;
     load(location, [library = m_library, location](pv_collection **out) {
         return pv_library_load(library, location.constData(), out);
@@ -236,7 +238,8 @@ void Viewer::openOrigin() const
 
 void Viewer::refresh()
 {
-    if (!m_collection)
+    // One request after another would go out while Ctrl+R is held.
+    if (!m_collection || (m_loading && web()))
         return;
     load(QByteArray(), [library = m_library, collection = m_collection, index = m_index](pv_collection **out) {
         return pv_library_reload(library, collection.get(), size_t(index), out);
