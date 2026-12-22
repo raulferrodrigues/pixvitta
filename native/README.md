@@ -63,7 +63,7 @@ why. On Ubuntu 24.04 or Linux Mint 22:
 
 ```sh
 sudo apt install cmake g++ make nasm pkg-config meson ninja-build python3 hwdata \
-    libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev \
+    libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev libxcb1-dev \
     qt6-base-dev qt6-declarative-dev \
     qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
     qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs

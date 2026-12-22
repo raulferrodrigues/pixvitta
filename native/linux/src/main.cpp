@@ -21,8 +21,8 @@ int main(int argc, char *argv[])
     // libmpv's render API draws with OpenGL, so the scene graph has to as well.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 
-    // Qt takes it out of the environment.
-    const QByteArray activationToken = qgetenv("XDG_ACTIVATION_TOKEN");
+    // Qt takes them out of the environment.
+    const Launch launch = {qgetenv("XDG_ACTIVATION_TOKEN"), qgetenv("DESKTOP_STARTUP_ID")};
     QGuiApplication app(argc, argv);
     // Names the settings and cache folders. The Electron app has its own
     // under "pixvitta" while both exist.
@@ -36,7 +36,7 @@ int main(int argc, char *argv[])
     // Qt has removed its own options by now.
     const QList<QByteArray> locations = locationsIn(QList<QByteArray>(argv + 1, argv + argc));
     RunningApp running;
-    if (running.handOver(locations, activationToken))
+    if (running.handOver(locations, launch))
         return 0;
 
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
@@ -51,11 +51,9 @@ int main(int argc, char *argv[])
         return 1;
 
     const auto window = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
-    QObject::connect(&running, &RunningApp::asked, window, [&viewer, window](const QList<QByteArray> &asked) {
+    QObject::connect(&running, &RunningApp::asked, window, [&](const QList<QByteArray> &asked, const Launch &by) {
         viewer.open(asked);
-        window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
-        window->raise();
-        window->requestActivate();
+        bringToFront(window, by);
     });
 
     return QGuiApplication::exec();

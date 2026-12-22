@@ -37,6 +37,8 @@ if(NOT PKG_CONFIG_FOUND)
     message(FATAL_ERROR "pkg-config not found. Install it (on Ubuntu: sudo apt install pkg-config).")
 endif()
 
+pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
+
 qt_standard_project_setup()
 
 # The Rust core, built by cargo as a static library. Cargo decides what is
@@ -201,5 +203,6 @@ target_link_libraries(pixvitta PRIVATE
     Qt6::OpenGL
     Qt6::Qml
     Qt6::Quick
+    PkgConfig::XCB
     pixvitta_core
 )
