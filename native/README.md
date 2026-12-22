@@ -35,7 +35,7 @@ have that yet. What is known to be missing or wrong is listed in [`future-work.m
   file declares for it (a damaged file, or a layered AV1 image showing a
   smaller layer) is refused; and an image cropped (`clap`) at an odd offset
   in 4:2:0 or 4:2:2 shows wrong colours. A sequence that says to turn or
-  crop its frames, which no encoder is known to write, plays as it is stored.
+  crop its frames plays as it is stored.
   Web sources (4chan, E-Hentai, ExHentai and nhentai) are in
   [`core/src/web/`](core/src/web/mod.rs), with the request limits, cache and
   prefetching of the Electron app. Its tests answer from memory, and never
