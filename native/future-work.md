@@ -2,9 +2,8 @@
 
 What is known to be missing or wrong in the native app as built so far. Each
 entry records the problem and the proposed direction, so it can be picked up
-without repeating the investigation. Steps of
-[the plan](../docs/native-app-plan.md#order) that have not been started (web
-sources, downloads, packaging, updates) are not repeated here.
+without repeating the investigation. What the Electron app has and the native
+apps lack is in [`parity.md`](parity.md) instead.
 
 Remove an entry when it is done.
 
@@ -20,24 +19,11 @@ audio-only `.ogg` is listed and has no picture. An MP4 audio file with a
 generic brand (`isom`, `mp42`) and no extension is listed as video too,
 because the brands can't tell them apart.
 
-## Both interfaces
-
-### Parts of the Electron app's interface that are missing
-
-- Mixes, which open several folders as one collection.
-- Interface zoom (Shift+Ctrl+= and Shift+Ctrl+- on Linux).
-- The glow around the media.
-- Translations. On Linux the text is wrapped in `qsTr`, but there are no
-  translation files.
-
 ## Linux interface
 
-### Smaller than in the Electron app
+### No blur behind menus and dialogs
 
-- Blur behind menus and dialogs. Qt's blur needs a newer version than 6.4,
-  so they are more opaque instead.
-- Ctrl and the wheel to change the column width in continuous scroll.
-  Ctrl+= and Ctrl+- do it.
+Qt's blur needs a newer version than 6.4, so they are more opaque instead.
 
 ### Touchscreens can't scroll or zoom
 

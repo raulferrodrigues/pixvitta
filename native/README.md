@@ -4,8 +4,9 @@ The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-p
 The Linux and macOS apps view local folders, with what the Electron app's
 interface has for them: the start screen with recent folders, the classic and
 immersive layouts, the filmstrip, continuous scroll, file orders, video
-controls and settings. They have no web sources, mixes or downloads yet. What is known to be missing or
-wrong is listed in [`future-work.md`](future-work.md).
+controls and settings. They have no web sources, mixes or downloads yet:
+[`parity.md`](parity.md) lists what the Electron app has and they lack. What
+else is known to be missing or wrong is in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
   ([`core/include/pixvitta.h`](core/include/pixvitta.h)). It lists folders

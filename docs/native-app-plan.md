@@ -3,8 +3,8 @@
 ## Status
 
 The Linux and macOS apps in `native/` view local folders (see
-`native/README.md`). Web sources, mixes, downloads and packaging are not
-started.
+`native/README.md`). [`native/parity.md`](../native/parity.md) lists what they
+still lack compared with the Electron app, in the order to build it.
 The Electron app keeps shipping while this is worked out. `pixvitta-rs` (Rust, Slint, libmpv) was an earlier throwaway
 experiment; its libmpv and image decoding code is a starting point, not the
 architecture.
@@ -83,9 +83,9 @@ core.
     `--cookies-from-browser`. Firefox is easy; Chrome encrypts its cookies,
     so it is more fragile. Pasting the cookies by hand is the fallback.
 - **Electron is not frozen.** It keeps evolving as the place to try features
-  and UI ideas, and it will diverge from the native apps. The finish line for
-  the native apps is the Electron feature list as of 2026-11-09, not whatever
-  Electron has later.
+  and UI ideas. The finish line for the native apps is full parity with the
+  Electron app as of 2026-12-22, listed in
+  [`native/parity.md`](../native/parity.md).
 - **Formats.** Today: JPEG, PNG, GIF, WebP, BMP, AVIF, SVG, ICO; MP4, M4V,
   MOV, WebM, OGV, OGG. Added: MKV, AVI, 10-bit HEVC, ProRes, HEIC, JPEG XL,
   TIFF. Camera RAW and PSD are out of scope.
@@ -170,7 +170,10 @@ own OpenGL surface. There is no bridge between graphics stacks.
 4. Bundle and pin the decoders on both platforms.
 5. Port web sources, downloads, and thumbnails.
 6. Packaging, signing, and updates.
-7. Reach the 2026-11-09 Electron feature list, then replace Electron.
+7. Finish [`native/parity.md`](../native/parity.md), then replace Electron.
+
+Steps 1 to 4 are done for local folders, and so are thumbnails. The parity list
+has the detailed order for the rest.
 
 ## Risks
 
@@ -187,8 +190,8 @@ own OpenGL surface. There is no bridge between graphics stacks.
   through it.
 - **Packaging pinned decoders** is the largest ongoing cost.
 - **No finish line.** A rewrite for ownership can drag on, and Electron keeps
-  gaining features. The finish line is therefore fixed at the 2026-11-09
-  Electron feature list.
+  gaining features. The finish line is therefore a written list,
+  [`native/parity.md`](../native/parity.md), taken on 2026-12-22.
 - **Browser cookie import is fragile.** Browsers change how they store and
   encrypt cookies; yt-dlp has to keep up with this.
 
@@ -263,3 +266,6 @@ own OpenGL surface. There is no bridge between graphics stacks.
 - 2026-11-12: AVIF decodes through libheif, like HEIC, with rav1d registered
   as libheif's AV1 decoder. It replaces avif-parse, which refuses grid
   images.
+- 2026-12-22: The finish line moves from the 2026-11-09 feature list to full
+  parity with the Electron app as of this date, mixes included. The list is
+  `native/parity.md`.
