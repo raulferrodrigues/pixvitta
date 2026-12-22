@@ -84,11 +84,7 @@ MouseArea {
             if (active) {
                 last = along
                 Ui.pointer.taps = true
-                return
             }
-            // Lifted while moving, it goes on for a while.
-            if (Date.now() - lastTime < 50)
-                glide.speed = -(area.horizontal ? centroid.velocity.x : centroid.velocity.y)
         }
         onAlongChanged: {
             if (!active)
@@ -106,6 +102,12 @@ MouseArea {
                 return
             glide.speed = 0
             Ui.pointer.taps = false
+        }
+        // Lifted while moving, it goes on for a while. The handler also ends
+        // when a second finger comes, which doesn't let go.
+        function onLifted() {
+            if (finger.active && Date.now() - finger.lastTime < 50)
+                glide.speed = -(area.horizontal ? finger.centroid.velocity.x : finger.centroid.velocity.y) / Ui.scale
         }
     }
     FrameAnimation {
