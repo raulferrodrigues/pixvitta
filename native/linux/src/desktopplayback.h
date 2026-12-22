@@ -29,6 +29,8 @@ public:
 
     VideoItem *player() const { return m_player; }
     void setPlayer(VideoItem *player);
+    // How many there have been, which tells one from the next.
+    int videos() const { return m_videos; }
 
 signals:
     void playerChanged();
@@ -49,7 +51,8 @@ private:
     // The desktop has the player's controls.
     bool m_offered = false;
     QString m_status;
-    double m_duration = 0;
+    QVariantMap m_metadata;
+    int m_videos = 0;
     double m_position = 0;
 };
 
@@ -123,4 +126,7 @@ signals:
 
 private:
     VideoItem *player() const;
+    // Tells one video from another without its name, as the desktop may show
+    // this while it is locked.
+    QDBusObjectPath track() const;
 };

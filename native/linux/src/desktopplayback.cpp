@@ -15,13 +15,6 @@ const QString path = QStringLiteral("/org/mpris/MediaPlayer2");
 // Shorter ones are clips that loop, and don't take over from the music.
 constexpr double shortest = 5;
 
-// The video, whatever it is: the desktop may show this while it is locked, so
-// it has no name.
-QDBusObjectPath track()
-{
-    return QDBusObjectPath(QStringLiteral("/io/github/pixvitta/video"));
-}
-
 qlonglong microseconds(double seconds)
 {
     return qlonglong(seconds * 1e6);
@@ -79,7 +72,10 @@ void DesktopPlayback::setPlayer(VideoItem *player)
         m_player->disconnect(this);
     m_player = player;
     if (player) {
-        connect(player, &VideoItem::sourceChanged, this, &DesktopPlayback::update);
+        connect(player, &VideoItem::sourceChanged, this, [this] {
+            ++m_videos;
+            update();
+        });
         connect(player, &VideoItem::pausedChanged, this, &DesktopPlayback::update);
         connect(player, &VideoItem::failedChanged, this, &DesktopPlayback::update);
         connect(player, &VideoItem::playbackChanged, this, &DesktopPlayback::update);
@@ -101,7 +97,6 @@ void DesktopPlayback::update()
     auto *player = findChild<MprisPlayer *>();
     const QString status = player->status();
     const bool statusChanged = std::exchange(m_status, status) != status;
-    const bool durationChanged = std::exchange(m_duration, duration) != duration;
     if (!m_offered) {
         setOffered(playing && duration >= shortest);
         return;
@@ -113,8 +108,11 @@ void DesktopPlayback::update()
     }
     if (statusChanged)
         tellChanged({{QStringLiteral("PlaybackStatus"), status}});
-    if (durationChanged && duration > 0)
-        tellChanged({{QStringLiteral("Metadata"), player->metadata()}});
+    const QVariantMap metadata = player->metadata();
+    if (duration > 0 && metadata != m_metadata) {
+        m_metadata = metadata;
+        tellChanged({{QStringLiteral("Metadata"), metadata}});
+    }
     // The desktop counts along by itself, unless told that playback jumped.
     if (std::abs(m_position - before) > 1)
         emit player->Seeked(microseconds(m_position));
@@ -183,6 +181,12 @@ QString MprisApp::identity() const
     return QGuiApplication::applicationDisplayName();
 }
 
+QDBusObjectPath MprisPlayer::track() const
+{
+    const int videos = static_cast<DesktopPlayback *>(parent())->videos();
+    return QDBusObjectPath(QStringLiteral("/io/github/pixvitta/video/%1").arg(videos));
+}
+
 VideoItem *MprisPlayer::player() const
 {
     return static_cast<DesktopPlayback *>(parent())->player();
@@ -240,6 +244,6 @@ void MprisPlayer::SetPosition(const QDBusObjectPath &track, qlonglong microsecon
 {
     // One for a video that is gone is to be ignored, and one out of range.
     const double position = double(microseconds) / 1e6;
-    if (player() && track == ::track() && position >= 0 && position <= player()->duration())
+    if (player() && track == this->track() && position >= 0 && position <= player()->duration())
         player()->seek(position);
 }
