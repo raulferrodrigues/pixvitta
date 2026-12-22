@@ -61,6 +61,8 @@ final class ContinuousView: NSScrollView {
     /// The view is being moved by the layout, not by the user.
     private var adjusting = false
     private var settling = false
+    /// The scroll that is under way changes the width.
+    private var scrollWidens = false
 
     init(thumbnailer: Thumbnailer) {
         self.thumbnailer = thumbnailer
@@ -144,8 +146,14 @@ final class ContinuousView: NSScrollView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard !event.modifierFlags.isDisjoint(with: [.command, .control]) else { return super.scrollWheel(with: event) }
-        widen(to: pv_scroll_zoom_column(part, event.zoomFactor))
+        // A trackpad's scroll stays what it was when it began, or letting go
+        // of the key while it glides on would scroll the column away. A wheel
+        // has no beginning.
+        if !event.phase.isDisjoint(with: [.mayBegin, .began]) || event.phase.isEmpty && event.momentumPhase.isEmpty {
+            scrollWidens = event.isZoom
+        }
+        guard scrollWidens else { return super.scrollWheel(with: event) }
+        if event.momentumPhase.isEmpty { widen(to: pv_scroll_zoom_column(part, event.zoomFactor)) }
     }
 
     /// Taking the scroll events would otherwise turn off the system's
