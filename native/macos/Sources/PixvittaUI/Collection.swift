@@ -22,6 +22,8 @@ struct MediaItem: Hashable, Sendable {
 final class Collection: @unchecked Sendable {
     let handle: OpaquePointer
     let count: Int
+    /// Called when an item on screen can't be had without signing in again.
+    @MainActor var signInNeeded: (() -> Void)?
 
     /// Takes over the core's collection and releases it at the end.
     init(taking handle: OpaquePointer) {

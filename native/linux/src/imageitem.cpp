@@ -340,6 +340,8 @@ void ImageItem::readFiles(const ReaderHandle &reader)
     const int status = (reader->thumbnailOnly ? reader->thumbnail : reader->media)->status();
     if (status != PV_OK && status != PV_PENDING) {
         qWarning("Could not get %s: %s", reader->name.constData(), pv_error_string(status));
+        if (status == PV_ERROR_SIGN_IN_REQUIRED && !reader->preload)
+            Viewer::instance()->askToSignIn();
         reader->tell([this, reader] { readFailed(reader); });
         return;
     }

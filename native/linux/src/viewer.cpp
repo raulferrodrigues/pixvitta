@@ -323,6 +323,15 @@ void Viewer::loaded(const CollectionHandle &collection, int status, const QByteA
     emit recentsChanged();
 }
 
+void Viewer::askToSignIn()
+{
+    // It may have been asked already, for something else to open.
+    if (m_signInNeeded)
+        return;
+    m_refused.clear();
+    setError(webError(PV_ERROR_SIGN_IN_REQUIRED), true);
+}
+
 void Viewer::setLoading(bool loading)
 {
     if (loading == m_loading)

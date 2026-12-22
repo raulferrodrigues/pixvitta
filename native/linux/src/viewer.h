@@ -126,6 +126,8 @@ public:
     Q_INVOKABLE void copyPath(const QString &id);
 
     Q_INVOKABLE void dismissError() { setError(QString()); }
+    // For when an item on screen can't be had without the account.
+    void askToSignIn();
 
 signals:
     void collectionChanged();

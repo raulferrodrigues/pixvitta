@@ -193,6 +193,7 @@ final class Viewer {
         let before = self.collection
         let kept = location == nil ? before.flatMap { collection.index(of: index, in: $0) } : nil
         self.collection = collection
+        collection.signInNeeded = { [weak self] in self?.askToSignIn() }
         select(kept ?? collection.selected)
         // After the new one, so a request that both want goes on. Views may
         // keep the old one for a while longer.
@@ -202,6 +203,15 @@ final class Viewer {
         error = nil
         readRecents()
         saveSoon()
+    }
+
+    /// An item of the open collection needs it.
+    private func askToSignIn() {
+        // It may have been asked already, for something else to open.
+        guard !signInNeeded else { return }
+        refused = nil
+        error = webError(Int32(PV_ERROR_SIGN_IN_REQUIRED))
+        signInNeeded = true
     }
 
     private func readRecents() {
