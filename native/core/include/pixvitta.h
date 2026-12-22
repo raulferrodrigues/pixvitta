@@ -152,6 +152,9 @@ size_t pv_collection_selected(const pv_collection *collection);
 uint64_t pv_collection_id(const pv_collection *collection, size_t index);
 /* The index of the item with an ID, or -1. */
 ptrdiff_t pv_collection_find(const pv_collection *collection, uint64_t id);
+/* Where an item of a collection loaded earlier is in this one, also if its
+ * file has changed since. -1 if it isn't there. */
+ptrdiff_t pv_collection_find_same(const pv_collection *collection, const pv_collection *before, size_t index);
 /* What to call an item, in UTF-8. */
 const char *pv_collection_name(const pv_collection *collection, size_t index);
 /* Where an item's file is. */

@@ -289,6 +289,16 @@ pub unsafe extern "C" fn pv_collection_find(collection: *const PvCollection, id:
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn pv_collection_find_same(
+    collection: *const PvCollection,
+    before: *const PvCollection,
+    index: usize,
+) -> isize {
+    let same = collection.as_ref().zip(before.as_ref()).and_then(|(new, old)| new.0.find_same(&old.0, index));
+    same.map_or(-1, |index| index as isize)
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn pv_collection_name(collection: *const PvCollection, index: usize) -> *const c_char {
     collection.as_ref().and_then(|collection| collection.0.name(index)).map_or(ptr::null(), CStr::as_ptr)
 }

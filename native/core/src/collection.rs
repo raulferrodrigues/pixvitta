@@ -52,6 +52,14 @@ impl Collection {
         self.places.get(&id).copied()
     }
 
+    /// Where an item of an earlier collection is in this one. A file that has
+    /// changed has another ID, and is found by its path.
+    pub fn find_same(&self, before: &Collection, index: usize) -> Option<usize> {
+        let same = before.id(index).and_then(|id| self.find(id));
+        let path = before.path(index);
+        same.or_else(|| (0..self.count()).find(|&index| path.is_some() && self.path(index) == path))
+    }
+
     pub fn name(&self, index: usize) -> Option<&CStr> {
         self.items.get(index).map(|item| item.name.as_c_str())
     }
@@ -105,6 +113,8 @@ mod tests {
         std::fs::remove_dir_all(&path).unwrap();
         assert_eq!(after.find(before.id(0).unwrap()), Some(1));
         assert_eq!(after.find(before.id(1).unwrap()), None);
+        assert_eq!((after.find_same(&before, 0), after.find_same(&before, 1)), (Some(1), Some(2)));
+        assert_eq!(before.find_same(&after, 0), None);
         assert_eq!(after.name(1).unwrap(), c"b.jpg");
         assert_eq!((before.id(2), before.count()), (None, 2));
     }

@@ -213,7 +213,7 @@ void Viewer::loaded(const CollectionHandle &collection, int status, const QByteA
         return;
     }
     // A refresh keeps up with moves made while it ran.
-    const int kept = path.isEmpty() ? findMedia(collection, currentId()) : -1;
+    const int kept = path.isEmpty() ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
     m_collection = collection;
     m_index = kept >= 0 ? kept : int(pv_collection_selected(collection.get()));
     pv_library_show(m_library, collection.get());

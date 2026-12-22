@@ -50,8 +50,9 @@ final class Collection: @unchecked Sendable {
         index >= 0 && pv_collection_listed_kind(handle, index) == Int32(PV_MEDIA_VIDEO.rawValue)
     }
 
-    func index(of item: MediaItem) -> Int? {
-        let index = pv_collection_find(handle, item.id)
+    /// Where an item of a collection loaded earlier is in this one.
+    func index(of index: Int, in before: Collection) -> Int? {
+        let index = pv_collection_find_same(handle, before.handle, index)
         return index < 0 ? nil : index
     }
 }

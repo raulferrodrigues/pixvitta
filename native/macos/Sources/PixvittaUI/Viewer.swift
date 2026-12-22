@@ -111,7 +111,7 @@ final class Viewer {
             return
         }
         // A refresh keeps up with moves made while it ran.
-        let kept = path == nil ? current.flatMap { collection.index(of: $0) } : nil
+        let kept = path == nil ? self.collection.flatMap { collection.index(of: index, in: $0) } : nil
         pv_library_show(library.handle, collection.handle)
         pv_library_settings(library.handle, &settings)
         self.collection = collection
