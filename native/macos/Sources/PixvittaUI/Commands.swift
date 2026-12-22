@@ -36,6 +36,8 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         panel.directoryURL = viewer.folderToBrowse
         panel.prompt = prompt
         panel.beginSheetModal(for: window) { response in
+            // It can still be there, and a question can't be asked on top of it.
+            panel.orderOut(nil)
             if response == .OK, let url = panel.url { then(url) }
         }
     }
