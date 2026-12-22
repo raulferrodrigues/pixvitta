@@ -200,7 +200,7 @@ final class ContinuousView: NSScrollView {
 
     private func scroll(by distance: Double, smoothly: Bool) {
         let origin = CGPoint(x: 0, y: min(max(y + distance, 0), maxY) - covered.top)
-        guard smoothly else {
+        guard smoothly, !Motion.isReduced else {
             contentView.setBoundsOrigin(origin)
             reflectScrolledClipView(contentView)
             return
