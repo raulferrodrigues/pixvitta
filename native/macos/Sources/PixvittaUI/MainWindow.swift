@@ -4,7 +4,7 @@ import SwiftUI
 /// The viewer's window: the filmstrip in a sidebar, or not, the stage under a
 /// toolbar, and the sources in an inspector.
 @MainActor
-final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
+final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate {
     let stage: Stage
 
     private let viewer: Viewer
@@ -14,6 +14,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     private let inspector: NSSplitViewItem
     private var controlsShown = true
     private var downloadsPopover: NSPopover?
+    /// What the stage asked for last.
+    private var controlsWanted = true
 
     init(viewer: Viewer, player: Player, commands: Commands) {
         self.viewer = viewer
@@ -124,6 +126,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         let popover = NSPopover()
         popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer))
         popover.behavior = .transient
+        popover.delegate = self
         popover.show(relativeTo: item)
         downloadsPopover = popover
     }
@@ -132,10 +135,13 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         toolbar?.items.first { $0.itemIdentifier == identifier }
     }
 
-    /// Fades the title bar and the toolbar with it. In full screen the system
-    /// hides them.
+    func popoverDidClose(_ notification: Notification) { showControls(controlsWanted) }
+
+    /// Fades the title bar and the toolbar with it, once no list hangs from
+    /// it. In full screen the system hides them.
     private func showControls(_ shown: Bool) {
-        let shown = shown || styleMask.contains(.fullScreen)
+        controlsWanted = shown
+        let shown = shown || styleMask.contains(.fullScreen) || downloadsPopover?.isShown == true
         guard shown != controlsShown, let bar = standardWindowButton(.closeButton)?.superview?.superview else { return }
         controlsShown = shown
         bar.fade(to: shown ? 1 : 0)
