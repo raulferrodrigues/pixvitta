@@ -44,7 +44,7 @@ struct Picture: @unchecked Sendable {
     }
 
     /// Decodes an image file, or the first frame of an animated one.
-    static func still(of file: MediaFile) async -> Picture? {
+    static func still(of file: MediaItem) async -> Picture? {
         await Task.detached(priority: .userInitiated) {
             var image: UnsafeMutablePointer<pv_image>?
             guard pv_image_decode(file.path, &image) == PV_OK, let image else { return nil }
@@ -61,7 +61,7 @@ final class Thumbnailer: @unchecked Sendable {
     deinit { pv_thumbnailer_release(handle) }
 
     /// With `onlyCached`, nil if there is none yet instead of making it.
-    func load(_ file: MediaFile, onlyCached: Bool) -> Picture? {
+    func load(_ file: MediaItem, onlyCached: Bool) -> Picture? {
         var thumbnail = pv_thumbnail()
         guard pv_thumbnailer_load(handle, file.path, onlyCached, &thumbnail) == PV_OK, let image = thumbnail.image
         else { return nil }

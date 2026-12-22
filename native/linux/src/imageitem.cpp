@@ -301,7 +301,7 @@ void ImageItem::leaveReader(const ReaderHandle &reader)
 ImageItem::ReaderHandle ImageItem::startReader(const QString &id, bool preload)
 {
     const auto reader = std::make_shared<Reader>();
-    reader->path = pathFromId(id);
+    reader->path = mediaPath(Viewer::instance()->collection(), id);
     reader->video = m_video && !preload;
     reader->thumbnailOnly = m_thumbnailOnly && !preload;
     reader->preload = preload;

@@ -2,20 +2,20 @@ import AppKit
 import CPixvitta
 import Observation
 
-/// The app's state: the open folder, the file being looked at, the settings
-/// and the recent folders.
+/// The app's state: the open collection, the item being looked at, the
+/// settings and the recent folders.
 ///
-/// Folders are read off the main thread. Only the latest one asked for opens;
+/// Collections are loaded off the main thread. Only the latest one asked for opens;
 /// until it does, and if it fails, the one before stays.
 @MainActor @Observable
 final class Viewer {
     private(set) var settings = pv_settings()
-    private(set) var folder: Folder?
+    private(set) var collection: Collection?
     private(set) var index = 0
-    /// The file at `index`.
-    private(set) var current: MediaFile?
+    /// The item at `index`.
+    private(set) var current: MediaItem?
     private(set) var currentIsVideo = false
-    /// A folder is being read.
+    /// A collection is being loaded.
     private(set) var loading = false
     /// Why the last thing asked for didn't work, until dismissed or the next
     /// one works.
@@ -29,7 +29,7 @@ final class Viewer {
 
     @ObservationIgnored let thumbnailer: Thumbnailer
     @ObservationIgnored private let library: Library
-    @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var loads = 0
     @ObservationIgnored private var saving: Task<Void, Never>?
 
     /// Keeps the library and the thumbnails in these folders, which need not
@@ -42,34 +42,34 @@ final class Viewer {
         readRecentFolders()
     }
 
-    var count: Int { folder?.count ?? 0 }
+    var count: Int { collection?.count ?? 0 }
 
-    // MARK: Folders
+    // MARK: Collections
 
     /// Opens a folder, or the folder a file is in, at that file.
     func open(_ url: URL) {
         let path = url.path(percentEncoded: false)
-        read(opening: path) { library in
+        load(opening: path) { library in
             path.withCString { path in
                 var out: OpaquePointer?
-                return (pv_library_scan(library.handle, path, &out), out)
+                return (pv_library_load(library.handle, path, &out), out)
             }
         }
     }
 
-    /// Reads the open folder again, staying at the current file.
+    /// Loads the open collection again, staying at the current item.
     func refresh() {
-        guard let folder else { return }
+        guard let collection else { return }
         let index = index
-        read(opening: nil) { library in
+        load(opening: nil) { library in
             var out: OpaquePointer?
-            return (pv_library_rescan(library.handle, folder.handle, index, &out), out)
+            return (pv_library_reload(library.handle, collection.handle, index, &out), out)
         }
     }
 
     /// Where to look for another folder: next to the open or the last one.
     var folderToBrowse: URL? {
-        guard let path = folder?.path ?? recentFolders.first else { return nil }
+        guard let path = collection?.location ?? recentFolders.first else { return nil }
         let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
         return FileManager.default.fileExists(atPath: parent.path) ? parent : nil
     }
@@ -85,24 +85,24 @@ final class Viewer {
         for path in recentFolders { forgetRecent(path) }
     }
 
-    private func read(opening path: String?,
-                      _ read: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
-        reads += 1
-        let id = reads
+    private func load(opening path: String?,
+                      _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
+        loads += 1
+        let id = loads
         loading = true
         let library = library
         Task.detached(priority: .userInitiated) {
-            let (status, handle) = read(library)
-            let folder = handle.map(Folder.init(taking:))
-            await self.readDone(id, folder, status, opening: path)
+            let (status, handle) = load(library)
+            let collection = handle.map(Collection.init(taking:))
+            await self.loaded(id, collection, status, opening: path)
         }
     }
 
-    private func readDone(_ id: Int, _ folder: Folder?, _ status: Int32, opening path: String?) {
-        guard id == reads else { return }
+    private func loaded(_ id: Int, _ collection: Collection?, _ status: Int32, opening path: String?) {
+        guard id == loads else { return }
         loading = false
-        guard let folder, status == PV_OK else {
-            let name = FileManager.default.displayName(atPath: path ?? self.folder?.path ?? "")
+        guard let collection, status == PV_OK else {
+            let name = FileManager.default.displayName(atPath: path ?? self.collection?.location ?? "")
             error = switch Int(status) {
             case PV_ERROR_NOT_FOUND: "“\(name)” no longer exists."
             case PV_ERROR_UNSUPPORTED: "“\(name)” is not an image or a video Pixvitta can open."
@@ -111,11 +111,11 @@ final class Viewer {
             return
         }
         // A refresh keeps up with moves made while it ran.
-        let kept = path == nil ? current.flatMap { folder.index(of: $0.path) } : nil
-        pv_library_show(library.handle, folder.handle)
+        let kept = path == nil ? current.flatMap { collection.index(of: $0) } : nil
+        pv_library_show(library.handle, collection.handle)
         pv_library_settings(library.handle, &settings)
-        self.folder = folder
-        select(kept ?? folder.selected)
+        self.collection = collection
+        select(kept ?? collection.selected)
         error = nil
         readRecentFolders()
         saveSoon()
@@ -127,7 +127,7 @@ final class Viewer {
         }
     }
 
-    // MARK: Files
+    // MARK: Items
 
     func show(_ index: Int) {
         guard index != self.index, index >= 0, index < count else { return }
@@ -138,13 +138,13 @@ final class Viewer {
 
     private func select(_ index: Int) {
         self.index = index
-        let isVideo = folder?.isVideo(at: index) ?? false
+        let isVideo = collection?.isVideo(at: index) ?? false
         if isVideo != currentIsVideo { currentIsVideo = isVideo }
-        let file = folder?.file(at: index)
-        if file != current { current = file }
+        let item = collection?.item(at: index)
+        if item != current { current = item }
     }
 
-    /// Whether there is a file `by` steps away.
+    /// Whether there is an item `by` steps away.
     func canStep(_ by: Int) -> Bool { stepped(by) != index }
 
     private func stepped(_ by: Int) -> Int {
@@ -154,11 +154,11 @@ final class Viewer {
     }
 
     /// The images one step away, the next one first.
-    var neighbours: [MediaFile] {
+    var neighbours: [MediaItem] {
         [1, -1].compactMap { by in
             let next = stepped(by)
-            guard let folder, next != index, !folder.isListedVideo(at: next) else { return nil }
-            return folder.file(at: next)
+            guard let collection, next != index, !collection.isListedVideo(at: next) else { return nil }
+            return collection.item(at: next)
         }
     }
 
@@ -198,7 +198,7 @@ final class Viewer {
 
     // MARK: Sharing
 
-    func copyImage(_ file: MediaFile) {
+    func copyImage(_ file: MediaItem) {
         Task {
             guard let picture = await Picture.still(of: file) else {
                 error = "“\(file.name)” could not be copied."
@@ -210,17 +210,17 @@ final class Viewer {
     }
 
     /// Pastes as a file in the Finder and in chat apps.
-    func copyFile(_ file: MediaFile) {
+    func copyFile(_ file: MediaItem) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([file.url as NSURL])
     }
 
-    func copyPath(_ file: MediaFile) {
+    func copyPath(_ file: MediaItem) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(file.path, forType: .string)
     }
 
-    func showInFinder(_ file: MediaFile) {
+    func showInFinder(_ file: MediaItem) {
         NSWorkspace.shared.activateFileViewerSelecting([file.url])
     }
 

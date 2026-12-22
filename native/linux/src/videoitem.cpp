@@ -1,6 +1,6 @@
 #include "videoitem.h"
 
-#include "corehandles.h"
+#include "viewer.h"
 
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
@@ -176,7 +176,7 @@ void VideoItem::loadPendingSource(bool reload)
     if (!m_player || m_source.isEmpty() || !(m_loadPending || reload))
         return;
     m_loadPending = false;
-    pv_player_load(m_player, pathFromId(m_source).constData(), m_paused);
+    pv_player_load(m_player, mediaPath(Viewer::instance()->collection(), m_source).constData(), m_paused);
     updatePlayback();
 }
 

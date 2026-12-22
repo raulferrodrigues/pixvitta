@@ -5,7 +5,7 @@
 #include <QAbstractListModel>
 #include <QtQml/qqmlregistration.h>
 
-// The files of the open folder, for the filmstrip.
+// The files of the open collection, for the filmstrip.
 class MediaList : public QAbstractListModel
 {
     Q_OBJECT
@@ -17,12 +17,12 @@ public:
 
     using QAbstractListModel::QAbstractListModel;
 
-    void setFolder(const FolderHandle &folder);
+    void setCollection(const CollectionHandle &collection);
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
 private:
-    FolderHandle m_folder;
+    CollectionHandle m_collection;
 };

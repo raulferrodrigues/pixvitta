@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
         // As `Pixvitta <path>` from a terminal.
-        if let path = CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }), viewer.folder == nil {
+        if let path = CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }), viewer.collection == nil {
             viewer.open(URL(fileURLWithPath: path))
         }
     }

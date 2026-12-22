@@ -63,10 +63,10 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
 
     private func followViewer() {
         let hasFiles = viewer.count > 0
-        title = viewer.current?.name ?? viewer.folder?.name ?? "Pixvitta"
-        subtitle = hasFiles ? "\(viewer.folder?.name ?? "") — \(viewer.index + 1) of \(viewer.count)" : ""
-        toolbar?.isVisible = viewer.folder != nil
-        titleVisibility = viewer.folder != nil ? .visible : .hidden
+        title = viewer.current?.name ?? viewer.collection?.title ?? "Pixvitta"
+        subtitle = hasFiles ? "\(viewer.collection?.title ?? "") — \(viewer.index + 1) of \(viewer.count)" : ""
+        toolbar?.isVisible = viewer.collection != nil
+        titleVisibility = viewer.collection != nil ? .visible : .hidden
         // The column scrolls under a toolbar that stays, which then needs a
         // background. Over the media, the stage shades what is under it.
         titlebarAppearsTransparent = !(viewer.settings.continuous && hasFiles) || viewer.settings.auto_hide_controls

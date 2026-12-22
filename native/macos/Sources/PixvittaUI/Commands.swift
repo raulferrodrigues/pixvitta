@@ -73,8 +73,8 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     @objc func showShortcuts() { shortcutsWindow.show() }
 
     /// From a file's own menu, which carries the file, or for the current one.
-    private func file(_ sender: Any?) -> MediaFile? {
-        (sender as? NSMenuItem)?.representedObject as? MediaFile ?? viewer.current
+    private func file(_ sender: Any?) -> MediaItem? {
+        (sender as? NSMenuItem)?.representedObject as? MediaItem ?? viewer.current
     }
 
     @objc func copyImage(_ sender: Any?) { file(sender).map(viewer.copyImage) }
@@ -113,7 +113,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         return switch action {
         case #selector(showNext): hasFiles && viewer.canStep(1)
         case #selector(showPrevious): hasFiles && viewer.canStep(-1)
-        case #selector(refresh): viewer.folder != nil
+        case #selector(refresh): viewer.collection != nil
         case #selector(clearRecent): !viewer.recentFolders.isEmpty
         case #selector(zoomIn), #selector(zoomOut), #selector(resetZoom):
             hasFiles && (viewer.settings.continuous || !viewer.currentIsVideo)
@@ -173,7 +173,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     }
 
     /// The menu of a file, for a click on it.
-    func fileMenu(for file: MediaFile, isVideo: Bool) -> NSMenu {
+    func fileMenu(for file: MediaItem, isVideo: Bool) -> NSMenu {
         var items: [NSMenuItem] = [
             item("Copy File", #selector(copyFile), symbol: "doc.on.doc"),
             item("Copy Path", #selector(copyPath), symbol: "link"),

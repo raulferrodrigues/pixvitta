@@ -84,20 +84,14 @@ Viewer::Listing Viewer::listing() const
     return {m_settings->fileOrder(), m_settings->reverseFileOrder(), m_settings->includeHidden()};
 }
 
-QString Viewer::folderName() const
+QString Viewer::title() const
 {
-    return m_folder ? fileName(pv_folder_location(m_folder.get())) : QString();
-}
-
-QString Viewer::currentName() const
-{
-    const char *path = pv_folder_path(m_folder.get(), size_t(m_index));
-    return path ? fileName(path) : QString();
+    return QString::fromUtf8(pv_collection_title(m_collection.get()));
 }
 
 bool Viewer::currentIsVideo() const
 {
-    return pv_folder_kind(m_folder.get(), size_t(m_index)) == PV_MEDIA_VIDEO;
+    return pv_collection_kind(m_collection.get(), size_t(m_index)) == PV_MEDIA_VIDEO;
 }
 
 QStringList Viewer::neighbours() const
@@ -105,8 +99,8 @@ QStringList Viewer::neighbours() const
     QStringList ids;
     for (const int by : {1, -1}) {
         const int index = stepped(by);
-        if (index != m_index && pv_folder_listed_kind(m_folder.get(), size_t(index)) == PV_MEDIA_IMAGE)
-            ids.append(mediaId(m_folder, index));
+        if (index != m_index && pv_collection_listed_kind(m_collection.get(), size_t(index)) == PV_MEDIA_IMAGE)
+            ids.append(mediaId(m_collection, index));
     }
     return ids;
 }
@@ -148,7 +142,7 @@ QVariantList Viewer::recentFolders() const
 
 QUrl Viewer::folderToBrowse() const
 {
-    const char *folder = m_folder ? pv_folder_location(m_folder.get()) : pv_library_recent_path(m_library, 0);
+    const char *folder = m_collection ? pv_collection_location(m_collection.get()) : pv_library_recent_path(m_library, 0);
     const QString parent = folder ? QFileInfo(QFile::decodeName(folder)).path() : QString();
     return QUrl::fromLocalFile(QFileInfo::exists(parent) ? parent : QDir::homePath());
 }
@@ -166,23 +160,23 @@ void Viewer::forgetRecent(int index)
     emit recentFoldersChanged();
 }
 
-// Runs `read` on a worker thread and shows the folder it gives, unless
-// another read has started by then. `path` is what is being opened.
-template<typename Read>
-void Viewer::read(const QByteArray &path, Read read)
+// Runs `load` on a worker thread and shows the collection it gives, unless
+// another load has started by then. `path` is what is being opened.
+template<typename Load>
+void Viewer::load(const QByteArray &path, Load load)
 {
-    const int id = ++m_reads;
+    const int id = ++m_loads;
     setLoading(true);
-    m_pool.start([this, id, path, read] {
-        pv_folder *result = nullptr;
-        const int status = read(&result);
-        const FolderHandle folder = status == PV_OK ? holdFolder(result) : nullptr;
+    m_pool.start([this, id, path, load] {
+        pv_collection *result = nullptr;
+        const int status = load(&result);
+        const CollectionHandle collection = status == PV_OK ? holdCollection(result) : nullptr;
         // The destructor waits for the pool, so the viewer is still here.
         QMetaObject::invokeMethod(
             this,
-            [this, id, path, status, folder] {
-                if (id == m_reads)
-                    readDone(folder, status, path);
+            [this, id, path, status, collection] {
+                if (id == m_loads)
+                    loaded(collection, status, path);
             },
             Qt::QueuedConnection);
     });
@@ -192,26 +186,26 @@ void Viewer::open(const QByteArray &path)
 {
     if (path.isEmpty())
         return;
-    read(path, [library = m_library, path](pv_folder **out) {
-        return pv_library_scan(library, path.constData(), out);
+    load(path, [library = m_library, path](pv_collection **out) {
+        return pv_library_load(library, path.constData(), out);
     });
 }
 
 void Viewer::refresh()
 {
-    if (!m_folder)
+    if (!m_collection)
         return;
-    read(QByteArray(), [library = m_library, folder = m_folder, index = m_index](pv_folder **out) {
-        return pv_library_rescan(library, folder.get(), size_t(index), out);
+    load(QByteArray(), [library = m_library, collection = m_collection, index = m_index](pv_collection **out) {
+        return pv_library_reload(library, collection.get(), size_t(index), out);
     });
 }
 
 // `path` is empty after a refresh.
-void Viewer::readDone(const FolderHandle &folder, int status, const QByteArray &path)
+void Viewer::loaded(const CollectionHandle &collection, int status, const QByteArray &path)
 {
     setLoading(false);
-    if (!folder) {
-        const QString name = path.isEmpty() ? folderName() : fileName(path.constData());
+    if (!collection) {
+        const QString name = path.isEmpty() ? title() : fileName(path.constData());
         setError(status == PV_ERROR_NOT_FOUND ? tr("“%1” no longer exists.").arg(name)
                  : status == PV_ERROR_UNSUPPORTED
                      ? tr("“%1” is not an image or a video Pixvitta can open.").arg(name)
@@ -219,28 +213,18 @@ void Viewer::readDone(const FolderHandle &folder, int status, const QByteArray &
         return;
     }
     // A refresh keeps up with moves made while it ran.
-    const char *current = path.isEmpty() ? pv_folder_path(m_folder.get(), size_t(m_index)) : nullptr;
-    const int kept = current ? indexOf(folder, current) : -1;
-    m_folder = folder;
-    m_index = kept >= 0 ? kept : int(pv_folder_selected(folder.get()));
-    pv_library_show(m_library, folder.get());
-    m_files.setFolder(folder);
+    const int kept = path.isEmpty() ? findMedia(collection, currentId()) : -1;
+    m_collection = collection;
+    m_index = kept >= 0 ? kept : int(pv_collection_selected(collection.get()));
+    pv_library_show(m_library, collection.get());
+    m_files.setCollection(collection);
     m_settings->reload();
     m_listing = listing();
     m_saveTimer.start();
     setError(QString());
-    emit folderChanged();
+    emit collectionChanged();
     emit currentChanged();
     emit recentFoldersChanged();
-}
-
-int Viewer::indexOf(const FolderHandle &folder, const QByteArray &path) const
-{
-    for (int index = 0; index < int(pv_folder_count(folder.get())); ++index) {
-        if (path == pv_folder_path(folder.get(), size_t(index)))
-            return index;
-    }
-    return -1;
 }
 
 void Viewer::setLoading(bool loading)
@@ -269,7 +253,7 @@ QRectF Viewer::fit(const QSizeF &size, qreal width, qreal height) const
 // opens instead.
 void Viewer::showInFolder(const QString &id)
 {
-    const QUrl url = fileUrl(pathFromId(id));
+    const QUrl url = fileUrl(mediaPath(m_collection, id));
     QDBusMessage message = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("/org/freedesktop/FileManager1"),
         QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("ShowItems"));
@@ -284,7 +268,7 @@ void Viewer::showInFolder(const QString &id)
 
 void Viewer::copyImage(const QString &id)
 {
-    m_pool.start([this, path = pathFromId(id)] {
+    m_pool.start([this, path = mediaPath(m_collection, id)] {
         pv_image *image = nullptr;
         const int status = pv_image_decode(path.constData(), &image);
         const QImage picture = status == PV_OK ? holdImage(image) : QImage();
@@ -303,7 +287,7 @@ void Viewer::copyImage(const QString &id)
 // Pastes as a file in file managers and chat apps.
 void Viewer::copyFile(const QString &id)
 {
-    const QUrl url = fileUrl(pathFromId(id));
+    const QUrl url = fileUrl(mediaPath(m_collection, id));
     auto *data = new QMimeData;
     data->setUrls({url});
     data->setData(QStringLiteral("x-special/gnome-copied-files"), "copy\n" + url.toEncoded());
@@ -312,5 +296,5 @@ void Viewer::copyFile(const QString &id)
 
 void Viewer::copyPath(const QString &id)
 {
-    QGuiApplication::clipboard()->setText(QFile::decodeName(pathFromId(id)));
+    QGuiApplication::clipboard()->setText(QFile::decodeName(mediaPath(m_collection, id)));
 }

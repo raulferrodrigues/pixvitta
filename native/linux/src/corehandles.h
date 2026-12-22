@@ -8,31 +8,39 @@
 
 #include <memory>
 
-// An open folder, shared by everything that shows it and any thread reading
-// from it.
-using FolderHandle = std::shared_ptr<pv_folder>;
+// An open collection, shared by everything that shows it and any thread
+// reading from it.
+using CollectionHandle = std::shared_ptr<pv_collection>;
 
-inline FolderHandle holdFolder(pv_folder *folder)
+inline CollectionHandle holdCollection(pv_collection *collection)
 {
-    return FolderHandle(folder, pv_folder_release);
+    return CollectionHandle(collection, pv_collection_release);
 }
 
-// Names a version of a file in QML: the path's bytes in hex, then its stamp.
-// Linux paths are bytes, not text, so this survives names that aren't valid
-// UTF-8, and anything kept under an id is not used for a file that changed.
-// Empty if there is no such entry.
-inline QString mediaId(const FolderHandle &folder, int index)
+// An item's ID as QML knows it: in hex, as JavaScript's numbers are too
+// small for it. Empty if there is no such item.
+inline QString mediaId(const CollectionHandle &collection, int index)
 {
-    const char *path = index < 0 ? nullptr : pv_folder_path(folder.get(), size_t(index));
-    if (!path)
-        return QString();
-    return QString::fromLatin1(QByteArray(path).toHex() + '.'
-                               + QByteArray::number(qulonglong(pv_folder_stamp(folder.get(), size_t(index))), 16));
+    const uint64_t id = index < 0 ? 0 : pv_collection_id(collection.get(), size_t(index));
+    return id == 0 ? QString() : QString::number(qulonglong(id), 16);
 }
 
-inline QByteArray pathFromId(const QString &id)
+// The item with an ID, or -1.
+inline int findMedia(const CollectionHandle &collection, const QString &id)
 {
-    return QByteArray::fromHex(id.section(QLatin1Char('.'), 0, 0).toLatin1());
+    return int(pv_collection_find(collection.get(), id.toULongLong(nullptr, 16)));
+}
+
+inline QString itemName(const CollectionHandle &collection, int index)
+{
+    return index < 0 ? QString() : QString::fromUtf8(pv_collection_name(collection.get(), size_t(index)));
+}
+
+// The path of the item with an ID. Empty if there is none.
+inline QByteArray mediaPath(const CollectionHandle &collection, const QString &id)
+{
+    const int index = findMedia(collection, id);
+    return index < 0 ? QByteArray() : QByteArray(pv_collection_path(collection.get(), size_t(index)));
 }
 
 // No copy: the QImage reads the core's buffer and hands it back to the core

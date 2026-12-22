@@ -11,6 +11,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 mod av1;
+mod collection;
 mod folder;
 mod heif;
 mod image;
@@ -185,10 +186,10 @@ pub unsafe extern "C" fn pv_library_change_settings(library: *mut PvLibrary, set
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_library_scan(
+pub unsafe extern "C" fn pv_library_load(
     library: *const PvLibrary,
     path: *const c_char,
-    out: *mut *mut PvFolder,
+    out: *mut *mut PvCollection,
 ) -> c_int {
     if out.is_null() {
         return PV_ERROR_INVALID_ARGUMENT;
@@ -197,30 +198,30 @@ pub unsafe extern "C" fn pv_library_scan(
     let (Some(library), Some(path)) = (library.as_ref(), path_from(path)) else {
         return PV_ERROR_INVALID_ARGUMENT;
     };
-    catching_panics(|| scanned(library.0.scan(path), out))
+    catching_panics(|| loaded(library.0.load(path), out))
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_library_rescan(
+pub unsafe extern "C" fn pv_library_reload(
     library: *const PvLibrary,
-    folder: *const PvFolder,
+    collection: *const PvCollection,
     index: usize,
-    out: *mut *mut PvFolder,
+    out: *mut *mut PvCollection,
 ) -> c_int {
     if out.is_null() {
         return PV_ERROR_INVALID_ARGUMENT;
     }
     *out = ptr::null_mut();
-    let (Some(library), Some(folder)) = (library.as_ref(), folder.as_ref()) else {
+    let (Some(library), Some(collection)) = (library.as_ref(), collection.as_ref()) else {
         return PV_ERROR_INVALID_ARGUMENT;
     };
-    catching_panics(|| scanned(library.0.rescan(&folder.0, index), out))
+    catching_panics(|| loaded(library.0.reload(&collection.0, index), out))
 }
 
-unsafe fn scanned(result: Result<folder::Folder, folder::OpenError>, out: *mut *mut PvFolder) -> c_int {
+unsafe fn loaded(result: Result<collection::Collection, folder::OpenError>, out: *mut *mut PvCollection) -> c_int {
     match result {
-        Ok(folder) => {
-            *out = Box::into_raw(Box::new(PvFolder(folder)));
+        Ok(collection) => {
+            *out = Box::into_raw(Box::new(PvCollection(collection)));
             PV_OK
         }
         Err(folder::OpenError::NotFound) => PV_ERROR_NOT_FOUND,
@@ -230,9 +231,9 @@ unsafe fn scanned(result: Result<folder::Folder, folder::OpenError>, out: *mut *
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_library_show(library: *mut PvLibrary, folder: *const PvFolder) {
-    if let (Some(library), Some(folder)) = (library.as_ref(), folder.as_ref()) {
-        library.0.show(&folder.0);
+pub unsafe extern "C" fn pv_library_show(library: *mut PvLibrary, collection: *const PvCollection) {
+    if let (Some(library), Some(collection)) = (library.as_ref(), collection.as_ref()) {
+        library.0.show(&collection.0);
     }
 }
 
@@ -253,53 +254,64 @@ pub unsafe extern "C" fn pv_library_forget_recent(library: *mut PvLibrary, index
     }
 }
 
-// Folders
+// Collections
 
-pub struct PvFolder(folder::Folder);
+pub struct PvCollection(collection::Collection);
 
-unsafe fn entry<'a>(folder: *const PvFolder, index: usize) -> Option<&'a folder::Entry> {
-    folder.as_ref().and_then(|folder| folder.0.entries.get(index))
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_location(collection: *const PvCollection) -> *const c_char {
+    collection.as_ref().map_or(ptr::null(), |collection| collection.0.folder.location.as_ptr())
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_location(folder: *const PvFolder) -> *const c_char {
-    folder.as_ref().map_or(ptr::null(), |folder| folder.0.location.as_ptr())
+pub unsafe extern "C" fn pv_collection_title(collection: *const PvCollection) -> *const c_char {
+    collection.as_ref().map_or(ptr::null(), |collection| collection.0.title.as_ptr())
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_selected(folder: *const PvFolder) -> usize {
-    folder.as_ref().map_or(0, |folder| folder.0.selected)
+pub unsafe extern "C" fn pv_collection_count(collection: *const PvCollection) -> usize {
+    collection.as_ref().map_or(0, |collection| collection.0.count())
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_stamp(folder: *const PvFolder, index: usize) -> u64 {
-    entry(folder, index).map_or(0, |entry| entry.stamp)
+pub unsafe extern "C" fn pv_collection_selected(collection: *const PvCollection) -> usize {
+    collection.as_ref().map_or(0, |collection| collection.0.folder.selected)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_listed_kind(folder: *const PvFolder, index: usize) -> c_int {
-    entry(folder, index).map_or(0, |entry| entry.listed() as c_int)
+pub unsafe extern "C" fn pv_collection_id(collection: *const PvCollection, index: usize) -> u64 {
+    collection.as_ref().and_then(|collection| collection.0.id(index)).unwrap_or(0)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_count(folder: *const PvFolder) -> usize {
-    folder.as_ref().map_or(0, |folder| folder.0.entries.len())
+pub unsafe extern "C" fn pv_collection_find(collection: *const PvCollection, id: u64) -> isize {
+    collection.as_ref().and_then(|collection| collection.0.find(id)).map_or(-1, |index| index as isize)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_path(folder: *const PvFolder, index: usize) -> *const c_char {
-    entry(folder, index).map_or(ptr::null(), |entry| entry.path.as_ptr())
+pub unsafe extern "C" fn pv_collection_name(collection: *const PvCollection, index: usize) -> *const c_char {
+    collection.as_ref().and_then(|collection| collection.0.name(index)).map_or(ptr::null(), CStr::as_ptr)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_kind(folder: *const PvFolder, index: usize) -> c_int {
-    entry(folder, index).map_or(0, |entry| entry.kind() as c_int)
+pub unsafe extern "C" fn pv_collection_path(collection: *const PvCollection, index: usize) -> *const c_char {
+    collection.as_ref().and_then(|collection| collection.0.path(index)).map_or(ptr::null(), CStr::as_ptr)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_folder_release(folder: *mut PvFolder) {
-    if !folder.is_null() {
-        drop(Box::from_raw(folder));
+pub unsafe extern "C" fn pv_collection_kind(collection: *const PvCollection, index: usize) -> c_int {
+    collection.as_ref().and_then(|collection| collection.0.kind(index)).map_or(0, |kind| kind as c_int)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_listed_kind(collection: *const PvCollection, index: usize) -> c_int {
+    collection.as_ref().and_then(|collection| collection.0.listed_kind(index)).map_or(0, |kind| kind as c_int)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_release(collection: *mut PvCollection) {
+    if !collection.is_null() {
+        drop(Box::from_raw(collection));
     }
 }
 
@@ -580,9 +592,11 @@ pub extern "C" fn pv_view_touchpad_zoom_factor(pixels: f64) -> f64 {
 pub struct PvScroll(scroll::Scroll);
 
 #[no_mangle]
-pub unsafe extern "C" fn pv_scroll_create(folder: *const PvFolder) -> *mut PvScroll {
-    let entries = folder.as_ref().map_or(&[][..], |folder| &folder.0.entries);
-    Box::into_raw(Box::new(PvScroll(scroll::Scroll::new(entries.iter().map(folder::Entry::listed)))))
+pub unsafe extern "C" fn pv_scroll_create(collection: *const PvCollection) -> *mut PvScroll {
+    let kinds = collection.as_ref().into_iter().flat_map(|collection| {
+        (0..collection.0.count()).filter_map(|index| collection.0.listed_kind(index))
+    });
+    Box::into_raw(Box::new(PvScroll(scroll::Scroll::new(kinds))))
 }
 
 #[no_mangle]

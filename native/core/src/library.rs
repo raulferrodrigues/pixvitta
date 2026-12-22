@@ -7,7 +7,8 @@
 //! the open folder, so the app's own are the default for folders that never
 //! changed them.
 
-use crate::folder::{self, Folder, OpenError, Options, Order};
+use crate::collection::Collection;
+use crate::folder::{self, OpenError, Options, Order};
 use crate::view::MediaSize;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -185,16 +186,18 @@ impl Library {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Reads a folder, or the folder a file is in, in the order it
+    /// Loads a folder, or the folder a file is in, in the order it
     /// remembers. Changes nothing here; pass the result to `show`.
-    pub fn scan(&self, path: &Path) -> Result<Folder, OpenError> {
+    pub fn load(&self, path: &Path) -> Result<Collection, OpenError> {
         let location = folder::location(path)?;
-        folder::open(path, self.scan_options(location.to_str()))
+        folder::open(path, self.scan_options(location.to_str())).map(Collection::from_folder)
     }
 
-    /// Reads an open folder again, as `folder::refresh` does.
-    pub fn rescan(&self, folder: &Folder, index: usize) -> Result<Folder, OpenError> {
-        folder::refresh(folder, index, self.scan_options(folder.location.to_str().ok()))
+    /// Loads the open collection again, as `folder::refresh` does.
+    pub fn reload(&self, collection: &Collection, index: usize) -> Result<Collection, OpenError> {
+        let folder = &collection.folder;
+        let options = self.scan_options(folder.location.to_str().ok());
+        folder::refresh(folder, index, options).map(Collection::from_folder)
     }
 
     fn scan_options(&self, location: Option<&str>) -> Options {
@@ -206,9 +209,10 @@ impl Library {
         }
     }
 
-    /// Makes a folder the open one: its settings take effect, and it goes to
-    /// the front of the recent folders unless it was already open.
-    pub fn show(&self, folder: &Folder) {
+    /// Makes a collection the open one: its folder's settings take effect, and
+    /// it goes to the front of the recent folders unless it was already open.
+    pub fn show(&self, collection: &Collection) {
+        let folder = &collection.folder;
         let mut state = self.lock();
         let location = folder.location.to_str().ok().map(str::to_string);
         if location.is_some() && location == state.open {
@@ -356,7 +360,7 @@ mod tests {
         }
 
         fn show(&self, library: &Library, name: &str) {
-            library.show(&library.scan(&self.0.join(name)).ok().unwrap());
+            library.show(&library.load(&self.0.join(name)).ok().unwrap());
         }
     }
 

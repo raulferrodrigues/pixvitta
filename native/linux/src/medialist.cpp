@@ -1,18 +1,15 @@
 #include "medialist.h"
 
-#include <QFile>
-#include <QFileInfo>
-
-void MediaList::setFolder(const FolderHandle &folder)
+void MediaList::setCollection(const CollectionHandle &collection)
 {
     beginResetModel();
-    m_folder = folder;
+    m_collection = collection;
     endResetModel();
 }
 
 int MediaList::rowCount(const QModelIndex &parent) const
 {
-    return parent.isValid() ? 0 : int(pv_folder_count(m_folder.get()));
+    return parent.isValid() ? 0 : int(pv_collection_count(m_collection.get()));
 }
 
 QVariant MediaList::data(const QModelIndex &index, int role) const
@@ -21,11 +18,11 @@ QVariant MediaList::data(const QModelIndex &index, int role) const
         return {};
     switch (role) {
     case MediaIdRole:
-        return mediaId(m_folder, index.row());
+        return mediaId(m_collection, index.row());
     case NameRole:
-        return QFileInfo(QFile::decodeName(pv_folder_path(m_folder.get(), size_t(index.row())))).fileName();
+        return itemName(m_collection, index.row());
     case IsVideoRole:
-        return pv_folder_listed_kind(m_folder.get(), size_t(index.row())) == PV_MEDIA_VIDEO;
+        return pv_collection_listed_kind(m_collection.get(), size_t(index.row())) == PV_MEDIA_VIDEO;
     }
     return {};
 }

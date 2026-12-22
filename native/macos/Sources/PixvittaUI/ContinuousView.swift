@@ -1,7 +1,7 @@
 import AppKit
 import CPixvitta
 
-/// The open folder as one long column, laid out by the core. The file being
+/// The open collection as one long column, laid out by the core. The file being
 /// looked at is the one near the top of the view, and changes as it scrolls.
 ///
 /// Files change height as their sizes become known, and all of them when the
@@ -42,12 +42,12 @@ final class ContinuousView: NSScrollView {
 
     private let thumbnailer: Thumbnailer
     private let column = FlippedView()
-    private var folder: Folder?
+    private var collection: Collection?
     private var places: OpaquePointer
     private var part = 1.0
     private var rows: [Int: PictureView] = [:]
-    /// For when the folder is read again.
-    private var sizes: [MediaFile: CGSize] = [:]
+    /// For when the collection is loaded again.
+    private var sizes: [MediaItem: CGSize] = [:]
     /// The current file was gone to, and stays at the top of the view.
     private var pinned = true
     /// The view is being moved by the layout, not by the user.
@@ -73,18 +73,18 @@ final class ContinuousView: NSScrollView {
 
     isolated deinit { pv_scroll_release(places) }
 
-    /// Shows a folder from the given file, or nothing.
-    func show(_ folder: Folder?, at index: Int) {
-        guard folder !== self.folder else { return go(to: index) }
+    /// Shows a collection from the given file, or nothing.
+    func show(_ collection: Collection?, at index: Int) {
+        guard collection !== self.collection else { return go(to: index) }
         for row in rows.values { remove(row) }
         rows = [:]
-        self.folder = folder
+        self.collection = collection
         pv_scroll_release(places)
-        places = pv_scroll_create(folder?.handle)
-        var kept: [MediaFile: CGSize] = [:]
-        if let folder, !sizes.isEmpty {
-            for index in 0..<folder.count {
-                guard let file = folder.file(at: index), let size = sizes[file] else { continue }
+        places = pv_scroll_create(collection?.handle)
+        var kept: [MediaItem: CGSize] = [:]
+        if let collection, !sizes.isEmpty {
+            for index in 0..<collection.count {
+                guard let file = collection.item(at: index), let size = sizes[file] else { continue }
                 kept[file] = size
                 pv_scroll_set_item_size(places, index, pv_size(width: size.width, height: size.height))
             }
@@ -98,7 +98,7 @@ final class ContinuousView: NSScrollView {
     /// Scrolls so that a file is at the top, and makes it the current one
     /// until the user scrolls.
     func go(to index: Int) {
-        guard index != current, index >= 0, index < (folder?.count ?? 0) else { return }
+        guard index != current, index >= 0, index < (collection?.count ?? 0) else { return }
         current = index
         pinned = true
         scroll(toY: rect(of: index).minY - Self.gap)
@@ -191,10 +191,10 @@ final class ContinuousView: NSScrollView {
     }
 
     @objc private func scrolled() {
-        guard !adjusting, let folder, folder.count > 0 else { return }
+        guard !adjusting, let collection, collection.count > 0 else { return }
         pinned = false
         updateRows()
-        let next = y <= 0 ? 0 : y >= maxY ? folder.count - 1
+        let next = y <= 0 ? 0 : y >= maxY ? collection.count - 1
             : pv_scroll_item_at(places, y + visibleHeight * Self.currentLine)
         // Pushing against either end doesn't choose another file.
         if next != current, maxY > 0 {
@@ -208,7 +208,7 @@ final class ContinuousView: NSScrollView {
     /// either way.
     private func updateRows() {
         var wanted = 0..<0
-        if let folder, folder.count > 0, bounds.width > 0, visibleHeight > 0 {
+        if let collection, collection.count > 0, bounds.width > 0, visibleHeight > 0 {
             wanted = pv_scroll_item_at(places, y - bounds.height)..<pv_scroll_item_at(places, y + 2 * bounds.height) + 1
         }
         for (index, row) in rows where !wanted.contains(index) {
@@ -229,8 +229,8 @@ final class ContinuousView: NSScrollView {
         row.onChange = { [weak self] row in self?.rowChanged(row, index) }
         column.addSubview(row, positioned: .below, relativeTo: nil)
         rows[index] = row
-        if let folder, let file = folder.file(at: index) {
-            row.source = PictureView.Source(file: file, isVideo: folder.isVideo(at: index))
+        if let collection, let file = collection.item(at: index) {
+            row.source = PictureView.Source(file: file, isVideo: collection.isVideo(at: index))
         }
         return row
     }
@@ -266,7 +266,7 @@ final class ContinuousView: NSScrollView {
 
 /// Says in a row of the column that its file can't be shown.
 private final class FailureLabel: NSTextField {
-    init(file: MediaFile, in bounds: CGRect) {
+    init(file: MediaItem, in bounds: CGRect) {
         super.init(frame: CGRect(x: 16, y: bounds.midY - 10, width: max(0, bounds.width - 32), height: 20))
         stringValue = "Could not load \(file.name)."
         isEditable = false

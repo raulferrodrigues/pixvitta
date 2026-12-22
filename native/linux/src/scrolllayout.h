@@ -7,7 +7,7 @@
 #include <QRectF>
 #include <QtQml/qqmlregistration.h>
 
-// The continuous view of the open folder: where each file is in one long
+// The continuous view of the open collection: where each file is in one long
 // column, as the core lays it out, and how far it is scrolled. Its rows are
 // only the files on or near the screen.
 //
@@ -68,7 +68,7 @@ signals:
     void laidOut(qreal shift);
 
 private:
-    void readFolder();
+    void readCollection();
     void readView();
     // Every change to the layout goes between these two.
     void holdPlace();
@@ -78,9 +78,9 @@ private:
     void updateRows();
     QRectF rectOf(int index) const;
     qreal topOf(int index) const;
-    int count() const { return int(pv_folder_count(m_folder.get())); }
+    int count() const { return int(pv_collection_count(m_collection.get())); }
 
-    FolderHandle m_folder;
+    CollectionHandle m_collection;
     pv_scroll *m_scroll;
     qreal m_viewWidth = 0;
     qreal m_viewHeight = 0;

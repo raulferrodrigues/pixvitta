@@ -1,0 +1,57 @@
+import CPixvitta
+import Foundation
+
+/// One item of a collection. An item whose file has changed is another one.
+struct MediaItem: Hashable, Sendable {
+    let id: UInt64
+    let name: String
+    let path: String
+
+    var url: URL { URL(fileURLWithPath: path) }
+
+    static func == (left: Self, right: Self) -> Bool { left.id == right.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// The media items of a source when it was loaded, from the core. It doesn't
+/// follow changes there.
+final class Collection: @unchecked Sendable {
+    let handle: OpaquePointer
+    let count: Int
+
+    /// Takes over the core's collection and releases it at the end.
+    init(taking handle: OpaquePointer) {
+        self.handle = handle
+        count = pv_collection_count(handle)
+    }
+
+    deinit { pv_collection_release(handle) }
+
+    /// The folder's path.
+    var location: String { String(cString: pv_collection_location(handle)) }
+    var title: String { FileManager.default.displayName(atPath: location) }
+    /// The item to show first.
+    var selected: Int { pv_collection_selected(handle) }
+
+    func item(at index: Int) -> MediaItem? {
+        guard index >= 0, let path = pv_collection_path(handle, index).map({ String(cString: $0) })
+        else { return nil }
+        return MediaItem(id: pv_collection_id(handle, index), name: FileManager.default.displayName(atPath: path),
+                         path: path)
+    }
+
+    /// May read the file's header, so ask when about to show it.
+    func isVideo(at index: Int) -> Bool {
+        index >= 0 && pv_collection_kind(handle, index) == Int32(PV_MEDIA_VIDEO.rawValue)
+    }
+
+    /// As far as it is known without reading the file. For lists.
+    func isListedVideo(at index: Int) -> Bool {
+        index >= 0 && pv_collection_listed_kind(handle, index) == Int32(PV_MEDIA_VIDEO.rawValue)
+    }
+
+    func index(of item: MediaItem) -> Int? {
+        let index = pv_collection_find(handle, item.id)
+        return index < 0 ? nil : index
+    }
+}
