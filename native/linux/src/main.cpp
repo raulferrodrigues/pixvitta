@@ -24,6 +24,10 @@ int main(int argc, char *argv[])
 
     // Qt takes them out of the environment.
     const Launch launch = {qgetenv("XDG_ACTIVATION_TOKEN"), qgetenv("DESKTOP_STARTUP_ID")};
+    // Desktops on X11 look for the window's desktop entry by this name first,
+    // and every build's file is called "pixvitta".
+    static char id[] = PIXVITTA_ID;
+    argv[0] = id;
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral(PIXVITTA_DATA_NAME));
     QGuiApplication::setApplicationVersion(QStringLiteral(PIXVITTA_VERSION));
