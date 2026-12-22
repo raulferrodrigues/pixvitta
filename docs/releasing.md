@@ -118,3 +118,8 @@ a new `.deb` by hand to get updates again.
 To publish the native app, call the workflow from **Linux Release** and
 **Linux Nightly Release** in place of the Electron build, and upload its files.
 Those two, and the workflows that call them, have to pass `APT_SIGNING_KEY` on.
+
+Installed Electron apps look for `latest-linux.yml` or `nightly-linux.yml` in a
+release and only find the native app through it. Those releases need one that
+lists the new `.deb`. There is no native AppImage, so decide first what the
+people who use the Electron one should get.
