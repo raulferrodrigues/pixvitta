@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             manager.urls(for: place, in: .userDomainMask)[0].appending(path: "Pixvitta Native", directoryHint: .isDirectory)
         }
         viewer = Viewer(configDirectory: directory(.applicationSupportDirectory),
-                        thumbnailDirectory: directory(.cachesDirectory).appending(path: "thumbnails"))
+                        cacheDirectory: directory(.cachesDirectory))
         commands = Commands(viewer: viewer, player: player)
         super.init()
     }
@@ -43,9 +43,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        // As `Pixvitta <path>` from a terminal.
+        autoupdate(self) { $0.tellRateLimit() }
+        // As `Pixvitta <path or address>` from a terminal.
         if let path = CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }), viewer.collection == nil {
-            viewer.open(URL(fileURLWithPath: path))
+            if path.contains("://") { viewer.openAddress(path) } else { viewer.open(URL(fileURLWithPath: path)) }
+        }
+    }
+
+    /// Once a site has refused a request for coming too soon, all that is
+    /// left is to quit.
+    private func tellRateLimit() {
+        guard viewer.rateLimited else { return }
+        // Not while the viewer is still changing.
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = "Request limit reached"
+            alert.informativeText = "Pixvitta was rate-limited by a media provider and must quit to stop further requests."
+            alert.addButton(withTitle: "Quit Pixvitta")
+            alert.runModal()
+            NSApp.terminate(nil)
         }
     }
 
@@ -57,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {
-        viewer.save()
+        viewer.shutDown()
         player.shutDown()
     }
 }

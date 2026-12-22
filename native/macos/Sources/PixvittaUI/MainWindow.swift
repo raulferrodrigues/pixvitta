@@ -64,7 +64,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     private func followViewer() {
         let hasFiles = viewer.count > 0
         title = viewer.current?.name ?? viewer.collection?.title ?? "Pixvitta"
-        subtitle = hasFiles ? "\(viewer.collection?.title ?? "") — \(viewer.index + 1) of \(viewer.count)" : ""
+        let source = [viewer.collection?.title, viewer.collection?.origin].compactMap(\.self).joined(separator: " — ")
+        subtitle = hasFiles ? "\(source) — \(viewer.index + 1) of \(viewer.count)" : ""
         toolbar?.isVisible = viewer.collection != nil
         titleVisibility = viewer.collection != nil ? .visible : .hidden
         // The column scrolls under a toolbar that stays, which then needs a

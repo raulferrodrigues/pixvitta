@@ -1,4 +1,5 @@
 import AppKit
+import CPixvitta
 
 /// The thumbnails of the open collection in a row or a column. Clicking one shows
 /// that file, and the one being shown scrolls into view.
@@ -129,6 +130,7 @@ private final class StripItem: NSCollectionViewItem {
     /// Stands in for a picture that can't be made.
     private let placeholder = NSImageView()
     private var file: MediaItem?
+    private var fetch: Fetch?
     private var job: Operation?
 
     var isCurrent = false {
@@ -185,10 +187,19 @@ private final class StripItem: NSCollectionViewItem {
         view.toolTip = file.name
         view.setAccessibilityLabel(file.name)
         setPicture(nil)
+        fetch = Fetch(file, PV_PART_THUMBNAIL) { [weak self] in self?.read(file, from: thumbnailer) }
+        read(file, from: thumbnailer)
+    }
+
+    /// Reads the thumbnail's file if it has arrived.
+    private func read(_ file: MediaItem, from thumbnailer: Thumbnailer) {
+        guard file == self.file, let fetch, !fetch.pending else { return }
+        self.fetch = nil
+        guard fetch.ready else { return loaded(nil, for: file) }
         let job = BlockOperation()
         job.addExecutionBlock { [weak self, weak job] in
             guard job?.isCancelled == false else { return }
-            let thumbnail = thumbnailer.load(file, onlyCached: false)
+            let thumbnail = fetch.thumbnail(from: thumbnailer, onlyCached: false)
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.loaded(thumbnail, for: file) } }
         }
         self.job = job
@@ -198,6 +209,7 @@ private final class StripItem: NSCollectionViewItem {
     override func prepareForReuse() {
         super.prepareForReuse()
         job?.cancel()
+        fetch = nil
         file = nil
         setPicture(nil)
     }

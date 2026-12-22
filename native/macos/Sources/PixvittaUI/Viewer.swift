@@ -3,7 +3,7 @@ import CPixvitta
 import Observation
 
 /// The app's state: the open collection, the item being looked at, the
-/// settings and the recent folders.
+/// settings and the recent sources.
 ///
 /// Collections are loaded off the main thread. Only the latest one asked for opens;
 /// until it does, and if it fails, the one before stays.
@@ -20,8 +20,11 @@ final class Viewer {
     /// Why the last thing asked for didn't work, until dismissed or the next
     /// one works.
     private(set) var error: String?
-    /// Paths, newest first.
-    private(set) var recentFolders: [String] = []
+    /// A site refused a request for coming too soon. Nothing is requested any
+    /// more, so the app has to quit.
+    private(set) var rateLimited = false
+    /// Newest first.
+    private(set) var recents: [Recent] = []
     /// For this run only.
     var filmstripVisible = true
     /// Starts as the setting says, and is then the video controls' to change.
@@ -31,15 +34,28 @@ final class Viewer {
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loads = 0
     @ObservationIgnored private var saving: Task<Void, Never>?
+    /// The file of an image to copy, until it arrives.
+    @ObservationIgnored private var copied: Fetch?
 
-    /// Keeps the library and the thumbnails in these folders, which need not
-    /// exist.
-    init(configDirectory: URL, thumbnailDirectory: URL) {
-        library = Library(directory: configDirectory)
-        thumbnailer = Thumbnailer(directory: thumbnailDirectory)
+    /// Keeps the library, and the thumbnails and files from the web, in these
+    /// folders, which need not exist.
+    init(configDirectory: URL, cacheDirectory: URL) {
+        library = Library(directory: configDirectory, webCache: cacheDirectory.appending(path: "web"))
+        thumbnailer = Thumbnailer(directory: cacheDirectory.appending(path: "thumbnails"))
         pv_library_settings(library.handle, &settings)
         looping = settings.video_loop
-        readRecentFolders()
+        readRecents()
+        library.onWakeup = { [weak self] in
+            guard let self else { return }
+            rateLimited = pv_library_rate_limited(library.handle)
+        }
+    }
+
+    /// Call it before quitting. Nothing is requested any more, so no load
+    /// waits for a site.
+    func shutDown() {
+        pv_library_halt(library.handle)
+        save()
     }
 
     var count: Int { collection?.count ?? 0 }
@@ -47,13 +63,34 @@ final class Viewer {
     // MARK: Collections
 
     /// Opens a folder, or the folder a file is in, at that file.
-    func open(_ url: URL) {
-        let path = url.path(percentEncoded: false)
-        load(opening: path) { library in
-            path.withCString { path in
+    func open(_ url: URL) { open(location: url.path(percentEncoded: false)) }
+
+    func open(_ recent: Recent) { open(location: recent.location) }
+
+    /// Opens what was typed or pasted as an address, and nothing else.
+    func openAddress(_ text: String) {
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty else { return }
+        if isAddress(address) {
+            open(location: address)
+        } else {
+            error = webError(Int32(PV_ERROR_INVALID_LOCATION))
+        }
+    }
+
+    private func open(location: String) {
+        load(opening: location) { library in
+            location.withCString { location in
                 var out: OpaquePointer?
-                return (pv_library_load(library.handle, path, &out), out)
+                return (pv_library_load(library.handle, location, &out), out)
             }
+        }
+    }
+
+    /// The open collection's page, in the browser.
+    func openOrigin() {
+        if let collection, collection.isFromWeb, let url = URL(string: collection.location) {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -69,23 +106,24 @@ final class Viewer {
 
     /// Where to look for another folder: next to the open or the last one.
     var folderToBrowse: URL? {
-        guard let path = collection?.location ?? recentFolders.first else { return nil }
+        let open = collection.flatMap { $0.isFromWeb ? nil : $0.location }
+        guard let path = open ?? recents.first(where: { !$0.isFromWeb })?.location else { return nil }
         let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
         return FileManager.default.fileExists(atPath: parent.path) ? parent : nil
     }
 
-    func forgetRecent(_ path: String) {
-        guard let index = recentFolders.firstIndex(of: path) else { return }
+    func forgetRecent(_ recent: Recent) {
+        guard let index = recents.firstIndex(of: recent) else { return }
         pv_library_forget_recent(library.handle, index)
-        readRecentFolders()
+        readRecents()
         saveSoon()
     }
 
     func forgetAllRecent() {
-        for path in recentFolders { forgetRecent(path) }
+        for recent in recents { forgetRecent(recent) }
     }
 
-    private func load(opening path: String?,
+    private func load(opening location: String?,
                       _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
         loads += 1
         let id = loads
@@ -94,15 +132,21 @@ final class Viewer {
         Task.detached(priority: .userInitiated) {
             let (status, handle) = load(library)
             let collection = handle.map(Collection.init(taking:))
-            await self.loaded(id, collection, status, opening: path)
+            await self.loaded(id, collection, status, opening: location)
         }
     }
 
-    private func loaded(_ id: Int, _ collection: Collection?, _ status: Int32, opening path: String?) {
+    private func loaded(_ id: Int, _ collection: Collection?, _ status: Int32, opening location: String?) {
         guard id == loads else { return }
         loading = false
         guard let collection, status == PV_OK else {
-            let name = FileManager.default.displayName(atPath: path ?? self.collection?.location ?? "")
+            let failed = location ?? self.collection?.location ?? ""
+            if isAddress(failed) {
+                // After a halt, the rate limit's own message says it all.
+                if status != PV_ERROR_HALTED { error = webError(status) }
+                return
+            }
+            let name = FileManager.default.displayName(atPath: failed)
             error = switch Int(status) {
             case PV_ERROR_NOT_FOUND: "“\(name)” no longer exists."
             case PV_ERROR_UNSUPPORTED: "“\(name)” is not an image or a video Pixvitta can open."
@@ -111,19 +155,45 @@ final class Viewer {
             return
         }
         // A refresh keeps up with moves made while it ran.
-        let kept = path == nil ? self.collection.flatMap { collection.index(of: index, in: $0) } : nil
-        pv_library_show(library.handle, collection.handle)
-        pv_library_settings(library.handle, &settings)
+        let before = self.collection
+        let kept = location == nil ? before.flatMap { collection.index(of: index, in: $0) } : nil
         self.collection = collection
         select(kept ?? collection.selected)
+        // After the new one, so a request that both want goes on. Views may
+        // keep the old one for a while longer.
+        before?.select(nil)
+        pv_library_show(library.handle, collection.handle)
+        pv_library_settings(library.handle, &settings)
         error = nil
-        readRecentFolders()
+        readRecents()
         saveSoon()
     }
 
-    private func readRecentFolders() {
-        recentFolders = (0..<pv_library_recent_count(library.handle)).compactMap {
-            pv_library_recent_path(library.handle, $0).map { String(cString: $0) }
+    private func readRecents() {
+        recents = (0..<pv_library_recent_count(library.handle)).compactMap { index in
+            var recent = pv_recent()
+            guard pv_library_recent(library.handle, index, &recent) == PV_OK else { return nil }
+            let location = String(cString: recent.location)
+            return Recent(location: location, isFromWeb: recent.web,
+                          title: recent.web ? String(cString: recent.title)
+                                            : FileManager.default.displayName(atPath: location))
+        }
+    }
+
+    private func isAddress(_ location: String) -> Bool {
+        ["https://", "http://"].contains { location.lowercased().hasPrefix($0) }
+    }
+
+    private func webError(_ status: Int32) -> String {
+        switch Int(status) {
+        case PV_ERROR_INVALID_LOCATION: "Enter a complete supported address."
+        case PV_ERROR_UNSUPPORTED_LOCATION: "Pixvitta can’t open addresses of that site."
+        case PV_ERROR_NOT_FOUND: "There is nothing at that address."
+        case PV_ERROR_RATE_LIMITED: "The site asked Pixvitta to slow down. Try again shortly."
+        case PV_ERROR_INVALID_RESPONSE: "The site returned an unexpected response."
+        case PV_ERROR_NO_MEDIA: "There are no supported images or videos at that address."
+        case PV_ERROR_BUSY: "Another copy of Pixvitta is using the web. Quit it first."
+        default: "Could not reach the site. Check your connection and try again."
         }
     }
 
@@ -138,6 +208,7 @@ final class Viewer {
 
     private func select(_ index: Int) {
         self.index = index
+        collection?.select(index)
         let isVideo = collection?.isVideo(at: index) ?? false
         if isVideo != currentIsVideo { currentIsVideo = isVideo }
         let item = collection?.item(at: index)
@@ -175,7 +246,7 @@ final class Viewer {
         pv_library_settings(library.handle, &settings)
         if before.video_loop != settings.video_loop { looping = settings.video_loop }
         saveSoon()
-        if !settings.lists(like: before) { refresh() }
+        if !settings.lists(like: before), collection?.isFromWeb == false { refresh() }
     }
 
     /// Groups changes made close together, such as a drag on the volume.
@@ -198,9 +269,18 @@ final class Viewer {
 
     // MARK: Sharing
 
+    /// One from the web is copied once it has arrived, unless another is
+    /// asked for by then.
     func copyImage(_ file: MediaItem) {
+        copied = Fetch(file, PV_PART_MEDIA) { [weak self] in self?.imageArrived(file) }
+        imageArrived(file)
+    }
+
+    private func imageArrived(_ file: MediaItem) {
+        guard let fetch = copied, !fetch.pending else { return }
+        copied = nil
         Task {
-            guard let picture = await Picture.still(of: file) else {
+            guard let picture = await Picture.still(from: fetch) else {
                 error = "“\(file.name)” could not be copied."
                 return
             }
@@ -209,29 +289,54 @@ final class Viewer {
         }
     }
 
+    // These three are for files in a folder.
+
     /// Pastes as a file in the Finder and in chat apps.
     func copyFile(_ file: MediaItem) {
+        guard let path = file.path else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([file.url as NSURL])
+        NSPasteboard.general.writeObjects([URL(fileURLWithPath: path) as NSURL])
     }
 
     func copyPath(_ file: MediaItem) {
+        guard let path = file.path else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(file.path, forType: .string)
+        NSPasteboard.general.setString(path, forType: .string)
     }
 
     func showInFinder(_ file: MediaItem) {
-        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+        if let path = file.path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
     }
 
     func dismissError() { error = nil }
 }
 
-/// The core's library. Scans use it off the main thread; everything else is
+/// A source opened before.
+struct Recent: Hashable {
+    /// A folder's path, or an address.
+    let location: String
+    let isFromWeb: Bool
+    let title: String
+
+    var shownLocation: String { isFromWeb ? location : (location as NSString).abbreviatingWithTildeInPath }
+    var symbol: String { isFromWeb ? "globe" : "folder" }
+}
+
+/// The core's library. Loads use it off the main thread; everything else is
 /// the viewer's.
 private final class Library: @unchecked Sendable {
     let handle: OpaquePointer
+    /// Called when `pv_library_rate_limited` has changed.
+    @MainActor var onWakeup: (() -> Void)?
 
-    init(directory: URL) { handle = pv_library_open(directory.path(percentEncoded: false)) }
+    init(directory: URL, webCache: URL) {
+        handle = pv_library_open(directory.path(percentEncoded: false), webCache.path(percentEncoded: false))
+        pv_library_set_wakeup_callback(handle, { @Sendable context in
+            // On the core's thread. Closing the library waits for this.
+            let library = Unmanaged<Library>.fromOpaque(context!).takeUnretainedValue()
+            DispatchQueue.main.async { [weak library] in MainActor.assumeIsolated { library?.onWakeup?() } }
+        }, Unmanaged.passUnretained(self).toOpaque())
+    }
+
     deinit { pv_library_close(handle) }
 }

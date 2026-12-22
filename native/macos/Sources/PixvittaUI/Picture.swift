@@ -43,11 +43,12 @@ struct Picture: @unchecked Sendable {
         self.size = size ?? CGSize(width: width, height: height)
     }
 
-    /// Decodes an image file, or the first frame of an animated one.
-    static func still(of file: MediaItem) async -> Picture? {
+    /// Decodes an image file that is there, or the first frame of an animated
+    /// one.
+    static func still(from file: Fetch) async -> Picture? {
         await Task.detached(priority: .userInitiated) {
             var image: UnsafeMutablePointer<pv_image>?
-            guard pv_image_decode(file.path, &image) == PV_OK, let image else { return nil }
+            guard file.ready, pv_image_decode(file.path, &image) == PV_OK, let image else { return nil }
             return Picture(taking: image)
         }.value
     }
@@ -60,10 +61,10 @@ final class Thumbnailer: @unchecked Sendable {
     init(directory: URL) { handle = pv_thumbnailer_create(directory.path(percentEncoded: false)) }
     deinit { pv_thumbnailer_release(handle) }
 
-    /// With `onlyCached`, nil if there is none yet instead of making it.
-    func load(_ file: MediaItem, onlyCached: Bool) -> Picture? {
+    /// For Fetch.
+    func load(_ fetch: OpaquePointer, onlyCached: Bool) -> Picture? {
         var thumbnail = pv_thumbnail()
-        guard pv_thumbnailer_load(handle, file.path, onlyCached, &thumbnail) == PV_OK, let image = thumbnail.image
+        guard pv_thumbnailer_load(handle, fetch, onlyCached, &thumbnail) == PV_OK, let image = thumbnail.image
         else { return nil }
         return Picture(taking: image, size: CGSize(width: Double(thumbnail.source_width),
                                                    height: Double(thumbnail.source_height)))
