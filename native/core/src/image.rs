@@ -4,13 +4,14 @@
 //! converts embedded ICC profiles to sRGB; HEIF (HEIC and AVIF), JPEG XL and
 //! SVG go through `heif`, `jxl` and `svg`.
 //! `decode` reads a still (the first frame of an animated file); `Animation`
-//! plays GIF and WebP frame by frame.
+//! plays GIF, WebP and PNG frame by frame.
 
 use crate::sniff::{self, Format};
 use image::codecs::gif::GifDecoder;
+use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::metadata::Orientation;
-use image::{AnimationDecoder, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader};
+use image::{AnimationDecoder, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
@@ -154,8 +155,8 @@ fn to_srgb(transform: &Transform, rgba: &mut Vec<u8>) {
 }
 
 /// A file played frame by frame, one frame decoded per call, looping
-/// forever. GIF and WebP animations are read as such; every other file, and
-/// an animation with a single frame, is a still.
+/// forever. GIF, WebP and PNG animations are read as such; every other file,
+/// and an animation with a single frame, is a still.
 pub struct Animation {
     path: PathBuf,
     // None for a still: each call decodes the file again with `decode`.
@@ -181,7 +182,7 @@ impl Animation {
     pub fn open(path: &Path) -> Result<Animation, DecodeError> {
         let (file, format) = open(path)?;
         let playback = match format {
-            Some(Format::Image(format @ (ImageFormat::Gif | ImageFormat::WebP))) => {
+            Some(Format::Image(format @ (ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Png))) => {
                 Playback::open(BufReader::new(file), format)?
             }
             _ => None,
@@ -200,7 +201,15 @@ impl Animation {
         };
         let frame = match playback.ahead.take() {
             Some(frame) => frame,
-            None => playback.next(&self.path)?,
+            None => match playback.next(&self.path) {
+                Ok(frame) => frame,
+                // Not as an animation, but perhaps as a still.
+                Err(_) if !self.animated => {
+                    self.playback = None;
+                    return self.next_frame();
+                }
+                Err(error) => return Err(error),
+            },
         };
         let mut duration = frame_duration(&frame);
         if !self.animated {
@@ -226,29 +235,34 @@ impl Animation {
 }
 
 impl Playback {
-    /// None for a WebP still.
+    /// None for a WebP or PNG still.
     fn open(file: BufReader<File>, format: ImageFormat) -> Result<Option<Playback>, DecodeError> {
-        fn start<D: ImageDecoder + AnimationDecoder<'static>>(mut decoder: D, format: ImageFormat) -> Playback {
+        fn look(decoder: &mut impl ImageDecoder) -> (Orientation, Option<Arc<Transform>>) {
             let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-            let srgb = decoder
-                .icc_profile()
-                .ok()
-                .flatten()
-                .and_then(|icc| srgb_transform(&icc));
-            Playback {
-                format,
-                frames: decoder.into_frames(),
-                position: 0,
-                ahead: None,
-                orientation,
-                srgb,
+            let icc = decoder.icc_profile().ok().flatten();
+            (orientation, icc.and_then(|icc| srgb_transform(&icc)))
+        }
+        let ((orientation, srgb), frames) = match format {
+            ImageFormat::Gif => {
+                let mut decoder = GifDecoder::new(file)?;
+                (look(&mut decoder), decoder.into_frames())
             }
-        }
-        if format == ImageFormat::Gif {
-            return Ok(Some(start(GifDecoder::new(file)?, format)));
-        }
-        let decoder = WebPDecoder::new(file)?;
-        Ok(decoder.has_animation().then(|| start(decoder, format)))
+            ImageFormat::Png => {
+                let mut decoder = PngDecoder::with_limits(file, Limits::default())?;
+                if !decoder.is_apng()? {
+                    return Ok(None);
+                }
+                (look(&mut decoder), decoder.apng()?.into_frames())
+            }
+            _ => {
+                let mut decoder = WebPDecoder::new(file)?;
+                if !decoder.has_animation() {
+                    return Ok(None);
+                }
+                (look(&mut decoder), decoder.into_frames())
+            }
+        };
+        Ok(Some(Playback { format, frames, position: 0, ahead: None, orientation, srgb }))
     }
 
     fn next(&mut self, path: &Path) -> Result<Frame, DecodeError> {
