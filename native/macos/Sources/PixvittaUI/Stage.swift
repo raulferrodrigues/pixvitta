@@ -96,6 +96,7 @@ final class Stage: NSView {
             addSubview(view)
         }
         column.onCurrentChange = { [weak viewer] index in viewer?.show(index) }
+        column.onPlay = { [weak self] index in self?.play(index) }
         column.onMove = { [weak self] in self?.placeVideoBar() }
         picture.onChange = { [weak self] _ in self?.updateOverlays() }
         registerForDraggedTypes([.fileURL])

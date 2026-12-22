@@ -12,6 +12,8 @@ final class ContinuousView: NSScrollView {
     var onCurrentChange: ((Int) -> Void)?
     /// The current file moved in the view.
     var onMove: (() -> Void)?
+    /// VoiceOver pressed the play mark of a video.
+    var onPlay: ((Int) -> Void)?
     private(set) var current = 0
     /// Where the current video plays. Lives in the column, so it scrolls with
     /// it.
@@ -260,7 +262,7 @@ final class ContinuousView: NSScrollView {
     }
 
     private func addPlayMark(_ index: Int) -> NSView {
-        let mark = Overlay(PlayMark(), takesMouse: false)
+        let mark = Overlay(PlayMark { [weak self] in self?.onPlay?(index) }, takesMouse: false)
         mark.setShown(true)
         column.addSubview(mark, positioned: .above, relativeTo: nil)
         playMarks[index] = mark

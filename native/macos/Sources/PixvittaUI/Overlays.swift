@@ -208,15 +208,21 @@ private struct TimeUnderPointer: ViewModifier {
     }
 }
 
-/// Says that a click plays a video in the column.
+/// Says that a click plays a video in the column. The click itself is the
+/// stage's; `play` is for VoiceOver.
 struct PlayMark: View {
+    let play: () -> Void
+
     var body: some View {
         Image(systemName: "play.fill")
             .font(.system(size: 20))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .glassEffect(.overMedia, in: .circle)
+            .accessibilityElement()
             .accessibilityLabel("Play")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, play)
     }
 }
 
