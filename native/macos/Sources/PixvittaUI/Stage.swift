@@ -464,7 +464,8 @@ final class Stage: NSView {
         let typed = modifiers.isSubset(of: .shift)
         switch key {
         case .character("?") where typed, .character("/") where modifiers == .shift:
-            NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self)
+            // Held, it would open and close the window over and over.
+            if !isRepeat { NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self) }
             return true
         case .character("f"):
             window?.toggleFullScreen(nil)

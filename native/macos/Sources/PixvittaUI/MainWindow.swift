@@ -271,7 +271,8 @@ final class SmallWindow: NSWindow {
     }
 
     override func keyDown(with event: NSEvent) {
-        if closingKey != nil, event.characters == closingKey { close() } else { super.keyDown(with: event) }
+        guard closingKey != nil, event.characters == closingKey else { return super.keyDown(with: event) }
+        if !event.isARepeat { close() }
     }
 
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
