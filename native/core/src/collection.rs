@@ -182,7 +182,7 @@ impl Collection {
     /// Keeps the item that was at `index` of `before` selected, or the one
     /// that took its place if it is gone.
     pub fn select_as(mut self, before: &Collection, index: usize) -> Collection {
-        let same = before.id(index).and_then(|id| self.find(id));
+        let same = self.find_same(before, index);
         self.selected = same.unwrap_or(index.min(self.count().saturating_sub(1)));
         self
     }

@@ -256,7 +256,7 @@ impl Library {
     /// Loads a source again, or for the first time if it couldn't be before.
     fn load_again(&self, source: &Source, options: Options) -> Result<Source, LoadError> {
         match &source.content {
-            Content::Folder(folder) => Ok(Source::from_folder(folder::refresh(folder, 0, options)?)),
+            Content::Folder(folder) => Ok(Source::from_folder(folder::refresh(folder, options)?)),
             Content::Web(page) => Ok(Source::from_page(self.web()?.load(&page.location, true)?)),
             Content::Nothing => self.load_source(source_path(source), options),
         }
@@ -314,7 +314,7 @@ impl Library {
             let own = self.scan_options(folder.location.to_str().ok());
             (own.order, own.reverse) != (options.order, options.reverse)
         });
-        let mut members = match reordered.map(|folder| folder::refresh(folder, 0, options)) {
+        let mut members = match reordered.map(|folder| folder::refresh(folder, options)) {
             Some(Ok(folder)) => vec![Source::from_folder(folder).into()],
             _ => collection.members.clone(),
         };
@@ -637,6 +637,25 @@ mod tests {
     fn names(collection: &Collection) -> Vec<String> {
         let name = |index| collection.name(index).unwrap().to_str().unwrap().replace(".jpg", "");
         (0..collection.count()).map(name).collect()
+    }
+
+    #[test]
+    fn a_reload_keeps_the_selected_file() {
+        let fixture = with_files("reload", &[("one", 3)]);
+        let library = fixture.library();
+        let folder = library.load(&fixture.0.join("one")).unwrap();
+        // It has changed, and there is one before it.
+        std::fs::write(fixture.0.join("one/one-2.jpg"), "changed").unwrap();
+        std::fs::write(fixture.0.join("one/a.jpg"), "x").unwrap();
+        let folder = library.reload(&folder, 1, false).unwrap();
+        assert_eq!((names(&folder)[folder.selected].as_str(), folder.selected), ("one-2", 2));
+        // The next file takes the place of one that is gone.
+        std::fs::remove_file(fixture.0.join("one/one-2.jpg")).unwrap();
+        let folder = library.reload(&folder, 2, false).unwrap();
+        assert_eq!(names(&folder)[folder.selected], "one-3");
+        std::fs::remove_file(fixture.0.join("one/one-3.jpg")).unwrap();
+        let folder = library.reload(&folder, 2, false).unwrap();
+        assert_eq!(names(&folder)[folder.selected], "one-1");
     }
 
     #[test]
