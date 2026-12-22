@@ -115,6 +115,11 @@ void Updates::run(const QString &method, const QVariantList &arguments, std::fun
         }
         m_transaction = reply.value().path();
         listen(true);
+        // Without it the system refuses what needs a password, rather than
+        // ask for it. A look of the app's own never asks.
+        if (m_state == Checking || m_state == Installing)
+            QDBusConnection::systemBus().asyncCall(call(m_transaction, transactionInterface, QStringLiteral("SetHints"),
+                {QStringList(QStringLiteral("interactive=true"))}));
         auto *started = new QDBusPendingCallWatcher(
             QDBusConnection::systemBus().asyncCall(call(m_transaction, transactionInterface, method, arguments)), this);
         connect(started, &QDBusPendingCallWatcher::finished, this, [this, started] {
