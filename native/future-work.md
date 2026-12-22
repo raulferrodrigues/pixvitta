@@ -108,16 +108,6 @@ real KDE desktop.
 Not planned soon. Recorded so the investigation isn't repeated when image
 work resumes.
 
-### Animated AVIF and HEIF sequences don't play
-
-An animated AVIF or a HEIF image sequence shows its still image, if it has
-one. Before AVIF went through libheif it was refused outright.
-
-Proposed direction: read the frames through libheif's sequence (track) API
-and hand them to the core's animation API (`pv_animation_*`), as GIF and
-WebP are. The rav1d plugin in `core/src/heif_shim.cc` returns one picture
-per decoder today and would have to return every frame.
-
 ### Animated JPEG XL shows only its first frame
 
 Proposed direction: jxl-oxide gives each frame with its duration and does

@@ -226,6 +226,24 @@ reference = "unspecified-nclx-full.png"
 max_error = 1
 note = "colr nclx 2/2/2 full range over a limited-range AV1 sequence header; the colr box wins, so it looks washed out"
 
+[[sample]]
+file = "avif/animated.avif"
+width = 96
+height = 64
+reference = "pattern.png"
+frames = [100, 200, 300]
+frame_references = ["pattern.png", "pattern-mirrored.png", "pattern-flipped.png"]
+note = "3 frames; every frame is checked, and that the first follows the last"
+
+[[sample]]
+file = "avif/animated-alpha.avif"
+width = 96
+height = 64
+reference = "pattern-alpha.png"
+frames = [100, 200]
+frame_references = ["pattern-alpha.png", "pattern-alpha.png"]
+note = "alpha in a track of its own"
+
 # SVG
 [[sample]]
 file = "svg/pattern.svg"
