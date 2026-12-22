@@ -126,7 +126,11 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     @objc func copyFile(_ sender: Any?) { file(sender).map(viewer.copyFile) }
     @objc func copyPath(_ sender: Any?) { file(sender).map(viewer.copyPath) }
     @objc func copyLink(_ sender: Any?) { file(sender).map(viewer.copyLink) }
-    @objc func download(_ sender: Any?) { file(sender).map(viewer.download) }
+    @objc func download(_ sender: Any?) {
+        // Each repeat of a held Cmd+S would save another copy.
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
+        file(sender).map(viewer.download)
+    }
     @objc func downloadAll() { viewer.downloadAll() }
     @objc func showDownloads() { window?.showDownloads() }
     @objc func showInFinder(_ sender: Any?) { file(sender).map(viewer.showInFinder) }

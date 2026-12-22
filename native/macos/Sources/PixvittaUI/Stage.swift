@@ -461,7 +461,8 @@ final class Stage: NSView {
             if !isRepeat { togglePlayback() }
         case .character("j") where viewer.currentIsVideo: seek(by: -5)
         case .character("l") where viewer.currentIsVideo: seek(by: 5)
-        case .keypad0: if !isRepeat { NSApp.sendAction(#selector(Commands.download), to: nil, from: nil) }
+        // Not in a mix that has a folder too, as the toolbar's button.
+        case .keypad0 where viewer.collection?.canSort == false: if !isRepeat { NSApp.sendAction(#selector(Commands.download), to: nil, from: nil) }
         default: return false
         }
         return true
