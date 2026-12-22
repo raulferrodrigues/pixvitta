@@ -135,9 +135,9 @@ impl Viewing {
         // A prefetch may still hold one of these, so dropping isn't enough.
         unwanted.iter().for_each(|lease| lease.release());
         if let (true, Some(index), Some(selected)) = (restart, index, selected) {
-            let viewing = self.clone();
+            let (viewing, run) = (self.clone(), self.run.get());
             tokio::task::spawn_local(async move {
-                if let Err(error) = viewing.prefetch(index, selected).await {
+                if let Err(error) = viewing.prefetch(run, index, selected).await {
                     if !is_cancellation(&error) {
                         eprintln!("Pixvitta: stopped fetching ahead: {error}");
                     }
@@ -184,8 +184,7 @@ impl Viewing {
         result.map(|_| ())
     }
 
-    async fn prefetch(&self, index: usize, selected: Rc<Lease<CachedFile>>) -> Result<()> {
-        let run = self.run.get();
+    async fn prefetch(&self, run: u64, index: usize, selected: Rc<Lease<CachedFile>>) -> Result<()> {
         self.settle(index, selected).await?;
         let ahead = |range: std::ops::RangeInclusive<usize>| range.map(move |offset| index + offset);
         let behind = (1..=NEAR).filter_map(|offset| index.checked_sub(offset));
@@ -331,6 +330,20 @@ mod tests {
             assert!(trial.fake.dropped().is_empty());
             let sent = trial.sent("a").await;
             assert_eq!(sent.iter().filter(|index| **index == 11).count(), 1);
+        });
+    }
+
+    #[test]
+    fn steps_in_quick_succession_fetch_only_around_the_last() {
+        fake::run(async {
+            let trial = Trial::new("steps");
+            let viewing = trial.open("a", 100);
+            viewing.select(Some(10));
+            assert_eq!(trial.sent("a").await.len(), 26);
+            // Nothing runs between these two.
+            viewing.select(Some(40));
+            viewing.select(Some(42));
+            assert_eq!(trial.sent("a").await[26..], window(42));
         });
     }
 
