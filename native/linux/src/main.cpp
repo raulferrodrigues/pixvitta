@@ -1,3 +1,4 @@
+#include "buildinfo.h"
 #include "runningapp.h"
 #include "viewer.h"
 
@@ -24,10 +25,10 @@ int main(int argc, char *argv[])
     // Qt takes them out of the environment.
     const Launch launch = {qgetenv("XDG_ACTIVATION_TOKEN"), qgetenv("DESKTOP_STARTUP_ID")};
     QGuiApplication app(argc, argv);
-    // Names the settings and cache folders. The Electron app has its own
-    // under "pixvitta" while both exist.
-    QGuiApplication::setApplicationName(QStringLiteral("pixvitta-native"));
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("Pixvitta"));
+    QGuiApplication::setApplicationName(QStringLiteral(PIXVITTA_DATA_NAME));
+    QGuiApplication::setApplicationVersion(QStringLiteral(PIXVITTA_VERSION));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral(PIXVITTA_PRODUCT_NAME));
+    QGuiApplication::setDesktopFileName(QStringLiteral(PIXVITTA_ID));
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Pixvitta/icon.png")));
     // QGuiApplication applies the user's locale; libmpv refuses to start
     // unless numbers are formatted the C way.

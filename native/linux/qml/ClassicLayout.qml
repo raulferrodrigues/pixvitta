@@ -96,6 +96,8 @@ Item {
 
             ControlButtons.FilmstripToggle {}
             Item { width: 8; height: 1 }
+            FlavorBadge { anchors.verticalCenter: parent.verticalCenter }
+            Item { width: 8; height: 1; visible: !Build.stable }
             ControlButtons.Origin {
                 anchors.verticalCenter: parent.verticalCenter
                 showText: layout.width >= 900

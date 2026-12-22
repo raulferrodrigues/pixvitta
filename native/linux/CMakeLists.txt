@@ -41,6 +41,35 @@ pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
 
 qt_standard_project_setup()
 
+# What this build is. Builds of different flavors install and run side by
+# side, each with its own name, icon, settings and cache. The version is the
+# project's own unless CI gives a nightly one.
+set(PIXVITTA_FLAVOR dev CACHE STRING "stable, nightly or dev.")
+set_property(CACHE PIXVITTA_FLAVOR PROPERTY STRINGS stable nightly dev)
+set(PIXVITTA_VERSION "" CACHE STRING "The version, if not the one in package.json.")
+set(PIXVITTA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+if(PIXVITTA_VERSION STREQUAL "")
+    file(READ "${PIXVITTA_ROOT}/package.json" PIXVITTA_PACKAGE_JSON)
+    string(JSON PIXVITTA_VERSION GET "${PIXVITTA_PACKAGE_JSON}" version)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PIXVITTA_ROOT}/package.json")
+endif()
+if(PIXVITTA_FLAVOR STREQUAL "stable")
+    set(PIXVITTA_PRODUCT_NAME "Pixvitta")
+    set(PIXVITTA_SUFFIX "")
+elseif(PIXVITTA_FLAVOR STREQUAL "nightly")
+    set(PIXVITTA_PRODUCT_NAME "Pixvitta Nightly")
+    set(PIXVITTA_SUFFIX "-nightly")
+elseif(PIXVITTA_FLAVOR STREQUAL "dev")
+    set(PIXVITTA_PRODUCT_NAME "Pixvitta Dev")
+    set(PIXVITTA_SUFFIX "-dev")
+else()
+    message(FATAL_ERROR "PIXVITTA_FLAVOR is \"${PIXVITTA_FLAVOR}\", not stable, nightly or dev.")
+endif()
+set(PIXVITTA_ID "pixvitta${PIXVITTA_SUFFIX}")
+set(PIXVITTA_DATA_NAME "pixvitta-native${PIXVITTA_SUFFIX}")
+string(REPLACE "-" "." PIXVITTA_BUS_NAME "com.raulrodrigues.${PIXVITTA_ID}")
+configure_file(src/buildinfo.h.in buildinfo.h @ONLY)
+
 # The Rust core, built by cargo as a static library. Cargo decides what is
 # out of date, so the step runs on every build and is quick when nothing
 # changed.
@@ -81,6 +110,7 @@ add_custom_target(pixvitta_core_build
         "RUSTC=${RUSTC}"
         "PIXVITTA_CORE_SYSTEM_LIBS=${PIXVITTA_CORE_SYSTEM_LIBS}"
         "PKG_CONFIG=${PKG_CONFIG_EXECUTABLE}"
+        "PIXVITTA_VERSION=${PIXVITTA_VERSION}"
         "${CARGO}" build --release
         --manifest-path "${PIXVITTA_CORE_DIR}/Cargo.toml"
         --target-dir "${PIXVITTA_CORE_TARGET_DIR}"
@@ -108,7 +138,7 @@ qt_add_executable(pixvitta
 foreach(singleton Icons Options Theme Ui)
     set_source_files_properties(qml/${singleton}.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 endforeach()
-set(PIXVITTA_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/pixvitta-icon.png")
+set(PIXVITTA_ICON "${PIXVITTA_ROOT}/assets/pixvitta${PIXVITTA_SUFFIX}-icon.png")
 set_source_files_properties("${PIXVITTA_ICON}" PROPERTIES QT_RESOURCE_ALIAS icon.png)
 
 qt_add_qml_module(pixvitta
@@ -128,6 +158,7 @@ qt_add_qml_module(pixvitta
         qml/ErrorNotice.qml
         qml/FilenameFlash.qml
         qml/Filmstrip.qml
+        qml/FlavorBadge.qml
         qml/FocusMemory.qml
         qml/FocusRing.qml
         qml/Icon.qml
@@ -173,6 +204,7 @@ qt_add_qml_module(pixvitta
     RESOURCES
         ${PIXVITTA_ICON}
     SOURCES
+        src/build.h
         src/corehandles.h
         src/desktopplayback.h src/desktopplayback.cpp
         src/desktopsettings.h src/desktopsettings.cpp
@@ -195,7 +227,7 @@ qt_add_qml_module(pixvitta
 target_link_options(pixvitta PRIVATE "LINKER:--exclude-libs,libpixvitta_core.a")
 
 # The generated QML type registrations include the headers by name.
-target_include_directories(pixvitta PRIVATE src)
+target_include_directories(pixvitta PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
 
 target_link_libraries(pixvitta PRIVATE
     Qt6::DBus

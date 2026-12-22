@@ -1,5 +1,7 @@
 #include "runningapp.h"
 
+#include "buildinfo.h"
+
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -15,8 +17,9 @@
 
 namespace {
 
-const QString service = QStringLiteral("com.raulrodrigues.pixvitta.next");
-const QString path = QStringLiteral("/com/raulrodrigues/pixvitta/next");
+const QString service = QStringLiteral(PIXVITTA_BUS_NAME);
+// The specification makes it from the name.
+const QString path = QLatin1Char('/') + QString(service).replace(QLatin1Char('.'), QLatin1Char('/'));
 const QString interface = QStringLiteral("org.freedesktop.Application");
 const QString tokenKey = QStringLiteral("activation-token");
 const QString startupIdKey = QStringLiteral("desktop-startup-id");

@@ -47,16 +47,32 @@ Item {
                 sourceSize: Qt.size(112, 112)
                 mipmap: true
             }
-            Text {
+            Column {
                 anchors {
                     left: icon.right
                     leftMargin: 16
                     verticalCenter: parent.verticalCenter
                 }
-                text: "Pixvitta"
-                color: Theme.heading
-                font.pixelSize: 30
-                font.weight: Font.Bold
+                spacing: 4
+
+                Row {
+                    spacing: 12
+
+                    Text {
+                        text: Build.name
+                        color: Theme.heading
+                        font.pixelSize: 30
+                        font.weight: Font.Bold
+                        lineHeight: 33
+                        lineHeightMode: Text.FixedHeight
+                    }
+                    FlavorBadge { anchors.verticalCenter: parent.verticalCenter }
+                }
+                Text {
+                    text: "v" + Build.version
+                    color: Theme.recentPath
+                    font.pixelSize: 12
+                }
             }
             Row {
                 anchors {
