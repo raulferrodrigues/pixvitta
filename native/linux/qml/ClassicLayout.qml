@@ -10,7 +10,7 @@ Item {
     readonly property bool autoHide: Viewer.settings.autoHideControls
     // Where this layout wants the media.
     readonly property real mediaTop: autoHide ? 0 : bar.height
-    readonly property real mediaLeft: filmstrip.visible ? filmstrip.width : 0
+    readonly property real mediaLeft: Ui.sourcesWidth + (filmstrip.visible ? filmstrip.width : 0)
     readonly property real mediaBottomInset: 0
 
     Rectangle {
@@ -18,6 +18,7 @@ Item {
         anchors {
             top: layout.autoHide ? parent.top : bar.bottom
             left: parent.left
+            leftMargin: Ui.sourcesWidth
             bottom: parent.bottom
         }
         visible: Ui.filmstripVisible
@@ -51,7 +52,7 @@ Item {
             cursorShape: Qt.SplitHCursor
             onPressed: (mouse) => held = mouse.x
             onPositionChanged: (mouse) => {
-                const at = mapToItem(layout, mouse.x - held + width / 2, 0).x
+                const at = mapToItem(filmstrip, mouse.x - held + width / 2, 0).x
                 Ui.filmstripWidth = Math.max(128, Math.min(320, Math.round(at)))
             }
         }
@@ -99,12 +100,13 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 showText: layout.width >= 900
             }
-            Item { width: 8; height: 1; visible: Viewer.web }
+            Item { width: 8; height: 1; visible: Viewer.origin !== "" }
             ControlButtons.Divider { anchors.verticalCenter: parent.verticalCenter }
             Item { width: 4; height: 1 }
             ControlButtons.OpenFolder {}
             ControlButtons.OpenWeb {}
             ControlButtons.Recents {}
+            ControlButtons.Sources {}
             ControlButtons.Refresh {}
         }
 

@@ -24,7 +24,6 @@ because the brands can't tell them apart.
 
 ### Parts of the Electron app's interface that are missing
 
-- Mixes, which open several folders as one collection.
 - Interface zoom (Shift+Ctrl+= and Shift+Ctrl+- on Linux).
 - The glow around the media.
 - Translations. On Linux the text is wrapped in `qsTr`, but there are no

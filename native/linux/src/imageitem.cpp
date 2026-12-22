@@ -326,7 +326,7 @@ ImageItem::ReaderHandle ImageItem::startReader(const QString &id, bool preload)
         if (reader && reader->wanted())
             readFiles(reader);
     };
-    if (reader->thumbnailOnly || (!preload && !Viewer::instance()->web()))
+    if (reader->thumbnailOnly || (!preload && pv_collection_path(collection.get(), size_t(index))))
         reader->thumbnail = std::make_unique<Fetch>(collection, index, PV_PART_THUMBNAIL, arrived);
     if (!reader->thumbnailOnly)
         reader->media = std::make_unique<Fetch>(collection, index, PV_PART_MEDIA, arrived);

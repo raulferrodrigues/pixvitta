@@ -7,6 +7,9 @@ import Pixvitta
 QtObject {
     property bool filmstripVisible: true
     property real filmstripWidth: 168
+    // The panel of what the collection is made of, and the room it takes.
+    property bool sourcesVisible: false
+    property real sourcesWidth: 0
     property bool fullscreen: false
     // Whether videos loop, until the setting for it changes.
     property bool looping: Viewer.settings.videoLoop
@@ -16,10 +19,17 @@ QtObject {
     // A menu is open, so what it hangs from has to stay.
     property bool menuOpen: false
 
+    // The mix whose name is being edited, by its ID.
+    property string renamingMix
+    // The mix whose name was, until what shows it has the keyboard focus back.
+    property string renamedMix
+
     readonly property bool loopSetting: Viewer.settings.videoLoop
     onLoopSettingChanged: looping = loopSetting
 
     signal folderWanted
+    // Another folder for the open collection.
+    signal anotherFolderWanted
     // The dialog to open an address with.
     signal webWanted
     // The dialog to sign in to ExHentai with.
@@ -28,6 +38,29 @@ QtObject {
     signal settingsWanted(string page)
     // The context menu for a file, at the pointer or on `item`.
     signal menuWanted(string mediaId, bool isVideo, Item item)
+
+    // The context menu for a mix in Viewer.recents, at the pointer or below
+    // `item`.
+    signal mixMenuWanted(var mix, Item item)
+
+    // What the keys do on `item`, which shows a mix. False for the others.
+    function pressMixKey(event, mix, item) {
+        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))
+            mixMenuWanted(mix, item)
+        else if (event.key === Qt.Key_F2 && mix.pinned)
+            renamingMix = mix.mix
+        else
+            return false
+        return true
+    }
+
+    // Gives `item`, which shows a mix, the focus after its name was edited.
+    function focusRenamed(mix, item) {
+        if (mix && renamedMix !== "" && renamedMix === mix.mix) {
+            renamedMix = ""
+            item.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
 
     // Whether the pointer is over an item, or within `margin` of it.
     function pointerNear(item, margin) {

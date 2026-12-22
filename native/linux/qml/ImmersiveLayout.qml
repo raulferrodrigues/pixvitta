@@ -7,6 +7,8 @@ import Pixvitta
 Item {
     id: layout
 
+    // Too narrow for both groups of buttons at the top.
+    readonly property bool narrow: width < 700
     readonly property bool autoHide: Viewer.settings.autoHideControls
     // Where this layout wants the media.
     readonly property real mediaTop: 0
@@ -57,7 +59,7 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, layout.width - actionsZone.width - titleTools.width - counter.width
+                width: Math.min(implicitWidth, layout.width - (layout.narrow ? 0 : actionsZone.width) - titleTools.width - counter.width
                                                - (origin.visible ? origin.width + 8 : 0) - 80)
                 text: Viewer.title
                 textFormat: Text.PlainText
@@ -85,6 +87,7 @@ Item {
                 ControlButtons.OpenFolder {}
                 ControlButtons.OpenWeb {}
                 ControlButtons.Recents {}
+                ControlButtons.Sources {}
                 ControlButtons.Refresh {}
                 ControlButtons.FileOrder {}
             }
@@ -97,6 +100,7 @@ Item {
             top: parent.top
             right: parent.right
             margins: 10
+            topMargin: layout.narrow ? 54 : 10
         }
         width: actions.width + 12
         height: 36

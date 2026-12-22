@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The viewer's window: the filmstrip in a sidebar, or not, and the stage
-/// under a toolbar.
+/// The viewer's window: the filmstrip in a sidebar, or not, the stage under a
+/// toolbar, and the sources in an inspector.
 @MainActor
 final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     let stage: Stage
@@ -11,6 +11,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     private let commands: Commands
     private let split = NSSplitViewController()
     private let sidebar: NSSplitViewItem
+    private let inspector: NSSplitViewItem
     private var controlsShown = true
 
     init(viewer: Viewer, player: Player, commands: Commands) {
@@ -20,6 +21,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         let strip = NSViewController()
         strip.view = Filmstrip(viewer: viewer, axis: .vertical)
         sidebar = NSSplitViewItem(sidebarWithViewController: strip)
+        inspector = NSSplitViewItem(inspectorWithViewController:
+            NSHostingController(rootView: SourcesPanel(viewer: viewer)))
         super.init(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
@@ -32,11 +35,17 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         sidebar.maximumThickness = 320
         // The filmstrip command does it, so the menus always know.
         sidebar.canCollapse = false
+        inspector.minimumThickness = 240
+        inspector.maximumThickness = 380
+        // As for the filmstrip.
+        inspector.canCollapse = false
+        inspector.isCollapsed = true
         split.splitView.autosaveName = "Filmstrip"
         let content = NSViewController()
         content.view = stage
         split.addSplitViewItem(sidebar)
         split.addSplitViewItem(NSSplitViewItem(viewController: content))
+        split.addSplitViewItem(inspector)
         contentViewController = split
         setContentSize(CGSize(width: 1180, height: 760))
         minSize = CGSize(width: 640, height: 420)
@@ -64,7 +73,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     private func followViewer() {
         let hasFiles = viewer.count > 0
         title = viewer.current?.name ?? viewer.collection?.title ?? "Pixvitta"
-        let source = [viewer.collection?.title, viewer.collection?.origin].compactMap(\.self).joined(separator: " — ")
+        let source = [viewer.collection?.source(of: viewer.index)?.title, viewer.collection?.title, viewer.collection?.origin].compactMap(\.self).joined(separator: " — ")
         subtitle = hasFiles ? "\(source) — \(viewer.index + 1) of \(viewer.count)" : ""
         toolbar?.isVisible = viewer.collection != nil
         titleVisibility = viewer.collection != nil ? .visible : .hidden
@@ -74,6 +83,14 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
             || viewer.settings.arrangement == .immersive
         let collapsed = !(hasFiles && viewer.filmstripVisible && viewer.settings.arrangement == .classic)
         if sidebar.isCollapsed != collapsed { sidebar.isCollapsed = collapsed }
+        let withoutSources = !(viewer.sourcesVisible && viewer.collection != nil)
+        if inspector.isCollapsed != withoutSources { inspector.isCollapsed = withoutSources }
+        if let item = toolbar?.items.first(where: { $0.itemIdentifier == .sources }) {
+            let sources = viewer.collection?.sources ?? []
+            let failed = sources.filter(\.failed).count
+            item.badge = failed > 0 ? .text("!") : sources.count > 1 ? .count(sources.count) : nil
+            item.toolTip = "Sources" + (sources.count > 1 ? " (\(sources.count))" : "") + (failed > 0 ? ", \(failed) failed" : "")
+        }
         let continuous = viewer.settings.continuous
         if let item = toolbar?.items.first(where: { $0.itemIdentifier == .continuous }) {
             item.image = NSImage(systemSymbolName: continuous ? "rectangle.grid.1x2.fill" : "rectangle.grid.1x2",
@@ -102,7 +119,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.filmstrip, .sidebarTrackingSeparator, .step, .flexibleSpace, .open, .order, .continuous, .view]
+        [.filmstrip, .sidebarTrackingSeparator, .step, .flexibleSpace, .open, .order, .continuous, .view, .sources]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -127,6 +144,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         case .order: return menu(identifier, "Sort", "arrow.up.arrow.down", commands.orderMenu())
         case .continuous:
             return button(identifier, "Continuous Scroll", "rectangle.grid.1x2", #selector(Commands.toggleContinuous))
+        case .sources:
+            return button(identifier, "Sources", "square.stack.3d.up", #selector(Commands.toggleSources))
         case .view: return menu(identifier, "View Options", "slider.horizontal.3", commands.viewMenu())
         default: return nil
         }
@@ -168,6 +187,7 @@ private extension NSToolbarItem.Identifier {
     static let order = Self("order")
     static let continuous = Self("continuous")
     static let view = Self("view")
+    static let sources = Self("sources")
 }
 
 /// A window of its content's size, for the settings and the shortcuts.

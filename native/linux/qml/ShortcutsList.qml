@@ -43,6 +43,8 @@ Row {
             title: qsTr("App"),
             rows: [
                 { label: qsTr("Open folder"), combos: [["Ctrl", "O"]] },
+                { label: qsTr("Add folder"), combos: [["Ctrl", "Shift", "O"]] },
+                { label: qsTr("Show or hide sources"), combos: [["Ctrl", "B"]] },
                 { label: qsTr("Refresh source"), combos: [["Ctrl", "R"]] },
                 { label: qsTr("Menu for the file"), combos: [["Menu"], ["Shift", "F10"]] },
                 { label: qsTr("Settings"), combos: [["Ctrl", ","]] },

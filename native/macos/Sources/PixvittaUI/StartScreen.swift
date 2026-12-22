@@ -35,7 +35,7 @@ struct StartScreen: View {
                     Text("Recent").font(.headline).foregroundStyle(.secondary).padding(.leading, 12)
                     ScrollView {
                         LazyVStack(spacing: 2) {
-                            ForEach(viewer.recents, id: \.self) { RecentRow(viewer: viewer, recent: $0) }
+                            ForEach(viewer.recents, id: \.key) { RecentRow(viewer: viewer, recent: $0) }
                         }
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -58,17 +58,19 @@ private struct RecentRow: View {
 
     private var hovered: Bool { hover.wrappedValue }
 
+    private var renaming: Bool { recent.isMix && viewer.renamingMix == recent.mix }
+
     var body: some View {
         HStack(spacing: 0) {
             Button {
                 viewer.open(recent)
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: recent.isFromWeb ? "globe" : "folder.fill").font(.system(size: 18)).foregroundStyle(.tint).frame(width: 26)
+                    Image(systemName: recent.isMix ? "square.stack.3d.up.fill" : recent.isFromWeb ? "globe" : "folder.fill").font(.system(size: 18)).foregroundStyle(.tint).frame(width: 26)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(recent.title).fontWeight(.medium)
-                        Text(recent.shownLocation)
-                            .font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
+                        if renaming { MixNameField(viewer: viewer, mix: recent) } else { Text(recent.title).fontWeight(.medium) }
+                        Text(recent.detail)
+                            .font(.caption).foregroundStyle(.secondary).truncationMode(recent.isMix ? .tail : .middle)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
@@ -78,6 +80,8 @@ private struct RecentRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .disabled(renaming)
+            if recent.isMix { PinButton(viewer: viewer, mix: recent).opacity(hovered || recent.pinned ? 1 : 0) }
             Button {
                 viewer.forgetRecent(recent)
             } label: {
@@ -94,5 +98,6 @@ private struct RecentRow: View {
         .frame(height: 48)
         .background(.white.opacity(hovered ? 0.08 : 0), in: .rect(cornerRadius: 12))
         .onHover { hover.wrappedValue = $0 }
+        .contextMenu { if recent.isMix { MixMenu(viewer: viewer, mix: recent) } }
     }
 }

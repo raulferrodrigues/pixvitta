@@ -64,6 +64,7 @@ Item {
             required property int index
             required property string mediaId
             required property string name
+            required property string source
             required property bool isVideo
 
             width: strip.horizontal ? strip.tile : list.width
@@ -76,7 +77,7 @@ Item {
                 height: strip.tile
                 index: cell.index
                 mediaId: cell.mediaId
-                name: cell.name
+                name: cell.source !== "" ? cell.name + " · " + cell.source : cell.name
                 isVideo: cell.isVideo
             }
         }

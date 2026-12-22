@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = commands.mainMenu()
         let window = MainWindow(viewer: viewer, player: player, commands: commands)
         commands.window = window
+        viewer.askToReplace = { [commands] in commands.askToReplace(mix: $0, count: $1, saved: $2, go: $3) }
         self.window = window
     }
 

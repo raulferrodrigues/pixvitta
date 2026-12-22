@@ -8,6 +8,7 @@ Menu {
 
     property string mediaId
     property bool isVideo: false
+    property bool isLocal: false
 
     MenuItem {
         visible: !menu.isVideo
@@ -24,7 +25,7 @@ Menu {
         onTriggered: Viewer.copyPath(menu.mediaId)
     }
     MenuSeparator {
-        visible: !Viewer.web
+        visible: menu.isLocal
         height: visible ? implicitHeight : 0
     }
     LocalItem {
@@ -33,7 +34,7 @@ Menu {
     }
 
     component LocalItem: MenuItem {
-        visible: !Viewer.web
+        visible: menu.isLocal
         height: visible ? implicitHeight : 0
     }
 }

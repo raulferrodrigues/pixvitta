@@ -24,26 +24,35 @@ final class Viewer {
     }
     /// The error is that the source needs an account. Signing in opens it.
     private(set) var signInNeeded = false
+    /// Something to say that isn't an error, for a moment.
+    private(set) var notice: String?
     /// There is an account for ExHentai.
     private(set) var signedIn = false
     /// A site refused a request for coming too soon. Nothing is requested any
     /// more, so the app has to quit.
     private(set) var rateLimited = false
-    /// Newest first.
+    /// Pinned mixes first, then the newest.
     private(set) var recents: [Recent] = []
     /// For this run only.
     var filmstripVisible = true
+    var sourcesVisible = false
+    /// The mix whose name is being edited.
+    var renamingMix: UInt64?
     /// Starts as the setting says, and is then the video controls' to change.
     var looping = false
 
     @ObservationIgnored let thumbnailer: Thumbnailer
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loads = 0
-    /// What the latest load opens. Nil for a refresh.
+    /// What the latest load opens. Nil for a refresh or an added source.
     @ObservationIgnored private var opening: String?
     @ObservationIgnored private var saving: Task<Void, Never>?
-    /// What needs the account. Nil for the open collection.
-    @ObservationIgnored private var refused: String?
+    /// Tries again what needs the account.
+    @ObservationIgnored private var refused: (() -> Void)?
+    @ObservationIgnored private var noticeEnds: Task<Void, Never>?
+    /// Asks whether a mix of some sources may be replaced, and calls back if
+    /// so. It can be opened again if it is saved.
+    @ObservationIgnored var askToReplace: ((_ title: String, _ count: Int, _ saved: Bool, _ go: @escaping () -> Void) -> Void)?
     /// The file of an image to copy, until it arrives.
     @ObservationIgnored private var copied: Fetch?
 
@@ -73,48 +82,117 @@ final class Viewer {
 
     // MARK: Collections
 
-    /// Opens a folder, or the folder a file is in, at that file.
+    /// What a load is of, for when it fails.
+    private struct Request {
+        /// What the user calls it.
+        var name: String
+        var isFromWeb = false
+        var isMix = false
+        /// It is the open collection, changed or as it is now, so the current
+        /// item stays.
+        var again = false
+        /// Called once it has been added, or was there already.
+        var added: (() -> Void)?
+    }
+
+    /// Opens a folder, or the folder a file is in, at that file. For what
+    /// comes from the system: it replaces a mix without asking.
     func open(_ url: URL) { open(location: url.path(percentEncoded: false)) }
 
-    func open(_ recent: Recent) { open(location: recent.location) }
+    // These ask before they replace a mix.
+
+    func openChosen(_ url: URL) { replacing { [weak self] in self?.open(url) } }
+
+    func open(_ recent: Recent) {
+        replacing { [weak self] in
+            guard let self else { return }
+            guard recent.isMix else { return open(location: recent.location) }
+            load(Request(name: recent.title, isMix: true)) { library in
+                var out: OpaquePointer?
+                return (pv_library_load_mix(library.handle, recent.mix, &out), out)
+            }
+        }
+    }
 
     /// Opens what was typed or pasted as an address, and nothing else.
     func openAddress(_ text: String) {
         let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty else { return }
         if isAddress(address) {
-            open(location: address)
+            replacing { [weak self] in self?.open(location: address) }
         } else {
-            error = webError(Int32(PV_ERROR_INVALID_LOCATION))
+            error = webProblem(Int32(PV_ERROR_INVALID_LOCATION))
         }
+    }
+
+    private func replacing(_ open: @escaping () -> Void) {
+        guard let collection, collection.sources.count > 1, let askToReplace else { return open() }
+        let saved = recents.contains { $0.isMix && isOpen($0) }
+        askToReplace(collection.title, collection.sources.count, saved, open)
+    }
+
+    private func request(for location: String) -> Request {
+        isAddress(location) ? Request(name: location, isFromWeb: true)
+            : Request(name: FileManager.default.displayName(atPath: location))
     }
 
     private func open(location: String) {
         // Asked for twice in a row, such as with a double click, it loads once.
         guard !loading || location != opening else { return }
-        load(opening: location) { library in
-            location.withCString { location in
-                var out: OpaquePointer?
-                return (pv_library_load(library.handle, location, &out), out)
-            }
+        load(request(for: location)) { library in
+            var out: OpaquePointer?
+            return (pv_library_load(library.handle, location, &out), out)
         }
+        opening = location
+    }
+
+    /// Adds a source to the open collection, by its address or whole path, or
+    /// opens it if there is none. `added` is called unless that fails.
+    func add(_ text: String, added: (() -> Void)? = nil) {
+        let location = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !location.isEmpty else { return }
+        guard isAddress(location) || location.hasPrefix("/") else {
+            error = "Enter an address, or the whole path of a folder."
+            return
+        }
+        guard let collection else { return open(location: location) }
+        let index = index
+        var request = request(for: location)
+        request.again = true
+        request.added = added
+        load(request) { library in
+            var out: OpaquePointer?
+            return (pv_library_add(library.handle, collection.handle, index, location, &out), out)
+        }
+    }
+
+    func add(_ recent: Recent) { add(recent.location) }
+
+    /// Takes one of several sources out.
+    func removeSource(at source: Int) {
+        guard !loading, let collection,
+              let rest = pv_collection_without(collection.handle, source, index).map(Collection.init(taking:))
+        else { return }
+        show(rest, at: rest.selected)
     }
 
     /// The open collection's page, in the browser.
     func openOrigin() {
-        if let collection, collection.isFromWeb, let url = URL(string: collection.location) {
+        if let collection, collection.origin != nil, let url = collection.location.flatMap(URL.init(string:)) {
             NSWorkspace.shared.open(url)
         }
     }
 
     /// Takes the values of two cookies of the E-Hentai forums. False if they
-    /// can't be.
+    /// can't be. It goes on with what needed them.
     func signIn(memberID: String, passHash: String) -> Bool {
         guard pv_library_sign_in(library.handle, memberID, passHash) == PV_OK else { return false }
         signedIn = true
         if signInNeeded {
             error = nil
-            if let refused { open(location: refused) } else { refresh() }
+            refused?()
+        } else if collection?.sources.contains(where: \.needsSignIn) == true {
+            refresh()
         }
         return true
     }
@@ -125,22 +203,48 @@ final class Viewer {
     }
 
     /// Loads the open collection again, staying at the current item.
-    func refresh() {
+    func refresh() { reload(onlyFolders: false) }
+
+    private func reload(onlyFolders: Bool) {
+        guard let collection else { return }
         // One request after another would go out while Command-R is held.
-        guard let collection, !(loading && collection.isFromWeb) else { return }
+        if loading, !onlyFolders { return }
         let index = index
-        load(opening: nil) { library in
+        let request = Request(name: collection.title, isFromWeb: collection.origin != nil,
+                              isMix: collection.sources.count > 1, again: true)
+        load(request) { library in
             var out: OpaquePointer?
-            return (pv_library_reload(library.handle, collection.handle, index, false, &out), out)
+            return (pv_library_reload(library.handle, collection.handle, index, onlyFolders, &out), out)
         }
     }
 
     /// Where to look for another folder: next to the open or the last one.
     var folderToBrowse: URL? {
-        let open = collection.flatMap { $0.isFromWeb ? nil : $0.location }
-        guard let path = open ?? recents.first(where: { !$0.isFromWeb })?.location else { return nil }
+        let open = collection?.sources.last { !$0.isFromWeb }?.location
+        guard let path = open ?? recents.first(where: { !$0.isFromWeb && !$0.isMix })?.location else { return nil }
         let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
         return FileManager.default.fileExists(atPath: parent.path) ? parent : nil
+    }
+
+    // MARK: Recent sources and mixes
+
+    /// It is the open mix, or a source of what is open.
+    func isOpen(_ recent: Recent) -> Bool {
+        guard let collection else { return false }
+        return recent.isMix ? recent.mix == collection.mix : collection.sources.contains { $0.location == recent.location }
+    }
+
+    func pin(_ mix: Recent, _ pinned: Bool) {
+        pv_library_pin_mix(library.handle, mix.mix, pinned)
+        readRecents()
+        saveSoon()
+    }
+
+    /// An empty name goes back to one made from its sources'.
+    func rename(_ mix: Recent, to name: String) {
+        pv_library_rename_mix(library.handle, mix.mix, name)
+        readRecents()
+        saveSoon()
     }
 
     func forgetRecent(_ recent: Recent) {
@@ -154,53 +258,48 @@ final class Viewer {
         for recent in recents { forgetRecent(recent) }
     }
 
-    private func load(opening location: String?,
-                      _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
+    private func load(_ request: Request, _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
         loads += 1
-        opening = location
+        opening = nil
         let id = loads
         loading = true
+        notice = nil
         let library = library
-        Task.detached(priority: .userInitiated) {
-            let (status, handle) = load(library)
-            let collection = handle.map(Collection.init(taking:))
-            await self.loaded(id, collection, status, opening: location)
+        let retry = { [weak self] () -> Void in self?.load(request, load) }
+        Task {
+            let (collection, status) = await Task.detached(priority: .userInitiated) {
+                let (status, handle) = load(library)
+                return (handle.map(Collection.init(taking:)), status)
+            }.value
+            guard id == loads else { return }
+            loading = false
+            if let collection, status == PV_OK {
+                // Keeps up with moves made while it ran.
+                let kept = request.again ? self.collection.flatMap { collection.index(of: self.index, in: $0) } : nil
+                show(collection, at: kept ?? collection.selected)
+                error = nil
+                request.added?()
+            } else if status == PV_ERROR_ALREADY_THERE {
+                error = nil
+                say("That source is already in the mix.")
+                request.added?()
+            } else if status != PV_ERROR_HALTED {
+                // After a halt, the rate limit's own message says it all.
+                refused = retry
+                error = problem(request, status)
+                signInNeeded = status == PV_ERROR_SIGN_IN_REQUIRED
+            }
         }
     }
 
-    private func loaded(_ id: Int, _ collection: Collection?, _ status: Int32, opening location: String?) {
-        guard id == loads else { return }
-        loading = false
-        guard let collection, status == PV_OK else {
-            let failed = location ?? self.collection?.location ?? ""
-            if isAddress(failed) {
-                // After a halt, the rate limit's own message says it all.
-                if status == PV_ERROR_HALTED { return }
-                refused = location
-                error = webError(status)
-                signInNeeded = status == PV_ERROR_SIGN_IN_REQUIRED
-                return
-            }
-            let name = FileManager.default.displayName(atPath: failed)
-            error = switch Int(status) {
-            case PV_ERROR_NOT_FOUND: "“\(name)” no longer exists."
-            case PV_ERROR_UNSUPPORTED: "“\(name)” is not an image or a video Pixvitta can open."
-            default: "“\(name)” could not be opened."
-            }
-            return
-        }
-        // A refresh keeps up with moves made while it ran.
+    private func show(_ collection: Collection, at index: Int) {
         let before = self.collection
-        let kept = location == nil ? before.flatMap { collection.index(of: index, in: $0) } : nil
         self.collection = collection
         collection.signInNeeded = { [weak self] in self?.askToSignIn() }
-        select(kept ?? collection.selected)
-        // After the new one, so a request that both want goes on. Views may
-        // keep the old one for a while longer.
-        before?.select(nil)
+        collection.replace(before, at: index)
+        select(index)
         pv_library_show(library.handle, collection.handle)
         pv_library_settings(library.handle, &settings)
-        error = nil
         readRecents()
         saveSoon()
     }
@@ -209,19 +308,45 @@ final class Viewer {
     private func askToSignIn() {
         // It may have been asked already, for something else to open.
         guard !signInNeeded else { return }
-        refused = nil
-        error = webError(Int32(PV_ERROR_SIGN_IN_REQUIRED))
+        refused = { [weak self] in self?.refresh() }
+        error = webProblem(Int32(PV_ERROR_SIGN_IN_REQUIRED))
         signInNeeded = true
+    }
+
+    private func say(_ text: String) {
+        notice = text
+        noticeEnds?.cancel()
+        noticeEnds = Task {
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    private func problem(_ request: Request, _ status: Int32) -> String {
+        if request.isFromWeb || status == PV_ERROR_SIGN_IN_REQUIRED { return webProblem(status) }
+        if request.isMix {
+            return status == PV_ERROR_NO_MEDIA ? "No source of “\(request.name)” has any images or videos."
+                : "No source of “\(request.name)” could be opened."
+        }
+        return switch Int(status) {
+        case PV_ERROR_NOT_FOUND: "“\(request.name)” no longer exists."
+        case PV_ERROR_UNSUPPORTED: "“\(request.name)” is not an image or a video Pixvitta can open."
+        default: "“\(request.name)” could not be opened."
+        }
+    }
+
+    /// Why a source couldn't be loaded the last time.
+    func problem(of source: Source) -> String? {
+        guard source.failed else { return nil }
+        if source.isFromWeb { return webProblem(source.status) }
+        return source.status == PV_ERROR_NOT_FOUND ? "This folder no longer exists." : "This folder could not be opened."
     }
 
     private func readRecents() {
         recents = (0..<pv_library_recent_count(library.handle)).compactMap { index in
             var recent = pv_recent()
             guard pv_library_recent(library.handle, index, &recent) == PV_OK else { return nil }
-            let location = String(cString: recent.location)
-            return Recent(location: location, isFromWeb: recent.web,
-                          title: recent.web ? String(cString: recent.title)
-                                            : FileManager.default.displayName(atPath: location))
+            return Recent(recent)
         }
     }
 
@@ -229,7 +354,7 @@ final class Viewer {
         ["https://", "http://"].contains { location.lowercased().hasPrefix($0) }
     }
 
-    private func webError(_ status: Int32) -> String {
+    private func webProblem(_ status: Int32) -> String {
         switch Int(status) {
         case PV_ERROR_INVALID_LOCATION: "Enter a complete supported address."
         case PV_ERROR_UNSUPPORTED_LOCATION: "Pixvitta can’t open addresses of that site."
@@ -295,7 +420,7 @@ final class Viewer {
         pv_library_settings(library.handle, &settings)
         if before.video_loop != settings.video_loop { looping = settings.video_loop }
         saveSoon()
-        if !settings.lists(like: before), collection?.isFromWeb == false { refresh() }
+        if !settings.lists(like: before), collection?.canSort == true { reload(onlyFolders: true) }
     }
 
     /// Groups changes made close together, such as a drag on the volume.
@@ -360,15 +485,33 @@ final class Viewer {
     func dismissError() { error = nil }
 }
 
-/// A source opened before.
+/// A source or a mix opened before.
 struct Recent: Hashable {
-    /// A folder's path, or an address.
+    let title: String
+    /// A folder's path, or an address. Empty for a mix.
     let location: String
     let isFromWeb: Bool
-    let title: String
+    /// 0 for a source.
+    let mix: UInt64
+    let pinned: Bool
+    /// What tells it apart: where a source is, or what a mix is made of.
+    let detail: String
 
-    var shownLocation: String { isFromWeb ? location : (location as NSString).abbreviatingWithTildeInPath }
-    var symbol: String { isFromWeb ? "globe" : "folder" }
+    var isMix: Bool { mix != 0 }
+    /// The same after it was pinned or renamed.
+    var key: String { isMix ? String(mix) : location }
+    var symbol: String { isMix ? "square.stack.3d.up" : isFromWeb ? "globe" : "folder" }
+
+    init(_ recent: pv_recent) {
+        mix = recent.mix
+        pinned = recent.pinned
+        isFromWeb = recent.web
+        location = recent.location.map { String(cString: $0) } ?? ""
+        let isFolder = recent.mix == 0 && !recent.web
+        title = isFolder ? FileManager.default.displayName(atPath: location) : String(cString: recent.title)
+        detail = recent.mix != 0 ? "\(recent.source_count) sources · \(String(cString: recent.sources))"
+            : isFolder ? (location as NSString).abbreviatingWithTildeInPath : location
+    }
 }
 
 /// The core's library. Loads use it off the main thread; everything else is

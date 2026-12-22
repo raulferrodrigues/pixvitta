@@ -6,6 +6,8 @@ import Pixvitta
 T.Menu {
     id: menu
 
+    readonly property FocusMemory memory: FocusMemory { target: menu }
+
     margins: 8
     padding: 4
     overlap: 0

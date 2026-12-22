@@ -10,6 +10,7 @@ T.Popup {
     // Escape, the close button and a click outside close it.
     property bool closable: true
     default property alias items: column.data
+    readonly property FocusMemory memory: FocusMemory { target: dialog }
 
     parent: T.Overlay.overlay
     anchors.centerIn: parent

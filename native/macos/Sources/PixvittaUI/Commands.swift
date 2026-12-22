@@ -24,16 +24,34 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
 
     // MARK: Actions
 
-    @objc func openFolder() {
+    @objc func openFolder() { pickFolder("Open") { [viewer] in viewer.openChosen($0) } }
+    @objc func addFolder() { pickFolder("Add") { [viewer] in viewer.add($0.path(percentEncoded: false)) } }
+
+    private func pickFolder(_ prompt: String, then: @escaping (URL) -> Void) {
         guard let window else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowedContentTypes = [.folder, .image, .movie]
         panel.directoryURL = viewer.folderToBrowse
-        panel.prompt = "Open"
-        panel.beginSheetModal(for: window) { [viewer] response in
-            if response == .OK, let url = panel.url { viewer.open(url) }
+        panel.prompt = prompt
+        panel.beginSheetModal(for: window) { response in
+            if response == .OK, let url = panel.url { then(url) }
+        }
+    }
+
+    /// Asks before a mix is replaced by what the user opens.
+    func askToReplace(mix: String, count: Int, saved: Bool, go: @escaping () -> Void) {
+        guard let window else { return go() }
+        let alert = NSAlert()
+        alert.messageText = "Replace the mix?"
+        alert.informativeText = "This closes \(mix), a mix of \(count) sources. "
+            + (saved ? "It stays in your recent sources, so you can open it again."
+                     : "It is not saved, so it cannot be opened again.")
+        alert.addButton(withTitle: "Replace")
+        alert.addButton(withTitle: "Keep the Mix").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window.attachedSheet ?? window) { response in
+            if response == .alertFirstButtonReturn { go() }
         }
     }
 
@@ -79,6 +97,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
 
     @objc func toggleContinuous() { viewer.change(\.continuous, to: !viewer.settings.continuous) }
     @objc func toggleUnobtrusive() { viewer.change(\.auto_hide_controls, to: !viewer.settings.auto_hide_controls) }
+    @objc func toggleSources() { viewer.sourcesVisible.toggle() }
     @objc func toggleFilmstrip() { viewer.filmstripVisible.toggle() }
     @objc func zoomIn() { window?.stage.zoom(1) }
     @objc func zoomOut() { window?.stage.zoom(-1) }
@@ -125,6 +144,9 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         if item.action == #selector(toggleFilmstrip) {
             item.title = viewer.filmstripVisible ? "Hide Filmstrip" : "Show Filmstrip"
         }
+        if item.action == #selector(toggleSources) {
+            item.title = viewer.sourcesVisible ? "Hide Sources" : "Show Sources"
+        }
         if item.action == #selector(togglePlayback) { item.title = player.paused ? "Play" : "Pause" }
         return item.action.map(canDo) ?? true
     }
@@ -136,10 +158,10 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         return switch action {
         case #selector(showNext): hasFiles && viewer.canStep(1)
         case #selector(showPrevious): hasFiles && viewer.canStep(-1)
-        case #selector(refresh): viewer.collection != nil
+        case #selector(refresh), #selector(toggleSources): viewer.collection != nil
         case #selector(clearRecent): !viewer.recents.isEmpty
-        case #selector(openOrigin): viewer.collection?.isFromWeb == true
-        case #selector(setOrder), #selector(toggleReverse): viewer.collection?.isFromWeb != true
+        case #selector(openOrigin): viewer.collection?.origin != nil
+        case #selector(setOrder), #selector(toggleReverse): viewer.collection?.canSort != false
         case #selector(copy(_:)): hasFiles && !(viewer.currentIsVideo && viewer.current?.isFromWeb == true)
         case #selector(zoomIn), #selector(zoomOut), #selector(resetZoom):
             hasFiles && (viewer.settings.continuous || !viewer.currentIsVideo)
@@ -231,7 +253,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         for recent in viewer.recents {
             let item = item(recent.title, #selector(openRecent), symbol: recent.symbol)
             item.representedObject = recent
-            item.toolTip = recent.shownLocation
+            item.toolTip = recent.detail
             menu.addItem(item)
         }
         if !viewer.recents.isEmpty { menu.addItem(.separator()) }
@@ -269,6 +291,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
                 item("Open from the Web…", #selector(openAddress), "o", [.command, .option], symbol: "globe"),
                 submenu("Open Recent", recentMenu(withOpen: false), symbol: "clock"),
                 .separator(),
+                item("Add Folder…", #selector(addFolder), "o", [.command, .shift], symbol: "folder.badge.plus"),
                 item("Refresh", #selector(refresh), "r", symbol: "arrow.clockwise"),
                 item("Open in Browser", #selector(openOrigin), symbol: "safari"),
                 item("Show in Finder", #selector(showInFinder), "r", [.command, .shift], symbol: "finder"),
@@ -289,6 +312,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
                 item("Continuous Scroll", #selector(toggleContinuous), "e"),
                 item("Unobtrusive Controls", #selector(toggleUnobtrusive), "u"),
                 item("Hide Filmstrip", #selector(toggleFilmstrip), "s", [.command, .control]),
+                item("Show Sources", #selector(toggleSources), "b"),
                 .separator(),
                 submenu("Sort By", orderMenu(), symbol: "arrow.up.arrow.down"),
                 submenu("Media Size", menu("Media Size", mediaSizeItems()), symbol: "aspectratio"),

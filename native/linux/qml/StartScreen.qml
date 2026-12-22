@@ -150,12 +150,16 @@ Item {
 
         required property var modelData
         required property int index
+        readonly property bool isMix: modelData.mix !== ""
+        readonly property bool renaming: isMix && Ui.renamingMix === modelData.mix
 
         height: 58
         hoverEnabled: true
         focusPolicy: Qt.TabFocus
         text: modelData.title
-        Accessible.description: modelData.location
+        Accessible.description: modelData.detail
+        onRenamingChanged: Qt.callLater(() => Ui.focusRenamed(row.modelData, row))
+        Component.onCompleted: Ui.focusRenamed(modelData, row)
         onClicked: Viewer.openRecent(index)
         onVisualFocusChanged: {
             if (visualFocus)
@@ -164,8 +168,14 @@ Item {
         Keys.onReturnPressed: click()
         Keys.onEnterPressed: click()
         Keys.onDeletePressed: Viewer.forgetRecent(index)
+        Keys.onPressed: (event) => event.accepted = isMix && Ui.pressMixKey(event, modelData, row)
 
         HoverHandler { cursorShape: Qt.PointingHandCursor }
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            enabled: row.isMix
+            onTapped: Ui.mixMenuWanted(row.modelData, null)
+        }
 
         background: Rectangle {
             radius: 12
@@ -185,7 +195,7 @@ Item {
 
                 Icon {
                     anchors.centerIn: parent
-                    glyph: row.modelData.web ? Icons.web : Icons.folderOpen
+                    glyph: row.isMix ? Icons.layers : row.modelData.web ? Icons.web : Icons.folderOpen
                     color: Theme.muted
                 }
             }
@@ -193,14 +203,21 @@ Item {
                 anchors {
                     left: badge.right
                     leftMargin: 12
-                    right: forget.left
+                    right: pin.visible ? pin.left : forget.left
                     rightMargin: 12
                     verticalCenter: parent.verticalCenter
                 }
                 spacing: 3
 
+                Loader {
+                    width: parent.width
+                    active: row.renaming
+                    visible: active
+                    sourceComponent: MixNameField { mix: row.modelData; font.pixelSize: 14 }
+                }
                 Text {
                     width: parent.width
+                    visible: !row.renaming
                     text: row.modelData.title
                     textFormat: Text.PlainText
                     color: Theme.recentText
@@ -210,12 +227,29 @@ Item {
                 }
                 Text {
                     width: parent.width
-                    text: row.modelData.location
+                    text: row.modelData.detail
                     textFormat: Text.PlainText
                     color: Theme.recentPath
                     font.pixelSize: 12
-                    elide: Text.ElideMiddle
+                    elide: row.isMix ? Text.ElideRight : Text.ElideMiddle
                 }
+            }
+            IconButton {
+                id: pin
+                anchors {
+                    right: forget.left
+                    verticalCenter: parent.verticalCenter
+                }
+                visible: row.isMix
+                // The menu does it from the keyboard.
+                focusPolicy: Qt.NoFocus
+                opacity: row.modelData.pinned || row.hovered || hovered ? 1 : 0
+                glyph: Icons.pin
+                iconSize: 15
+                filled: row.modelData.pinned
+                color: row.modelData.pinned ? Theme.accent : Theme.muted
+                text: row.modelData.pinned ? qsTr("Unpin") : qsTr("Pin")
+                onClicked: Viewer.pinMix(row.modelData.mix, !row.modelData.pinned)
             }
             IconButton {
                 id: forget
