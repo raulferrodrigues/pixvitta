@@ -38,8 +38,9 @@ jobs:
     name: Build the DMG
     # The image with macOS 27, the oldest the app runs on.
     runs-on: xcode-27
-    # A clean build of the bundled video libraries takes most of it.
-    timeout-minutes: 45
+    # A clean build of the bundled video libraries takes up to 45, and Apple up
+    # to 30 to notarize.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -85,6 +86,7 @@ jobs:
           echo "PIXVITTA_IDENTITY=Developer ID Application" >> "$GITHUB_ENV"
 
       - name: Build
+        id: build
         env:
           PIXVITTA_VERSION: ${{ inputs.version }}
         run: native/macos/package.sh
@@ -104,7 +106,9 @@ jobs:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: native/macos/appcast.sh
 
+      # Also when Apple took too long, as it may still accept the DMG.
       - name: Keep the files
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: native-macos

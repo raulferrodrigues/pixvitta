@@ -148,6 +148,11 @@ as the Electron app's is, and macOS warns about it when it is first opened.
 | `APPLE_APP_SPECIFIC_PASSWORD` | An app-specific password, made at account.apple.com |
 | `APPLE_TEAM_ID` | The 10 characters in brackets after the certificate's name |
 
+Apple says most apps take less than 15 minutes, but people report that the first
+one of an account can take days. The workflow waits 30 minutes, then fails and
+keeps the DMG with the run. `xcrun notarytool history` says when Apple is done
+with it; then `xcrun stapler staple <the DMG>` finishes it, without building again.
+
 An "Apple Development" certificate won't do: it is only for the developer's own
 Macs. The account's holder makes the other kind at
 [developer.apple.com](https://developer.apple.com/account/resources/certificates/add),
