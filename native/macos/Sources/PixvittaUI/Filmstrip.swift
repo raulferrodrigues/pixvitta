@@ -73,8 +73,8 @@ final class Filmstrip: NSView, NSCollectionViewDataSource {
     }
 
     private func showDownloads() {
-        let downloads = viewer.downloads
-        for item in grid.visibleItems() { (item as? StripItem)?.showDownload(downloads) }
+        let (downloads, scale) = (viewer.downloads, viewer.interfaceScale)
+        for item in grid.visibleItems() { (item as? StripItem)?.showDownload(downloads, scale: scale) }
     }
 
     private func showGlow() {
@@ -109,7 +109,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource {
         let item = collectionView.makeItem(withIdentifier: StripItem.identifier, for: indexPath)
         if let item = item as? StripItem, let collection, let file = collection.item(at: indexPath.item) {
             item.show(file, isVideo: collection.isListedVideo(at: indexPath.item), from: viewer.thumbnailer)
-            item.showDownload(viewer.downloads)
+            item.showDownload(viewer.downloads, scale: viewer.interfaceScale)
             item.glows = viewer.settings.glow_effects
             item.isCurrent = indexPath.item == selected
         }
@@ -119,8 +119,8 @@ final class Filmstrip: NSView, NSCollectionViewDataSource {
     /// Each thumbnail's, for the strip's thickness.
     private var itemSize: NSSize {
         let inset = flow.sectionInset
-        let side = max(20, axis == .vertical ? bounds.width - inset.left - inset.right
-                                             : bounds.height - inset.top - inset.bottom)
+        let side = max(1, axis == .vertical ? bounds.width - inset.left - inset.right
+                                            : bounds.height - inset.top - inset.bottom)
         return NSSize(width: side, height: axis == .vertical ? (side * 0.75).rounded() : side)
     }
 }
@@ -145,6 +145,8 @@ private final class StripItem: NSCollectionViewItem {
     private var file: MediaItem?
     private var downloadBadge: NSView?
     private var downloadState: Downloads.State?
+    /// How many times their normal size the badges are.
+    private var scale = 0.0
 
     var isCurrent = false {
         didSet {
@@ -166,7 +168,6 @@ private final class StripItem: NSCollectionViewItem {
         tile.layer?.cornerCurve = .continuous
         tile.layer?.borderColor = NSColor.controlAccentColor.cgColor
         badge.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Video")
-        badge.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         badge.contentTintColor = .white
         badge.shadow = NSShadow()
         badge.shadow?.shadowColor = .black.withAlphaComponent(0.7)
@@ -198,16 +199,22 @@ private final class StripItem: NSCollectionViewItem {
         tile.show(file, isVideo: isVideo, from: thumbnailer)
     }
 
-    /// Follows the download of its file. Made for the few tiles that have one.
-    func showDownload(_ downloads: Downloads) {
+    /// Follows the download of its file, and the size of the interface. The
+    /// badge is made for the few tiles that have a download.
+    func showDownload(_ downloads: Downloads, scale: Double) {
+        let resized = scale != self.scale
+        if resized {
+            self.scale = scale
+            badge.symbolConfiguration = .init(pointSize: 11 * scale, weight: .semibold)
+        }
         let state = downloads.state(of: file)
         // Made again, a spinner would start over.
-        guard state != downloadState else { return }
+        guard state != downloadState || resized else { return }
         downloadState = state
         downloadBadge?.removeFromSuperview()
         downloadBadge = nil
         guard let state, state.started else { return }
-        let badge = NSHostingView(rootView: DownloadBadge(state: state))
+        let badge = NSHostingView(rootView: DownloadBadge(state: state, size: 18 * scale))
         badge.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(badge)
         NSLayoutConstraint.activate([
