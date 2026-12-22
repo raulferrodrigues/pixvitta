@@ -463,7 +463,7 @@ final class Stage: NSView {
     private func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags, isRepeat: Bool) -> Bool {
         let typed = modifiers.isSubset(of: .shift)
         switch key {
-        case .character("?") where typed, .character("/") where modifiers == .shift:
+        case .character("?") where typed:
             // Held, it would open and close the window over and over.
             if !isRepeat { NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self) }
             return true
