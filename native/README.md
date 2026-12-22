@@ -147,6 +147,11 @@ The package has the name of the Electron app's, `pixvitta` or
 `pixvitta-nightly`, so installing it replaces that app. It leaves that app's
 settings alone.
 
+The system updates the package like any other. Settings also checks for a new
+version and installs it, by asking the system to through PackageKit, and the
+app then starts again as the new version. By itself the app only looks at what
+the system already knows, so it sends no requests of its own for this.
+
 ## macOS
 
 Needs macOS 27 or newer on Apple Silicon, Xcode or its command line tools
