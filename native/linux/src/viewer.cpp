@@ -386,6 +386,10 @@ void Viewer::removeSource(int source)
         return;
     if (pv_collection *rest = pv_collection_without(m_collection.get(), size_t(source), size_t(m_index))) {
         const CollectionHandle collection = holdCollection(rest);
+        // What was said, and what signing in would try again, was about the
+        // collection as it was.
+        setError(QString());
+        setNotice(QString());
         show(collection, int(pv_collection_selected(rest)));
     }
 }

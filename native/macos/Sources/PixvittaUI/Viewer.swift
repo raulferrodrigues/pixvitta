@@ -173,6 +173,10 @@ final class Viewer {
         guard !loading, let collection,
               let rest = pv_collection_without(collection.handle, source, index).map(Collection.init(taking:))
         else { return }
+        // What was said, and what signing in would try again, was about the
+        // collection as it was.
+        error = nil
+        notice = nil
         show(rest, at: rest.selected)
     }
 
