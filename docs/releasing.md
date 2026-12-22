@@ -168,8 +168,11 @@ Its updates come through [Sparkle](https://sparkle-project.org), from two files
 on every stable release: the DMG and `appcast.xml`, which says what the newest
 version is. `native/macos/appcast.sh` writes that one. Installed apps read the
 one of the latest release, so add both files before a release becomes the latest;
-until they are there, looking for updates fails. The workflows that call the
-package one have to pass `SPARKLE_PRIVATE_KEY` on.
+until they are there, looking for updates fails.
+
+A workflow that calls the package one has to pass on `SPARKLE_PRIVATE_KEY` and
+the five secrets above, for instance with `secrets: inherit`. Without the five
+the run still passes, with a warning on its page.
 
 Updates are signed, and until the key exists packages don't look for any. To make
 it, once, on a Mac, after a build of the app:
