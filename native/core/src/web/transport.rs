@@ -98,6 +98,9 @@ impl Https {
         let client = reqwest::Client::builder()
             .user_agent(super::USER_AGENT)
             .redirect(reqwest::redirect::Policy::none())
+            // By default it sends a request again, at once, when a server
+            // turns it away before looking at it.
+            .retry(reqwest::retry::never())
             .https_only(test_port.is_none())
             .connect_timeout(Duration::from_secs(15));
         let client = if test_port.is_some() { client.no_proxy() } else { client };
