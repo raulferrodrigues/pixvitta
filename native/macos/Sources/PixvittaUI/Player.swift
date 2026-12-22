@@ -29,6 +29,7 @@ final class Player {
     @ObservationIgnored private let handle: OpaquePointer?
     @ObservationIgnored private let picture: VideoPicture?
     @ObservationIgnored private var activity: NSObjectProtocol?
+    @ObservationIgnored private lazy var nowPlaying = NowPlaying(player: self)
     @ObservationIgnored private var fetch: Fetch?
     /// How to start the file once it is there. Nil when it has been.
     @ObservationIgnored private var startsPaused: Bool?
@@ -55,6 +56,7 @@ final class Player {
     func shutDown() {
         guard let handle else { return }
         fetch = nil
+        nowPlaying.follow(nil)
         pv_player_set_wakeup_callback(handle, nil, nil)
         picture?.shutDown()
         pv_player_destroy(handle)
@@ -122,6 +124,7 @@ final class Player {
         if paused != self.paused { self.paused = paused }
         picture?.blank.value = file == nil || size.width == 0
         keepDisplayAwake(!paused && size.width > 0)
+        nowPlaying.follow(file == nil || failed ? nil : playback)
     }
 
     private func keepDisplayAwake(_ awake: Bool) {
