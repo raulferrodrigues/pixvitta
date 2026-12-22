@@ -52,6 +52,11 @@ Window {
         function onCollectionChanged() { mediaMenu.close() }
     }
 
+    // These also work while a dialog or a menu is open.
+    Shortcut { sequence: "Ctrl+W"; context: Qt.ApplicationShortcut; onActivated: window.close() }
+    Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+M"; context: Qt.ApplicationShortcut; onActivated: Viewer.minimize(window) }
+
     // Keys come here from whatever has the focus, unless that used them.
     // Popups keep theirs. The arrows, F, Escape and Space work with any
     // modifier held, as in the Electron app.
@@ -77,12 +82,6 @@ Window {
             }
             else if (control && event.key === Qt.Key_Comma)
                 Ui.settingsWanted("settings")
-            else if (control && event.key === Qt.Key_W)
-                window.close()
-            else if (control && event.key === Qt.Key_Q)
-                Qt.quit()
-            else if (control && event.key === Qt.Key_M)
-                Viewer.minimize(window)
             else if (event.text === "?")
                 Ui.settingsWanted("shortcuts")
             else if (event.key === Qt.Key_F || (plain && event.key === Qt.Key_F11))
