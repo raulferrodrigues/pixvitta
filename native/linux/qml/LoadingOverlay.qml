@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Pixvitta
 
 // Over an item from the web while it is `running`, as its file takes a while:
@@ -23,21 +22,16 @@ Item {
 
     ImageItem {
         anchors.fill: parent
-        // Keeps the blur's faded edges out of sight.
-        anchors.margins: -24
         source: overlay.running ? overlay.mediaId : ""
         video: overlay.isVideo
         thumbnailOnly: true
         cover: true
         opacity: 0.3
+        // Blurred by drawing it tiny and scaling that up. Qt has a real blur
+        // from 6.5.
         layer.enabled: overlay.visible
-        layer.effect: MultiEffect {
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blur: 1
-            blurMax: 44
-            saturation: -0.3
-        }
+        layer.smooth: true
+        layer.textureSize: Qt.size(20, 14)
     }
     Rectangle {
         anchors.fill: parent

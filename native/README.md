@@ -1,11 +1,12 @@
 # Pixvitta native
 
 The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-plan.md).
-The Linux and macOS apps view local folders, with what the Electron app's
-interface has for them: the start screen with recent folders, the classic and
-immersive layouts, the filmstrip, continuous scroll, file orders, video
-controls and settings. They have no web sources, mixes or downloads yet. What is known to be missing or
-wrong is listed in [`future-work.md`](future-work.md).
+The Linux and macOS apps view local folders, 4chan threads, and E-Hentai and
+nhentai galleries, with what the Electron app's interface has for them: the
+start screen with recent sources, the classic and immersive layouts, the
+filmstrip, continuous scroll, file orders, video controls and settings. They
+have no accounts, mixes or downloads yet. What is known to be missing or wrong
+is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
   ([`core/include/pixvitta.h`](core/include/pixvitta.h)). It lists folders
@@ -35,8 +36,8 @@ wrong is listed in [`future-work.md`](future-work.md).
   in 4:2:0 or 4:2:2 shows wrong colours.
   Web sources (4chan, E-Hentai and nhentai) are in
   [`core/src/web/`](core/src/web/mod.rs), with the request limits, cache and
-  prefetching of the Electron app. The C API doesn't offer them yet. Its
-  tests answer from memory, and never send a request to a real site.
+  prefetching of the Electron app. Its tests answer from memory, and never
+  send a request to a real site.
 - `linux/`: the Linux app, Qt 6 and QML with a thin C++ layer over the C API.
   Video is drawn by libmpv into a `QQuickFramebufferObject`. The C++ in
   `src/` exposes the core to QML; everything on screen is in `qml/`, built on
@@ -63,8 +64,7 @@ sudo apt install cmake g++ make nasm pkg-config meson ninja-build python3 hwdata
     libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev \
     qt6-base-dev qt6-declarative-dev \
     qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
-    qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs \
-    qml6-module-qtquick-effects
+    qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs
 ```
 
 Build from the repository root. CMake runs cargo for the core. A clean
@@ -137,6 +137,16 @@ only reads there:
 
 ```sh
 cd native/core && cargo test --release
+```
+
+## The web
+
+Never try the apps against the real sites: they limit requests. This answers
+for them, with a thread and two galleries, and prints what to open and the
+variable that sends the app there:
+
+```sh
+node native/fake-web.mts
 ```
 
 ## Corpus
