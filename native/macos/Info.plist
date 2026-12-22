@@ -25,6 +25,8 @@
     <string>public.app-category.photography</string>
     <key>NSDownloadsFolderUsageDescription</key>
     <string>Pixvitta saves what you download from the web there.</string>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>SUScheduledCheckInterval</key>
