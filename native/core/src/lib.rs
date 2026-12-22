@@ -1124,6 +1124,11 @@ pub extern "C" fn pv_scroll_step_column(column: f64, steps: c_int) -> f64 {
     scroll::step_column(column, steps)
 }
 
+#[no_mangle]
+pub extern "C" fn pv_scroll_zoom_column(column: f64, factor: f64) -> f64 {
+    scroll::zoom_column(column, factor)
+}
+
 // Video
 
 pub struct PvPlayer(player::Player);

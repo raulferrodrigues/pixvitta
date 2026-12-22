@@ -88,6 +88,7 @@ Item {
         position: layout.y
         maximum: layout.maxY
         onMoved: (position) => layout.scrollTo(position)
+        onZoomed: (distance, touchpad) => touchpad ? layout.touchpadZoom(distance) : layout.wheelZoom(distance / 120)
     }
 
     Item {

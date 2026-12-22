@@ -91,7 +91,21 @@ void ScrollLayout::setViewHeight(qreal height)
 
 void ScrollLayout::widen(int steps)
 {
-    const qreal column = pv_scroll_step_column(m_column, steps);
+    setColumn(pv_scroll_step_column(m_column, steps));
+}
+
+void ScrollLayout::wheelZoom(qreal notches)
+{
+    setColumn(pv_scroll_zoom_column(m_column, pv_view_wheel_zoom_factor(notches)));
+}
+
+void ScrollLayout::touchpadZoom(qreal pixels)
+{
+    setColumn(pv_scroll_zoom_column(m_column, pv_view_touchpad_zoom_factor(pixels)));
+}
+
+void ScrollLayout::setColumn(qreal column)
+{
     if (column == m_column)
         return;
     m_column = column;
