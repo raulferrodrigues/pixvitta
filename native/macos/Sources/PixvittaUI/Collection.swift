@@ -4,9 +4,10 @@ import Foundation
 /// One item of a collection. An item whose file has changed is another one.
 struct MediaItem: Hashable, Sendable {
     let id: UInt64
-    let name: String
     let path: String
 
+    /// Asks the file system, so only for what shows it.
+    var name: String { FileManager.default.displayName(atPath: path) }
     var url: URL { URL(fileURLWithPath: path) }
 
     static func == (left: Self, right: Self) -> Bool { left.id == right.id }
@@ -36,8 +37,7 @@ final class Collection: @unchecked Sendable {
     func item(at index: Int) -> MediaItem? {
         guard index >= 0, let path = pv_collection_path(handle, index).map({ String(cString: $0) })
         else { return nil }
-        return MediaItem(id: pv_collection_id(handle, index), name: FileManager.default.displayName(atPath: path),
-                         path: path)
+        return MediaItem(id: pv_collection_id(handle, index), path: path)
     }
 
     /// May read the file's header, so ask when about to show it.
