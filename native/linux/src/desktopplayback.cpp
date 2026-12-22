@@ -26,17 +26,23 @@ QString service()
 }
 
 // What can keep the screen on. Which of them there is depends on the desktop,
-// and some have both.
+// and some have several.
 struct Inhibitor
 {
     QString service, path, interface;
+    // The method that lets it turn off again.
+    QString release = QStringLiteral("UnInhibit");
 };
+
+const QString sessionManager = QStringLiteral("org.gnome.SessionManager");
 
 const Inhibitor inhibitors[] = {
     {QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("/org/freedesktop/ScreenSaver"),
      QStringLiteral("org.freedesktop.ScreenSaver")},
     {QStringLiteral("org.freedesktop.PowerManagement"), QStringLiteral("/org/freedesktop/PowerManagement/Inhibit"),
      QStringLiteral("org.freedesktop.PowerManagement.Inhibit")},
+    // GNOME's, which MATE and Cinnamon have too.
+    {sessionManager, QStringLiteral("/org/gnome/SessionManager"), sessionManager, QStringLiteral("Uninhibit")},
 };
 
 QDBusMessage call(const Inhibitor &inhibitor, const QString &method, const QVariantList &arguments)
@@ -160,7 +166,7 @@ void DesktopPlayback::setKeepingAwake(bool awake)
     m_awake = awake;
     const int change = ++m_awakeChanges;
     const auto release = [bus = m_bus](const Inhibitor &inhibitor, uint cookie) {
-        bus.send(call(inhibitor, QStringLiteral("UnInhibit"), {cookie}));
+        bus.send(call(inhibitor, inhibitor.release, {cookie}));
     };
     for (const Inhibitor &inhibitor : inhibitors) {
         if (!awake) {
@@ -168,7 +174,11 @@ void DesktopPlayback::setKeepingAwake(bool awake)
                 release(inhibitor, m_cookies.take(inhibitor.service));
             continue;
         }
-        const QVariantList arguments{QGuiApplication::applicationDisplayName(), tr("Playing a video")};
+        const QString app = QGuiApplication::applicationDisplayName(), reason = tr("Playing a video");
+        // The session manager also takes a window, of which 0 is none, and
+        // what to hold off, of which 8 is the session going idle.
+        const QVariantList arguments = inhibitor.service == sessionManager ? QVariantList{app, 0u, reason, 8u}
+                                                                           : QVariantList{app, reason};
         auto *watcher = new QDBusPendingCallWatcher(
             m_bus.asyncCall(call(inhibitor, QStringLiteral("Inhibit"), arguments)), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, inhibitor, change, release] {
