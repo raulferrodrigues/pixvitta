@@ -61,8 +61,10 @@ chmod +x Pixvitta.AppImage
 ./Pixvitta.AppImage
 ```
 
-**macOS:** there is no signed public release yet. Build an unsigned DMG locally
-with `pnpm dist:mac`.
+**macOS (Apple Silicon):** open `Pixvitta-<version>-arm64.dmg` and drag Pixvitta
+to Applications. The app is not notarized, so macOS blocks the first launch:
+allow it under System Settings > Privacy & Security > Open Anyway. It does not
+update itself; download the new DMG instead.
 
 ## Keyboard Shortcuts
 
