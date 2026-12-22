@@ -92,8 +92,9 @@ Window {
                 Viewer.next()
             else if (plain && event.key === Qt.Key_Left)
                 Viewer.previous()
-            else if (event.modifiers === Qt.KeypadModifier && event.key === Qt.Key_0) {
-                if (!Viewer.canSort)
+            // Without Num Lock it is Insert.
+            else if (event.modifiers === Qt.KeypadModifier && (event.key === Qt.Key_0 || event.key === Qt.Key_Insert)) {
+                if (!Viewer.canSort && !event.isAutoRepeat)
                     Viewer.download(Viewer.currentId)
             }
             else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && modifiers === Qt.ShiftModifier))
