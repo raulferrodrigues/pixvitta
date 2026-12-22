@@ -169,8 +169,8 @@ open "native/macos/build/Pixvitta Dev.app"
 ```
 
 This makes a development build, which has its own name, icon, library and cache
-and can be used next to a stable one (`PIXVITTA_FLAVOR=stable`). There is no
-Nightly for macOS. The version is the one in `package.json`, or
+and can be used next to a stable one (`PIXVITTA_FLAVOR=stable`), though not on
+the web at the same time. There is no Nightly for macOS. The version is the one in `package.json`, or
 `PIXVITTA_VERSION`.
 
 The first build takes about 10 minutes on an M2, half of it Swift preparing
@@ -181,6 +181,7 @@ It opens folders, images and videos from the Finder too (Open With), and
 The library and the account for ExHentai are in
 `~/Library/Application Support/Pixvitta Native Dev`, and the thumbnails in
 `~/Library/Caches/Pixvitta Native Dev`; without the `Dev` for a stable build.
+Files from the web are in `~/Library/Caches/Pixvitta Native/web` for both.
 
 The core's tests need the settings in `core/.cargo/config.toml`, which cargo
 only reads there:

@@ -62,9 +62,9 @@ final class Viewer {
 
     /// Keeps the library, and the thumbnails and files from the web, in these
     /// folders, which need not exist.
-    init(configDirectory: URL, cacheDirectory: URL) {
-        library = Library(directory: configDirectory, webCache: cacheDirectory.appending(path: "web"))
-        thumbnailer = Thumbnailer(directory: cacheDirectory.appending(path: "thumbnails"))
+    init(configDirectory: URL, thumbnailCache: URL, webCache: URL) {
+        library = Library(directory: configDirectory, webCache: webCache)
+        thumbnailer = Thumbnailer(directory: thumbnailCache)
         pv_library_settings(library.handle, &settings)
         looping = settings.video_loop
         signedIn = pv_library_signed_in(library.handle)

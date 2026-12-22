@@ -9,4 +9,8 @@ enum Build {
     /// Names the folders of the library and the cache. The Electron app has
     /// its own while both exist.
     static let dataName = isStable ? "Pixvitta Native" : "Pixvitta Native Dev"
+    /// Names the folder of what comes from the web, the same for every build:
+    /// the core lets one app at a time use it, as two would together send a
+    /// site more requests than it allows.
+    static let webName = "Pixvitta Native"
 }
