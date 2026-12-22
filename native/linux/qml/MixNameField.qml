@@ -31,11 +31,13 @@ T.TextField {
     font.weight: Font.DemiBold
     maximumLength: 120
     selectByMouse: true
-    text: mix.title
+    onTextEdited: Ui.mixDraft = text
     Accessible.name: qsTr("Name of the mix")
     Component.onCompleted: {
+        text = Ui.mixDraft ?? mix.title
         forceActiveFocus()
-        selectAll()
+        if (Ui.mixDraft === null)
+            selectAll()
     }
     onAccepted: finish(true)
     onActiveFocusChanged: if (!activeFocus) finish(true)

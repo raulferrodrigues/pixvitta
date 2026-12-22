@@ -21,6 +21,9 @@ QtObject {
 
     // The mix whose name is being edited, by its ID.
     property string renamingMix
+    // What was typed so far, as the field goes when the list changes.
+    property var mixDraft: null
+    onRenamingMixChanged: mixDraft = null
     // The mix whose name was, until what shows it has the keyboard focus back.
     property string renamedMix
 
@@ -52,6 +55,13 @@ QtObject {
         else
             return false
         return true
+    }
+
+    // Hiding the panel with the field in it is leaving the field.
+    onSourcesVisibleChanged: {
+        if (!sourcesVisible && renamingMix !== "" && mixDraft !== null)
+            Viewer.renameMix(renamingMix, mixDraft)
+        renamingMix = ""
     }
 
     // Gives `item`, which shows a mix, the focus after its name was edited.
