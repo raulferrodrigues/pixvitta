@@ -123,8 +123,8 @@ them is shared with the Electron app.
 
 ### The .deb
 
-The package brings its own Qt, so build it with Qt's own release (6.8 or
-newer; tried with 6.12), not the system's.
+The package brings its own Qt, so build it with Qt's own release (6.10.1
+or newer; tried with 6.12), not the system's.
 [aqtinstall](https://github.com/miurahr/aqtinstall) downloads one:
 
 ```sh

@@ -1,12 +1,13 @@
 # The .deb, which `cpack` makes in the build directory. It brings its own Qt,
 # so it needs one that isn't the system's, such as Qt's own builds; the system
 # libraries under it become the package's dependencies. The package is for
-# systems at least as new as the one it is built on.
+# systems at least as new as the one it is built on. Qt 6.10.1 is the first that
+# can be told which plugins to bring.
 #
 # It has the name of the Electron app's package, so it takes that one's place
 # when it is installed.
 
-if(PIXVITTA_FLAVOR STREQUAL "dev" OR Qt6_VERSION VERSION_LESS 6.5)
+if(PIXVITTA_FLAVOR STREQUAL "dev" OR Qt6_VERSION VERSION_LESS 6.10.1)
     return()
 endif()
 
