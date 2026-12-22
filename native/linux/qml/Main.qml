@@ -34,6 +34,12 @@ Window {
         }
     }
 
+    // Its file may not be in the new collection.
+    Connections {
+        target: Viewer
+        function onCollectionChanged() { mediaMenu.close() }
+    }
+
     // Keys come here from whatever has the focus, unless that used them.
     // Popups keep theirs.
     Item {
