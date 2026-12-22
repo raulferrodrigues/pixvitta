@@ -152,6 +152,8 @@ private final class StripItem: NSCollectionViewItem {
             tile.layer?.borderWidth = isCurrent ? 3 : 0
             tile.setAccessibilitySelected(isCurrent)
             glow.isHidden = !glows || !isCurrent
+            // Behind the thumbnails on both sides, so its light falls on neither.
+            view.layer?.zPosition = isCurrent ? -1 : 0
         }
     }
 
@@ -181,6 +183,7 @@ private final class StripItem: NSCollectionViewItem {
         tile.setAccessibilityRole(.button)
         // Beside the tile rather than on it, as the tile cuts off what is outside it.
         view = NSView()
+        view.wantsLayer = true
         for part in [glow, tile] {
             part.autoresizingMask = [.width, .height]
             view.addSubview(part)
