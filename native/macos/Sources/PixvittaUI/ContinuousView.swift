@@ -130,7 +130,27 @@ final class ContinuousView: NSScrollView {
     func pin() { pinned = true }
 
     /// Makes the column wider by keyboard steps, or narrower.
-    func widen(_ steps: Int32) { keepingPlace { part = pv_scroll_step_column(part, steps) } }
+    func widen(_ steps: Int32) { widen(to: pv_scroll_step_column(part, steps)) }
+
+    private func widen(to part: Double) {
+        guard part != self.part else { return }
+        keepingPlace { self.part = part }
+    }
+
+    /// Pinching, or scrolling with Command or Control held, changes the width
+    /// of the column, as either zooms an image by itself.
+    override func magnify(with event: NSEvent) {
+        widen(to: pv_scroll_zoom_column(part, 1 + event.magnification))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard !event.modifierFlags.isDisjoint(with: [.command, .control]) else { return super.scrollWheel(with: event) }
+        widen(to: pv_scroll_zoom_column(part, event.zoomFactor))
+    }
+
+    /// Taking the scroll events would otherwise turn off the system's
+    /// smoothest scrolling.
+    override class var isCompatibleWithResponsiveScrolling: Bool { true }
 
     /// Where the current file is in this view.
     var currentRect: CGRect { convert(rect(of: current), from: column) }

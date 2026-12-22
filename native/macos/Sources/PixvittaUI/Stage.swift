@@ -425,8 +425,7 @@ final class Stage: NSView {
         let point = picture.convert(event.locationInWindow, from: nil)
         let precise = event.hasPreciseScrollingDeltas
         if !event.modifierFlags.isDisjoint(with: [.command, .control]) {
-            picture.zoom(by: precise ? pv_view_touchpad_zoom_factor(event.scrollingDeltaY)
-                             : pv_view_wheel_zoom_factor(event.scrollingDeltaY), at: point)
+            picture.zoom(by: event.zoomFactor, at: point)
         } else if picture.zoomed {
             // A wheel notch pans 120 points, as in the other apps.
             let unit = precise ? 1.0 : 120
@@ -590,6 +589,14 @@ final class Overlay: NSView {
             // Out of the way of the keyboard and VoiceOver too.
             if let self, !self.shown { isHidden = true }
         }
+    }
+}
+
+extension NSEvent {
+    /// How much a scroll with Command or Control held zooms.
+    var zoomFactor: Double {
+        hasPreciseScrollingDeltas ? pv_view_touchpad_zoom_factor(scrollingDeltaY)
+            : pv_view_wheel_zoom_factor(scrollingDeltaY)
     }
 }
 
