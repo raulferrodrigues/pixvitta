@@ -72,7 +72,7 @@ const BROWSERS: &[(&CStr, Family, &[&str])] = &[
     ),
 ];
 
-/// Best first. The forums set the cookies for all of e-hentai.org.
+/// The forums set the cookies for all of e-hentai.org.
 const HOSTS: &str = "('.e-hentai.org', 'forums.e-hentai.org', 'e-hentai.org', '.exhentai.org', 'exhentai.org')";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -132,12 +132,14 @@ impl Browser {
     /// The values of `ipb_member_id` and `ipb_pass_hash`, from the first
     /// profile that is signed in. `passwords` are from the keyring.
     pub fn account(&self, passwords: &[&[u8]]) -> Result<(String, String), ImportError> {
+        // A password can help with `Locked`, whatever is wrong with the others.
         let mut failed = ImportError::NotSignedIn;
         for database in &self.databases {
             match self.account_in(database, passwords) {
                 Ok(account) => return Ok(account),
                 Err(ImportError::NotSignedIn) => {}
-                Err(error) => failed = error,
+                Err(error) if failed != ImportError::Locked => failed = error,
+                Err(_) => {}
             }
         }
         Err(failed)
@@ -342,6 +344,9 @@ mod tests {
             ("ipb_pass_hash", encrypt("v11", b"secret", &with_host("abcdef"))),
         ];
         chromium(&keyring.0.join(".config/google-chrome/Profile 1/Network"), &cookies);
+        let broken = keyring.0.join(".config/google-chrome/Profile 2");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("Cookies"), "not a database").unwrap();
         let browser = only(&keyring.0);
         assert_eq!(browser.name, c"Chrome");
         assert_eq!(browser.account(&[]), Err(ImportError::Locked));
