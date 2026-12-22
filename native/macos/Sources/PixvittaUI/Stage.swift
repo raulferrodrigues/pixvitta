@@ -234,6 +234,10 @@ final class Stage: NSView {
         nextButton.setShown(sides && (!hides || near(convertToWindow(nextButton.frame), within: 90)))
         tray.setShown(trayShown && (!hides || near(convertToWindow(tray.frame), within: 40)))
         videoBar.setShown(videoBarShown)
+        // The keys shouldn't stay with a slider that is gone.
+        if !videoBarShown, let focused = window?.firstResponder as? NSView, focused.isDescendant(of: videoBar) {
+            window?.makeFirstResponder(self)
+        }
         player.positionShown = videoBarShown
         download.setShown(viewer.downloads.state(of: viewer.current)?.started == true)
         // The panel says it itself.

@@ -96,7 +96,7 @@ struct VideoControls: View {
         .accessibilityLabel("Position")
         .disabled(player.duration == 0)
         .focused(focus.projectedValue, equals: .seek)
-        .steps { player.seek(by: $0 * 5) }
+        .steps(of: viewer) { player.seek(by: $0 * 5) }
         .modifier(TimeUnderPointer(duration: player.duration, held: state.scrubbing ? player.position : nil, text: time))
     }
 
@@ -116,7 +116,7 @@ struct VideoControls: View {
             .frame(width: 72)
             .accessibilityLabel("Volume")
             .focused(focus.projectedValue, equals: .volume)
-            .steps { setVolume((silent ? 0 : viewer.settings.video_volume) + $0 * 0.05) }
+            .steps(of: viewer) { setVolume((silent ? 0 : viewer.settings.video_volume) + $0 * 0.05) }
             .padding(.leading, 6)
             .frame(width: out ? 78 : 0, alignment: .leading)
             .clipped()
@@ -159,10 +159,14 @@ struct VideoControls: View {
 
 private extension View {
     /// Takes the up and down arrows of a slider that has the focus, as steps
-    /// of 1 and -1.
-    func steps(_ step: @escaping (Double) -> Void) -> some View {
-        onKeyPress(keys: [.upArrow, .downArrow]) { press in
-            step(press.key == .upArrow ? 1 : -1)
+    /// of 1 and -1. Left and right still go to another file.
+    func steps(of viewer: Viewer, _ step: @escaping (Double) -> Void) -> some View {
+        onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+            switch press.key {
+            case .upArrow: step(1)
+            case .downArrow: step(-1)
+            default: viewer.step(press.key == .rightArrow ? 1 : -1)
+            }
             return .handled
         }
     }
