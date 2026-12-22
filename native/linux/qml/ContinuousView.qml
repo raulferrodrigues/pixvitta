@@ -111,6 +111,7 @@ Item {
                     visible: picture.status === ImageItem.Failed
                     width: parent.width - 32
                     text: qsTr("Could not load %1.").arg(file.name)
+                    textFormat: Text.PlainText
                     color: Theme.state
                     font.pixelSize: 13
                     wrapMode: Text.Wrap

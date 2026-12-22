@@ -202,6 +202,7 @@ Item {
                 Text {
                     width: parent.width
                     text: row.modelData.title
+                    textFormat: Text.PlainText
                     color: Theme.recentText
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
@@ -210,6 +211,7 @@ Item {
                 Text {
                     width: parent.width
                     text: row.modelData.location
+                    textFormat: Text.PlainText
                     color: Theme.recentPath
                     font.pixelSize: 12
                     elide: Text.ElideMiddle

@@ -19,6 +19,7 @@ T.MenuItem {
     contentItem: Text {
         id: label
         text: item.text
+        textFormat: Text.PlainText
         color: item.highlighted ? Theme.text : "#e0f3f6f7"
         opacity: item.enabled ? 1 : 0.45
         font.pixelSize: 12

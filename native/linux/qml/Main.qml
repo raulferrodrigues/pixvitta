@@ -131,6 +131,7 @@ Window {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("No images or videos in “%1”.").arg(Viewer.title)
+                textFormat: Text.PlainText
                 color: Theme.state
                 font.pixelSize: 16
             }

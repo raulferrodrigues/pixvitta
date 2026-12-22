@@ -45,6 +45,7 @@ Rectangle {
                 verticalCenter: parent.verticalCenter
             }
             text: Viewer.error
+            textFormat: Text.PlainText
             color: Theme.text
             font.pixelSize: 14
             wrapMode: Text.Wrap

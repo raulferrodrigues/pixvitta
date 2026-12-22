@@ -16,6 +16,7 @@ T.ToolTip {
 
     contentItem: Text {
         text: tip.text
+        textFormat: Text.PlainText
         color: Theme.text
         font.pixelSize: 12
         wrapMode: Text.Wrap

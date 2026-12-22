@@ -60,6 +60,7 @@ Item {
                 width: Math.min(implicitWidth, layout.width - actionsZone.width - titleTools.width - counter.width
                                                - (origin.visible ? origin.width + 8 : 0) - 80)
                 text: Viewer.title
+                textFormat: Text.PlainText
                 color: Theme.text
                 font.pixelSize: 12
                 font.weight: Font.DemiBold

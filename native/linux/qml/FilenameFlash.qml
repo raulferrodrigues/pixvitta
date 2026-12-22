@@ -13,6 +13,7 @@ Text {
     }
     opacity: 0
     text: Viewer.currentName
+    textFormat: Text.PlainText
     color: "#e0f5f7f9"
     font.pixelSize: 13
     font.weight: Font.DemiBold

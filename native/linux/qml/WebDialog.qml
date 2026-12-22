@@ -19,6 +19,7 @@ Dialog {
         width: parent.width
         visible: Viewer.error !== ""
         text: Viewer.error
+        textFormat: Text.PlainText
         color: "#fca5a5"
         font.pixelSize: 14
         wrapMode: Text.Wrap
