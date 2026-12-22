@@ -28,6 +28,16 @@ T.TextField {
         radius: 8
         color: "#b3101214"
         border.color: field.activeFocus ? Theme.accent : Theme.controlBorder
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -border.width
+            visible: field.activeFocus && Viewer.settings.glowEffects
+            radius: parent.radius + border.width
+            color: "transparent"
+            border.width: 3
+            border.color: Theme.glow
+        }
     }
 
     Icon {

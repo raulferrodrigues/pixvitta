@@ -14,6 +14,9 @@ QtObject {
     readonly property color state: "#c8d0d4"
     readonly property color accent: "#8cd7ff"
     readonly property color alert: "#fca5a5"
+    // Around a highlight, and behind the main button, with glow effects on.
+    readonly property color glow: "#2e8cd7ff"
+    readonly property color glowStrong: "#8c8cd7ff"
 
     readonly property color border: "#1affffff"
     readonly property color borderSubtle: "#12ffffff"

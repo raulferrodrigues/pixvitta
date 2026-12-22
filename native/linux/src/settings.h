@@ -20,6 +20,7 @@ class Settings : public QObject
     Q_PROPERTY(bool includeHidden READ includeHidden WRITE setIncludeHidden NOTIFY changed)
     Q_PROPERTY(bool wrapNavigation READ wrapNavigation WRITE setWrapNavigation NOTIFY changed)
     Q_PROPERTY(bool autoHideControls READ autoHideControls WRITE setAutoHideControls NOTIFY changed)
+    Q_PROPERTY(bool glowEffects READ glowEffects WRITE setGlowEffects NOTIFY changed)
     Q_PROPERTY(bool videoControls READ videoControls WRITE setVideoControls NOTIFY changed)
     Q_PROPERTY(bool videoAutoplay READ videoAutoplay WRITE setVideoAutoplay NOTIFY changed)
     Q_PROPERTY(bool videoLoop READ videoLoop WRITE setVideoLoop NOTIFY changed)
@@ -56,6 +57,7 @@ public:
     bool includeHidden() const { return m_values.include_hidden; }
     bool wrapNavigation() const { return m_values.wrap_navigation; }
     bool autoHideControls() const { return m_values.auto_hide_controls; }
+    bool glowEffects() const { return m_values.glow_effects; }
     bool videoControls() const { return m_values.video_controls; }
     bool videoAutoplay() const { return m_values.video_autoplay; }
     bool videoLoop() const { return m_values.video_loop; }
@@ -71,6 +73,7 @@ public:
     void setIncludeHidden(bool value) { set(&pv_settings::include_hidden, value); }
     void setWrapNavigation(bool value) { set(&pv_settings::wrap_navigation, value); }
     void setAutoHideControls(bool value) { set(&pv_settings::auto_hide_controls, value); }
+    void setGlowEffects(bool value) { set(&pv_settings::glow_effects, value); }
     void setVideoControls(bool value) { set(&pv_settings::video_controls, value); }
     void setVideoAutoplay(bool value) { set(&pv_settings::video_autoplay, value); }
     void setVideoLoop(bool value) { set(&pv_settings::video_loop, value); }

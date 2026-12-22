@@ -100,6 +100,7 @@ typedef struct pv_settings {
     bool include_hidden;
     bool wrap_navigation; /* going past either end comes back at the other */
     bool auto_hide_controls;
+    bool glow_effects; /* a soft light behind highlights and the start screen */
     bool video_controls;
     bool video_autoplay;
     bool video_loop;
