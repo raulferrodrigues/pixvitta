@@ -14,6 +14,9 @@ Item {
     // What it is, and its value in words, for screen readers.
     property string name
     property string valueText
+    readonly property real minimumValue: 0
+    readonly property real maximumValue: 1
+    readonly property real stepSize: step
     // Held by the pointer. Set it to false to end a drag early.
     property bool pressed: false
     // Before 6.10.3, Qt reports hovering on a disabled item too.
