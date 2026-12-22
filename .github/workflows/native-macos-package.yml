@@ -19,6 +19,16 @@ on:
     secrets:
       SPARKLE_PRIVATE_KEY:
         description: The private key updates are signed with.
+      CSC_LINK:
+        description: The Developer ID Application certificate and its key, a .p12 file in base64.
+      CSC_KEY_PASSWORD:
+        description: The password of that file.
+      APPLE_ID:
+        description: The Apple account that notarizes the app.
+      APPLE_APP_SPECIFIC_PASSWORD:
+        description: A password for that account made for this.
+      APPLE_TEAM_ID:
+        description: The team of the certificate.
 
 permissions:
   contents: read
@@ -55,9 +65,31 @@ jobs:
             native/core/target
           key: native-macos-${{ hashFiles('native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
 
+      # In a keychain of its own. Without one the app is signed ad hoc.
+      - name: Import the signing certificate
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          [ -n "$CSC_LINK" ] || exit 0
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 -d <<< "$CSC_LINK" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          echo "PIXVITTA_IDENTITY=Developer ID Application" >> "$GITHUB_ENV"
+
       - name: Build
         env:
           PIXVITTA_VERSION: ${{ inputs.version }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: native/macos/package.sh
 
       # By itself, so that nothing the build runs gets to see the key.

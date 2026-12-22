@@ -128,16 +128,36 @@ people who use the Electron one should get.
 
 Not published yet either. The **Native macOS Package** workflow
 (`.github/workflows/native-macos-package.yml`) builds a DMG for Apple Silicon and
-keeps it with the run; `native/macos/package.sh` builds it by hand. It is ad-hoc
-signed, as the Electron app's is, so macOS warns about it when it is first
-opened. The app in it has the Electron app's name and bundle ID, and takes its
-place in Applications. GitHub offers to start a workflow by hand only once it is
-on `main`.
+keeps it with the run; `native/macos/package.sh` builds it by hand. The app in it
+has the Electron app's name and bundle ID, and takes its place in Applications.
+GitHub offers to start a workflow by hand only once it is on `main`.
 
 It needs macOS 27, while the Electron app runs on macOS 13 and later, so decide
 first what people with an older macOS should get: one who replaces the Electron
 app with it is left with an app that doesn't open. Its DMG also has the same name
 as the Electron one, so a release can only have one of the two.
+
+With these secrets it is signed and notarized. Without them it is ad-hoc signed,
+as the Electron app's is, and macOS warns about it when it is first opened.
+
+| Secret | What it is |
+| --- | --- |
+| `CSC_LINK` | A "Developer ID Application" certificate with its private key, as a `.p12` file in base64 |
+| `CSC_KEY_PASSWORD` | The password given to that file |
+| `APPLE_ID` | The email of the Apple account |
+| `APPLE_APP_SPECIFIC_PASSWORD` | An app-specific password, made at account.apple.com |
+| `APPLE_TEAM_ID` | The 10 characters in brackets after the certificate's name |
+
+An "Apple Development" certificate won't do: it is only for the developer's own
+Macs. The account's holder makes the other kind at
+[developer.apple.com](https://developer.apple.com/account/resources/certificates/add),
+opens it on a Mac, and exports it from Keychain Access as `certificate.p12`.
+Then, next to that file:
+
+```sh
+base64 -i certificate.p12 | gh secret set CSC_LINK
+for name in CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do gh secret set $name; done
+```
 
 Its updates come through [Sparkle](https://sparkle-project.org), from two files
 on every stable release: the DMG and `appcast.xml`, which says what the newest

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the core and the app, and makes `build/Pixvitta Dev.app`. The app is
-# ad-hoc signed, so another Mac warns about it. These change what is built:
+# Builds the core and the app, and makes `build/Pixvitta Dev.app`. These change
+# what is built:
 #
 #   PIXVITTA_FLAVOR   dev, or stable for `build/Pixvitta.app`, which is the
 #                     same app to the system as the Electron one
@@ -9,6 +9,9 @@
 #                     latest release
 #   PIXVITTA_KEY      the public key they are signed with, if not the one in
 #                     update-key.txt. Without either it doesn't look for any
+#   PIXVITTA_IDENTITY the certificate in the keychain to sign with, such as
+#                     "Developer ID Application". Without it the app is ad-hoc
+#                     signed, so another Mac warns about it
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -66,5 +69,14 @@ else
     done
     iconutil -c icns $icons -o "$app/Contents/Resources/icon.icns"
 fi
-codesign --force --sign - "$app"
+if [ -n "${PIXVITTA_IDENTITY:-}" ]; then
+    # From the inside out, with what Apple asks for to notarize it. Sparkle
+    # comes signed by its authors, and an app only loads what has its own team.
+    sparkle=$app/Contents/Frameworks/Sparkle.framework
+    for part in "$sparkle"/Versions/B/{XPCServices/*.xpc,Autoupdate,Updater.app} "$sparkle" "$app"; do
+        codesign --force --options runtime --timestamp --sign "$PIXVITTA_IDENTITY" "$part"
+    done
+else
+    codesign --force --sign - "$app"
+fi
 echo "Built $PWD/$app"
