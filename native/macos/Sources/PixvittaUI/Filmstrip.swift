@@ -47,7 +47,8 @@ final class Filmstrip: NSView, NSCollectionViewDataSource {
 
     override func layout() {
         super.layout()
-        if scroll.frame != bounds {
+        // A strip that isn't shown yet may have no room for any.
+        if scroll.frame != bounds, itemSize.width >= 1 {
             // First, as the old thumbnails don't fit in a smaller strip.
             flow.itemSize = itemSize
             scroll.frame = bounds
@@ -119,8 +120,8 @@ final class Filmstrip: NSView, NSCollectionViewDataSource {
     /// Each thumbnail's, for the strip's thickness.
     private var itemSize: NSSize {
         let inset = flow.sectionInset
-        let side = max(1, axis == .vertical ? bounds.width - inset.left - inset.right
-                                            : bounds.height - inset.top - inset.bottom)
+        let side = axis == .vertical ? bounds.width - inset.left - inset.right
+            : bounds.height - inset.top - inset.bottom
         return NSSize(width: side, height: axis == .vertical ? (side * 0.75).rounded() : side)
     }
 }
