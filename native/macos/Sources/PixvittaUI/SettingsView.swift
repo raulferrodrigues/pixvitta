@@ -12,6 +12,7 @@ struct SettingsView: View {
                 picker("Layout", "How controls are arranged around the media.", \.arrangement) { $0.title }
                 picker("Media size", "How images and videos fit the window.", \.size) { $0.title }
                 toggle("Unobtrusive controls", "Fade the controls until the pointer comes near them.", \.auto_hide_controls)
+                toggle("Glow effects", "Add a soft accent glow to highlights and the start screen.", \.glow_effects)
             }
             Section("Playback") {
                 toggle("Autoplay videos", "Start playing when a video comes on screen.", \.video_autoplay)

@@ -42,6 +42,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         setAccessibilityLabel("Filmstrip")
         autoupdate(self) { $0.update() }
         autoupdate(self) { $0.showDownloads() }
+        autoupdate(self) { $0.showGlow() }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -77,6 +78,11 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         for item in grid.visibleItems() { (item as? StripItem)?.showDownload(downloads) }
     }
 
+    private func showGlow() {
+        let glows = viewer.settings.glow_effects
+        for item in grid.visibleItems() { (item as? StripItem)?.glows = glows }
+    }
+
     /// Brings a thumbnail to the middle, unless it is all in view with the
     /// ones next to it.
     private func reveal(_ index: Int, animated: Bool) {
@@ -105,6 +111,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         if let item = item as? StripItem, let collection, let file = collection.item(at: indexPath.item) {
             item.show(file, isVideo: collection.isListedVideo(at: indexPath.item), from: viewer.thumbnailer)
             item.showDownload(viewer.downloads)
+            item.glows = viewer.settings.glow_effects
             item.isCurrent = indexPath.item == selected
         }
         return item
@@ -133,6 +140,7 @@ private final class StripCollectionView: NSCollectionView {
 private final class StripItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("file")
 
+    private let glow = GlowView()
     private let tile = ThumbnailView()
     private let badge = NSImageView()
     private var file: MediaItem?
@@ -141,9 +149,15 @@ private final class StripItem: NSCollectionViewItem {
 
     var isCurrent = false {
         didSet {
-            view.layer?.borderWidth = isCurrent ? 3 : 0
-            view.setAccessibilitySelected(isCurrent)
+            tile.layer?.borderWidth = isCurrent ? 3 : 0
+            tile.setAccessibilitySelected(isCurrent)
+            glow.isHidden = !glows || !isCurrent
         }
+    }
+
+    /// Whether the current file's thumbnail has a soft light around it.
+    var glows = false {
+        didSet { glow.isHidden = !glows || !isCurrent }
     }
 
     override func loadView() {
@@ -165,15 +179,20 @@ private final class StripItem: NSCollectionViewItem {
         ])
         tile.setAccessibilityElement(true)
         tile.setAccessibilityRole(.button)
-        view = tile
+        // Beside the tile rather than on it, as the tile cuts off what is outside it.
+        view = NSView()
+        for part in [glow, tile] {
+            part.autoresizingMask = [.width, .height]
+            view.addSubview(part)
+        }
     }
 
     func show(_ file: MediaItem, isVideo: Bool, from thumbnailer: Thumbnailer) {
         guard file != self.file else { return }
         self.file = file
         badge.isHidden = !isVideo
-        view.toolTip = file.longName
-        view.setAccessibilityLabel(file.longName)
+        tile.toolTip = file.longName
+        tile.setAccessibilityLabel(file.longName)
         tile.show(file, isVideo: isVideo, from: thumbnailer)
     }
 
@@ -200,6 +219,27 @@ private final class StripItem: NSCollectionViewItem {
         super.prepareForReuse()
         file = nil
         tile.clear()
+    }
+}
+
+/// A soft light in the accent color around its edges.
+private final class GlowView: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        isHidden = true
+        let light = NSShadow()
+        light.shadowColor = .controlAccentColor.withAlphaComponent(0.8)
+        light.shadowBlurRadius = 9
+        light.shadowOffset = .zero
+        shadow = light
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func layout() {
+        super.layout()
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 10, cornerHeight: 10, transform: nil)
     }
 }
 
