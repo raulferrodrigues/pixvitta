@@ -1,5 +1,5 @@
 # Updates of @PIXVITTA_PRODUCT_NAME@.
 Types: deb
 URIs: @PIXVITTA_APT_URL@
-Suites: ./
+Suites: @PIXVITTA_APT_SUITE@
 Signed-By: /etc/apt/keyrings/@PIXVITTA_ID@.asc

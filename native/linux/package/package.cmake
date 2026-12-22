@@ -56,11 +56,12 @@ set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${PIXVITTA_PACKAGE_DIR}/postinst;${PIXVI
 # the nightly ones share one.
 set(PIXVITTA_APT_KEY "${CMAKE_CURRENT_LIST_DIR}/repository-key.asc" CACHE FILEPATH
     "The public key the APT repository is signed with.")
-set(releases "https://github.com/raulferrodrigues/pixvitta/releases")
+set(PIXVITTA_APT_URL "https://github.com/raulferrodrigues/pixvitta/releases/" CACHE STRING
+    "Where the releases are that make the APT repository.")
 if(PIXVITTA_FLAVOR STREQUAL "stable")
-    set(PIXVITTA_APT_URL "${releases}/latest/download/" CACHE STRING "Where the APT repository is.")
+    set(PIXVITTA_APT_SUITE "latest/download/")
 else()
-    set(PIXVITTA_APT_URL "${releases}/download/nightly-apt/" CACHE STRING "Where the APT repository is.")
+    set(PIXVITTA_APT_SUITE "download/nightly-apt/")
 endif()
 if(EXISTS "${PIXVITTA_APT_KEY}")
     configure_file("${CMAKE_CURRENT_LIST_DIR}/pixvitta.sources.in" "${PIXVITTA_PACKAGE_DIR}/${PIXVITTA_ID}.sources" @ONLY)

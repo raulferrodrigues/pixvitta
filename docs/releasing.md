@@ -95,9 +95,12 @@ Its updates come from an APT repository made of files on GitHub releases, which
 the package adds to the system when it is installed:
 
 - Every stable release is a whole repository: the `.deb`, `Packages` and
-  `InRelease`. The package follows `releases/latest/download/`.
-- Nightlies share one prerelease, `nightly-apt`, whose files each new one
-  replaces: first the `.deb`, then `Packages`, then `InRelease`.
+  `InRelease`. The package follows `releases/latest/download/`, and the list
+  there names the `.deb` by its own release, whose tag has to be `v` and the
+  version.
+- Nightlies share one prerelease, `nightly-apt`. Each new one adds its `.deb`
+  first, and then replaces `Packages` and `InRelease`. Keep the `.deb`s of the
+  last days: a system asks for the one it knew when it last read the list.
 
 The repository is signed. Until the key exists, packages add no repository. To
 make it, once:
