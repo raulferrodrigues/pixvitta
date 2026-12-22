@@ -14,6 +14,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
     private let sidebar: NSSplitViewItem
     private let inspector: NSSplitViewItem
     private var controlsShown = true
+    /// What the widths of the sides are for.
+    private var sidesScale: Double
     private var downloadsPopover: NSPopover?
     /// What the stage asked for last.
     private var controlsWanted = true
@@ -22,12 +24,13 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         self.viewer = viewer
         self.commands = commands
         self.updates = updates
+        sidesScale = viewer.interfaceScale
         stage = Stage(viewer: viewer, player: player, updates: updates)
         let strip = NSViewController()
         strip.view = Filmstrip(viewer: viewer, axis: .vertical)
         sidebar = NSSplitViewItem(sidebarWithViewController: strip)
         inspector = NSSplitViewItem(inspectorWithViewController:
-            NSHostingController(rootView: SourcesPanel(viewer: viewer)))
+            NSHostingController(rootView: SourcesPanel(viewer: viewer).followingInterfaceZoom(of: viewer)))
         super.init(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
@@ -35,13 +38,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         tabbingMode = .disallowed
         backgroundColor = NSColor(srgbRed: 0x10 / 255, green: 0x12 / 255, blue: 0x14 / 255, alpha: 1)
 
-        // Room for the window's buttons and the filmstrip's.
-        sidebar.minimumThickness = 168
-        sidebar.maximumThickness = 320
         // The filmstrip command does it, so the menus always know.
         sidebar.canCollapse = false
-        inspector.minimumThickness = 240
-        inspector.maximumThickness = 380
         // As for the filmstrip.
         inspector.canCollapse = false
         inspector.isCollapsed = true
@@ -73,6 +71,20 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         initialFirstResponder = stage
         makeFirstResponder(stage)
         autoupdate(self) { $0.followViewer() }
+        autoupdate(self) { $0.followInterfaceZoom() }
+    }
+
+    /// The sides grow and shrink with what is in them.
+    private func followInterfaceZoom() {
+        let scale = viewer.interfaceScale
+        let width = sidebar.viewController.view.frame.width * scale / sidesScale
+        // Room for the window's buttons and the filmstrip's.
+        sidebar.minimumThickness = max(168, 168 * scale)
+        sidebar.maximumThickness = max(320, 320 * scale)
+        inspector.minimumThickness = 240 * scale
+        inspector.maximumThickness = 380 * scale
+        if scale != sidesScale, !sidebar.isCollapsed { split.splitView.setPosition(width, ofDividerAt: 0) }
+        sidesScale = scale
     }
 
     private func followViewer() {
@@ -128,7 +140,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         if let popover = downloadsPopover, popover.isShown { return popover.close() }
         guard let item = toolbarItem(.downloads), !item.isHidden else { return }
         let popover = NSPopover()
-        popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer))
+        popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer).followingInterfaceZoom(of: viewer))
         popover.behavior = .transient
         popover.delegate = self
         popover.show(relativeTo: item)

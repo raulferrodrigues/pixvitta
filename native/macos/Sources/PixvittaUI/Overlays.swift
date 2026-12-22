@@ -222,10 +222,12 @@ struct PlayMark: View {
     let play: () -> Void
 
     var body: some View {
-        Image(systemName: "play.fill")
-            .font(.system(size: 20))
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { area in
+            Image(systemName: "play.fill")
+                .font(.system(size: area.size.width * 0.36))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
             .glassEffect(.overMedia, in: .circle)
             .accessibilityElement()
             .accessibilityLabel("Play")

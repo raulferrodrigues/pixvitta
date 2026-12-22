@@ -10,8 +10,8 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     private let updates: Updates
     /// Set by the app once there is a window.
     weak var window: MainWindow?
-    private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer, updates: updates))
-    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView(), closingKey: "?")
+    private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer, updates: updates).followingInterfaceZoom(of: viewer))
+    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView().followingInterfaceZoom(of: viewer), closingKey: "?")
 
     private var signInWindow: SignInWindow?
 
@@ -69,7 +69,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         let sheet = AddressSheet(viewer: viewer) { [weak window] in
             if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
         }
-        window.beginSheet(SmallWindow(title: "Open from the Web", content: sheet))
+        window.beginSheet(SmallWindow(title: "Open from the Web", content: sheet.followingInterfaceZoom(of: viewer)))
     }
 
     /// Shows the window to sign in to ExHentai with, or the one already open.
@@ -106,6 +106,9 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     @objc func zoomIn() { window?.stage.zoom(1) }
     @objc func zoomOut() { window?.stage.zoom(-1) }
     @objc func resetZoom() { window?.stage.resetZoom() }
+    @objc func enlargeInterface() { viewer.change(\.interface_zoom, to: viewer.settings.interface_zoom + 1) }
+    @objc func shrinkInterface() { viewer.change(\.interface_zoom, to: viewer.settings.interface_zoom - 1) }
+    @objc func resetInterfaceZoom() { viewer.change(\.interface_zoom, to: 0) }
     @objc func togglePlayback() { window?.stage.togglePlayback() }
     @objc func seekBack() { window?.stage.seek(by: -5) }
     @objc func seekForward() { window?.stage.seek(by: 5) }
@@ -216,6 +219,21 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     private func submenu(_ title: String, _ menu: NSMenu, symbol: String? = nil) -> NSMenuItem {
         let item = item(title, nil, symbol: symbol)
         item.submenu = menu
+        return item
+    }
+
+    /// Zoom In for the key that has the plus, without the Shift it takes.
+    private func unshiftedZoomIn() -> NSMenuItem {
+        let item = item("Zoom In", #selector(zoomIn), "=")
+        item.isHidden = true
+        item.allowsKeyEquivalentWhenHidden = true
+        return item
+    }
+
+    /// One that works from every window, as they all follow the interface's size.
+    private func interfaceItem(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
+        let item = item(title, action, key, [.command, .shift])
+        item.target = self
         return item
     }
 
@@ -348,8 +366,13 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
                 submenu("Media Size", menu("Media Size", mediaSizeItems()), symbol: "aspectratio"),
                 .separator(),
                 item("Zoom In", #selector(zoomIn), "+", symbol: "plus.magnifyingglass"),
+                unshiftedZoomIn(),
                 item("Zoom Out", #selector(zoomOut), "-", symbol: "minus.magnifyingglass"),
                 item("Reset Zoom", #selector(resetZoom), "0", symbol: "1.magnifyingglass"),
+                .separator(),
+                interfaceItem("Larger Interface", #selector(enlargeInterface), "="),
+                interfaceItem("Smaller Interface", #selector(shrinkInterface), "-"),
+                interfaceItem("Normal Interface Size", #selector(resetInterfaceZoom), "0"),
                 .separator(),
                 item("Enter Full Screen", #selector(NSWindow.toggleFullScreen), "f", [.command, .control]),
             ]),

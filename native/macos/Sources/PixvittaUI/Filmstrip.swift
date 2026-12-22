@@ -5,7 +5,7 @@ import SwiftUI
 /// The thumbnails of the open collection in a row or a column. Clicking one shows
 /// that file, and the one being shown scrolls into view.
 @MainActor
-final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
+final class Filmstrip: NSView, NSCollectionViewDataSource {
     private let viewer: Viewer
     private let axis: NSUserInterfaceLayoutOrientation
     private let scroll = NSScrollView()
@@ -26,7 +26,6 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         grid.collectionViewLayout = flow
         grid.backgroundColors = [.clear]
         grid.dataSource = self
-        grid.delegate = self
         grid.register(StripItem.self, forItemWithIdentifier: StripItem.identifier)
         grid.onClick = { [weak viewer] index in viewer?.show(index) }
         scroll.documentView = grid
@@ -35,7 +34,6 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         scroll.hasVerticalScroller = axis == .vertical
         scroll.hasHorizontalScroller = axis == .horizontal
         scroll.autohidesScrollers = true
-        scroll.autoresizingMask = [.width, .height]
         // The sidebar's safe area keeps the thumbnails clear of the toolbar.
         scroll.automaticallyAdjustsContentInsets = axis == .vertical
         addSubview(scroll)
@@ -50,8 +48,9 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     override func layout() {
         super.layout()
         if scroll.frame != bounds {
+            // First, as the old thumbnails don't fit in a smaller strip.
+            flow.itemSize = itemSize
             scroll.frame = bounds
-            flow.invalidateLayout()
             reveal(selected, animated: false)
         }
     }
@@ -117,8 +116,8 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         return item
     }
 
-    func collectionView(_ collectionView: NSCollectionView, layout collectionViewLayout: NSCollectionViewLayout,
-                        sizeForItemAt indexPath: IndexPath) -> NSSize {
+    /// Each thumbnail's, for the strip's thickness.
+    private var itemSize: NSSize {
         let inset = flow.sectionInset
         let side = max(20, axis == .vertical ? bounds.width - inset.left - inset.right
                                              : bounds.height - inset.top - inset.bottom)

@@ -67,8 +67,10 @@ final class Stage: NSView {
     private var pressed: CGPoint?
     private var panning = false
 
-    private static let trayHeight = 84.0
-    private static let margin = 12.0
+    /// How many times its normal size what floats over the media is.
+    private var scale: Double { viewer.interfaceScale }
+    private var trayHeight: Double { 84 * scale }
+    private var margin: Double { 12 * scale }
 
     init(viewer: Viewer, player: Player, updates: Updates) {
         self.viewer = viewer
@@ -77,15 +79,15 @@ final class Stage: NSView {
         column = ContinuousView(thumbnailer: viewer.thumbnailer)
         shade = Overlay(LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom),
                         takesMouse: false)
-        videoBar = Overlay(VideoControls(viewer: viewer, player: player, state: controls))
-        previousButton = Overlay(StepButton(viewer: viewer, by: -1))
-        nextButton = Overlay(StepButton(viewer: viewer, by: 1))
+        videoBar = Overlay(VideoControls(viewer: viewer, player: player, state: controls).followingInterfaceZoom(of: viewer))
+        previousButton = Overlay(StepButton(viewer: viewer, by: -1).followingInterfaceZoom(of: viewer))
+        nextButton = Overlay(StepButton(viewer: viewer, by: 1).followingInterfaceZoom(of: viewer))
         tray = Overlay(glass: Filmstrip(viewer: viewer, axis: .horizontal), cornerRadius: 24)
-        download = Overlay(CurrentDownload(viewer: viewer), takesMouse: false)
-        flash = Overlay(FilenameFlash(state: flashed), takesMouse: false)
-        notice = Overlay(ErrorNotice(viewer: viewer))
-        message = Overlay(StageMessage(viewer: viewer))
-        start = Overlay(StartScreen(viewer: viewer, updates: updates))
+        download = Overlay(CurrentDownload(viewer: viewer).followingInterfaceZoom(of: viewer), takesMouse: false)
+        flash = Overlay(FilenameFlash(state: flashed).followingInterfaceZoom(of: viewer), takesMouse: false)
+        notice = Overlay(ErrorNotice(viewer: viewer).followingInterfaceZoom(of: viewer))
+        message = Overlay(StageMessage(viewer: viewer).followingInterfaceZoom(of: viewer))
+        start = Overlay(StartScreen(viewer: viewer, updates: updates).followingInterfaceZoom(of: viewer))
         super.init(frame: .zero)
         wantsLayer = true
         spinner.style = .spinning
@@ -135,6 +137,7 @@ final class Stage: NSView {
         column.isHidden = !continuous
         column.mediaSize = settings.size
         column.playable = settings.video_controls
+        column.playMarkSize = 56 * scale
         column.show(continuous ? viewer.collection : nil, at: viewer.index)
         placeVideo()
 
@@ -307,31 +310,31 @@ final class Stage: NSView {
                                       bottom: trayShown && !viewer.settings.auto_hide_controls ? trayInset : 0, right: 0)
         if !continuous { player.view.frame = videoFrame(in: area) }
 
-        tray.frame = CGRect(x: Self.margin, y: bounds.height - Self.trayHeight - Self.margin,
-                            width: max(0, bounds.width - 2 * Self.margin), height: Self.trayHeight)
-        let button = 52.0
+        tray.frame = CGRect(x: margin, y: bounds.height - trayHeight - margin,
+                            width: max(0, bounds.width - 2 * margin), height: trayHeight)
+        let button = 52 * scale
         let middle = toolbarHeight + (bounds.height - toolbarHeight - trayInset - button) / 2
-        previousButton.frame = CGRect(x: Self.margin, y: middle, width: button, height: button)
-        nextButton.frame = CGRect(x: bounds.width - Self.margin - button, y: middle, width: button, height: button)
+        previousButton.frame = CGRect(x: margin, y: middle, width: button, height: button)
+        nextButton.frame = CGRect(x: bounds.width - margin - button, y: middle, width: button, height: button)
 
         shade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: toolbarHeight * 1.8)
         start.frame = bounds
         message.frame = area
         spinner.sizeToFit()
         spinner.setFrameOrigin(CGPoint(x: area.midX - spinner.frame.width / 2, y: area.midY - spinner.frame.height / 2))
-        let line = 44.0
-        let above = trayInset + (viewer.currentIsVideo && viewer.settings.video_controls ? 64 : 0)
-        flash.frame = CGRect(x: 40, y: bounds.height - above - line - Self.margin, width: max(0, bounds.width - 80),
+        let line = 44 * scale
+        let above = trayInset + (viewer.currentIsVideo && viewer.settings.video_controls ? 64 * scale : 0)
+        flash.frame = CGRect(x: 40, y: bounds.height - above - line - margin, width: max(0, bounds.width - 80),
                              height: line)
-        notice.frame = CGRect(x: 40, y: bounds.height - above - 64 - Self.margin, width: max(0, bounds.width - 80),
-                              height: 64)
-        let mark = 36.0
-        download.frame = CGRect(x: bounds.width - mark - 18, y: bounds.height - above - mark - 18, width: mark, height: mark)
+        notice.frame = CGRect(x: 40, y: bounds.height - above - 64 * scale - margin, width: max(0, bounds.width - 80),
+                              height: 64 * scale)
+        let (mark, edge) = (36 * scale, 18 * scale)
+        download.frame = CGRect(x: bounds.width - mark - edge, y: bounds.height - above - mark - edge, width: mark, height: mark)
         placeVideoBar()
         updateOverlays()
     }
 
-    private var trayInset: Double { trayShown ? Self.trayHeight + Self.margin : 0 }
+    private var trayInset: Double { trayShown ? trayHeight + margin : 0 }
 
     private func videoFrame(in area: CGRect) -> CGRect {
         let size = player.size == .zero ? picture.contentSize : player.size
@@ -345,12 +348,12 @@ final class Stage: NSView {
     private func placeVideoBar() {
         var area = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - trayInset)
         if continuous { area = area.intersection(convert(column.currentRect, from: column)) }
-        let height = 52.0
-        let width = min(680, max(0, area.width - 2 * Self.margin))
-        let wide = width > 380
+        let height = 52 * scale
+        let width = min(680 * scale, max(0, area.width - 2 * margin))
+        let wide = width > 380 * scale
         if controls.wide != wide { controls.wide = wide }
         videoBar.frame = area.isNull ? .zero
-            : CGRect(x: area.midX - width / 2, y: area.maxY - height - Self.margin, width: width, height: height)
+            : CGRect(x: area.midX - width / 2, y: area.maxY - height - margin, width: width, height: height)
     }
 
     // MARK: Pointer

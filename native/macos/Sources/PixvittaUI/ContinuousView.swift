@@ -33,6 +33,10 @@ final class ContinuousView: NSScrollView {
             }
         }
     }
+    /// How large the sign that a click plays a video is.
+    var playMarkSize = 56.0 {
+        didSet { if playMarkSize != oldValue { updatePlayMarks() } }
+    }
     /// Whether the videos that aren't the current one say that a click plays
     /// them.
     var playable = true {
@@ -281,7 +285,7 @@ final class ContinuousView: NSScrollView {
         }
         for index in videos.keys {
             let mark = playMarks[index] ?? addPlayMark(index)
-            let (place, side) = (rect(of: index), 56.0)
+            let (place, side) = (rect(of: index), playMarkSize)
             mark.frame = CGRect(x: place.midX - side / 2, y: place.midY - side / 2, width: side, height: side)
         }
     }
