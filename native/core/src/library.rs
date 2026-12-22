@@ -10,6 +10,7 @@
 use crate::collection::{self, Collection, Source};
 use crate::folder::{self, OpenError, Options, Order};
 use crate::view::MediaSize;
+use crate::web::account::Account;
 use crate::web::service::{Notice, Service};
 use crate::web::source::is_web_location;
 use crate::web::transport::Https;
@@ -24,6 +25,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 const FILE_NAME: &str = "library.json";
+/// Apart from the rest, as only the user may read it.
+const ACCOUNT_FILE_NAME: &str = "exhentai.json";
 const MAX_RECENT: usize = 10;
 const MAX_FOLDERS: usize = 1000;
 /// Names the port the fake web answers on, for trying the app without
@@ -228,6 +231,7 @@ pub struct Library {
     file: Option<PathBuf>,
     state: Mutex<State>,
     web: WebAccess,
+    pub account: Arc<Account>,
     /// Tells the UI that something here changed on its own.
     pub notice: Arc<Notice>,
 }
@@ -255,7 +259,8 @@ impl Library {
             ..State::default()
         };
         let web = WebAccess { cache: web_cache.map(Path::to_path_buf), ..WebAccess::default() };
-        Library { file, state: Mutex::new(state), web, notice: Arc::default() }
+        let account = Account::open(directory.map(|directory| directory.join(ACCOUNT_FILE_NAME)));
+        Library { file, state: Mutex::new(state), web, account: Arc::new(account), notice: Arc::default() }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -301,7 +306,7 @@ impl Library {
         let cache = cache.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
         let test_port = std::env::var(TEST_PORT).ok().and_then(|port| port.parse().ok());
         let transport = move || Https::new(test_port);
-        let started = Service::start(cache, transport, self.web.limited.clone(), self.notice.clone())?;
+        let started = Service::start(cache, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
         Ok(service.insert(Arc::new(started)).clone())
     }
 

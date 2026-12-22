@@ -19,7 +19,13 @@ final class Viewer {
     private(set) var loading = false
     /// Why the last thing asked for didn't work, until dismissed or the next
     /// one works.
-    private(set) var error: String?
+    private(set) var error: String? {
+        didSet { signInNeeded = false }
+    }
+    /// The error is that the source needs an account. Signing in opens it.
+    private(set) var signInNeeded = false
+    /// There is an account for ExHentai.
+    private(set) var signedIn = false
     /// A site refused a request for coming too soon. Nothing is requested any
     /// more, so the app has to quit.
     private(set) var rateLimited = false
@@ -36,6 +42,8 @@ final class Viewer {
     /// What the latest load opens. Nil for a refresh.
     @ObservationIgnored private var opening: String?
     @ObservationIgnored private var saving: Task<Void, Never>?
+    /// What needs the account. Nil for the open collection.
+    @ObservationIgnored private var refused: String?
     /// The file of an image to copy, until it arrives.
     @ObservationIgnored private var copied: Fetch?
 
@@ -46,6 +54,7 @@ final class Viewer {
         thumbnailer = Thumbnailer(directory: cacheDirectory.appending(path: "thumbnails"))
         pv_library_settings(library.handle, &settings)
         looping = settings.video_loop
+        signedIn = pv_library_signed_in(library.handle)
         readRecents()
         library.onWakeup = { [weak self] in
             guard let self else { return }
@@ -96,6 +105,23 @@ final class Viewer {
         if let collection, collection.isFromWeb, let url = URL(string: collection.location) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    /// Takes the values of two cookies of the E-Hentai forums. False if they
+    /// can't be.
+    func signIn(memberID: String, passHash: String) -> Bool {
+        guard pv_library_sign_in(library.handle, memberID, passHash) == PV_OK else { return false }
+        signedIn = true
+        if signInNeeded {
+            error = nil
+            if let refused { open(location: refused) } else { refresh() }
+        }
+        return true
+    }
+
+    func signOut() {
+        pv_library_sign_out(library.handle)
+        signedIn = false
     }
 
     /// Loads the open collection again, staying at the current item.
@@ -149,7 +175,10 @@ final class Viewer {
             let failed = location ?? self.collection?.location ?? ""
             if isAddress(failed) {
                 // After a halt, the rate limit's own message says it all.
-                if status != PV_ERROR_HALTED { error = webError(status) }
+                if status == PV_ERROR_HALTED { return }
+                refused = location
+                error = webError(status)
+                signInNeeded = status == PV_ERROR_SIGN_IN_REQUIRED
                 return
             }
             let name = FileManager.default.displayName(atPath: failed)
@@ -196,6 +225,7 @@ final class Viewer {
         case PV_ERROR_UNSUPPORTED_LOCATION: "Pixvitta can’t open addresses of that site."
         case PV_ERROR_NOT_FOUND: "There is nothing at that address."
         case PV_ERROR_RATE_LIMITED: "The site asked Pixvitta to slow down. Try again shortly."
+        case PV_ERROR_SIGN_IN_REQUIRED: "Sign in to open this source."
         case PV_ERROR_INVALID_RESPONSE: "The site returned an unexpected response."
         case PV_ERROR_NO_MEDIA: "There are no supported images or videos at that address."
         case PV_ERROR_BUSY: "Another copy of Pixvitta is using the web. Quit it first."

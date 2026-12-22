@@ -160,6 +160,7 @@ struct ErrorNotice: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             Text(viewer.error ?? last.wrappedValue).lineLimit(2)
+            if viewer.signInNeeded { SignInButton().buttonStyle(.glass).controlSize(.small) }
             Button {
                 viewer.dismissError()
             } label: {

@@ -1,10 +1,12 @@
-//! E-Hentai galleries. The API gives the title and the number of pages. An
+//! E-Hentai and ExHentai galleries: the same site twice, except that ExHentai
+//! is only for people with an account. The API gives the title and the number of pages. An
 //! image takes up to three requests more: the index page it is on, shared by
 //! 20 images, its own page, and the file. `docs/e-hentai-provider.md` has the
 //! site's rules.
 
+use super::account::{self, Access, Account};
 use super::acquire::{Acquisitions, Io};
-use super::broker::{Broker, Guard, Options, Policy};
+use super::broker::{Broker, Guard, Options, Policy, Priority};
 use super::cache::CachedFile;
 use super::source::{self, Item, Loaded, Provider, Source};
 use super::transport::{Request, Response};
@@ -18,14 +20,48 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use url::Url;
 
-const ORIGIN: &str = "https://e-hentai.org";
-const API_URL: &str = "https://api.e-hentai.org/api.php";
+#[derive(Debug, PartialEq, Eq)]
+pub struct Site {
+    id: &'static str,
+    name: &'static str,
+    host: &'static str,
+    origin: &'static str,
+    api_url: &'static str,
+    /// Another host with images and thumbnails, besides those both share.
+    asset_host: Option<&'static str>,
+    needs_account: bool,
+}
+
+pub const E_HENTAI: Site = Site {
+    id: "e-hentai",
+    name: "E-Hentai",
+    host: "e-hentai.org",
+    origin: "https://e-hentai.org",
+    api_url: "https://api.e-hentai.org/api.php",
+    asset_host: None,
+    needs_account: false,
+};
+
+pub const EX_HENTAI: Site = Site {
+    id: "exhentai",
+    name: "ExHentai",
+    host: "exhentai.org",
+    origin: "https://exhentai.org",
+    api_url: "https://s.exhentai.org/api.php",
+    asset_host: Some("s.exhentai.org"),
+    needs_account: true,
+};
+
+/// How many image pages an index page has. People with an account can change
+/// it, so ExHentai's first index page says.
 const INDEX_PAGE_SIZE: usize = 20;
 /// Far more pages than a gallery can have.
 const MAX_PAGES: u64 = 100_000;
 
+// The sites share their servers, so they share these too.
 const API_POLICY: Policy = source::policy("e-hentai:api", 5000);
 const PAGES_POLICY: Policy = source::policy("e-hentai:pages", 1000);
 const IMAGES_POLICY: Policy = source::policy("e-hentai:images", 2000);
@@ -33,6 +69,7 @@ const THUMBNAILS_POLICY: Policy = source::policy("e-hentai:thumbnails", 200);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Reference {
+    site: &'static Site,
     gallery: u64,
     token: String,
     page_url: String,
@@ -63,6 +100,8 @@ struct Crop {
 }
 
 pub struct EHentai {
+    site: &'static Site,
+    account: Arc<Account>,
     broker: Broker,
     acquisitions: Acquisitions,
     /// Whether the site has said that enough images were viewed. It lasts
@@ -71,8 +110,10 @@ pub struct EHentai {
 }
 
 impl EHentai {
-    pub fn new(broker: Broker, acquisitions: Acquisitions) -> EHentai {
+    pub fn new(site: &'static Site, account: Arc<Account>, broker: Broker, acquisitions: Acquisitions) -> EHentai {
         EHentai {
+            site,
+            account,
             broker,
             acquisitions,
             limit_reached: Rc::default(),
@@ -82,16 +123,25 @@ impl EHentai {
 
 impl Provider for EHentai {
     fn matches(&self, url: &Url) -> bool {
-        url.host_str() == Some("e-hentai.org")
+        url.host_str() == Some(self.site.host)
     }
 
     fn load(&self, location: String, _refresh: bool) -> LocalBoxFuture<'static, Result<Loaded>> {
         let (broker, acquisitions) = (self.broker.clone(), self.acquisitions.clone());
+        let (site, account) = (self.site, self.account.clone());
         let limit_reached = self.limit_reached.clone();
         Box::pin(async move {
-            let reference = parse_url(&location)
-                .ok_or_else(|| Error::new(ErrorKind::InvalidLocation, "not the address of an E-Hentai gallery"))?;
-            let (title, count) = fetch_metadata(&broker, &reference).await?;
+            let reference = parse_url(site, &location)
+                .ok_or_else(|| Error::new(ErrorKind::InvalidLocation, "not the address of a gallery"))?;
+            let access = if site.needs_account { Some(account.access()?) } else { None };
+            let connection = Connection { site, access };
+            // Its size says how to ask for the others, and an account the
+            // site doesn't take shows here first.
+            let first = match site.needs_account {
+                true => fetch_first_index(&broker, &connection, &reference).await?,
+                false => BTreeMap::new(),
+            };
+            let (title, count) = fetch_metadata(&broker, &connection, &reference).await?;
             let digits = count.to_string().len().max(3);
             let items = (1..=count).map(|number| Item {
                 key: format!("{}:page:{number}", reference.gallery),
@@ -100,19 +150,21 @@ impl Provider for EHentai {
                 size: None,
             });
             Ok(Loaded {
-                provider: "e-hentai",
+                provider: site.id,
                 location: reference.page_url.clone(),
                 title,
-                origin: format!("E-Hentai · {count} pages"),
+                origin: format!("{} · {count} pages", site.name),
                 can_download_all: true,
                 items: items.collect(),
                 selected: 0,
                 viewing: Viewing::new(
                     acquisitions,
                     Rc::new(Gallery(Rc::new(Open {
+                        connection,
                         reference,
                         count,
-                        pages: RefCell::default(),
+                        index_page_size: if first.is_empty() { INDEX_PAGE_SIZE } else { first.len() },
+                        pages: RefCell::new(first),
                         limit_reached,
                     }))),
                 ),
@@ -121,10 +173,64 @@ impl Provider for EHentai {
     }
 }
 
-fn parse_url(location: &str) -> Option<Reference> {
+/// A site, as the user is allowed to see it.
+#[derive(Clone)]
+struct Connection {
+    site: &'static Site,
+    /// Some if the site needs an account.
+    access: Option<Access>,
+}
+
+impl Connection {
+    fn sign(&self, request: Request) -> Request {
+        match &self.access {
+            Some(access) => access.sign(request),
+            None => request,
+        }
+    }
+
+    /// Fails once the sign-in the gallery was opened with is over.
+    fn check(&self) -> Result<()> {
+        self.access.as_ref().map_or(Ok(()), Access::check)
+    }
+
+    fn guard(&self) -> Option<Guard> {
+        self.access.as_ref().map(Access::guard)
+    }
+
+    fn check_response(&self, response: &Response) -> Result<()> {
+        if let Some(access) = &self.access {
+            access.note(response);
+            // Without an account that may come in, it sends people elsewhere.
+            if matches!(response.status, 300..=399 | 401 | 403) {
+                return Err(self.refused());
+            }
+        }
+        if response.ok() {
+            Ok(())
+        } else {
+            Err(Error::unavailable(format!("{} returned {}", self.site.name, response.status)))
+        }
+    }
+
+    fn refused(&self) -> Error {
+        account::required(format!("{} did not take the account", self.site.name))
+    }
+
+    /// The error for a page without what it should have. ExHentai answers
+    /// people it doesn't let in with an empty page.
+    fn empty(&self, message: &str) -> Error {
+        match self.access {
+            Some(_) => self.refused(),
+            None => Error::invalid_response(message),
+        }
+    }
+}
+
+fn parse_url(site: &'static Site, location: &str) -> Option<Reference> {
     let url = Url::parse(location.trim()).ok()?;
     if !source::plain_https(&url)
-        || url.origin().ascii_serialization() != ORIGIN
+        || url.origin().ascii_serialization() != site.origin
         || url.query().is_some_and(|query| !query.is_empty())
     {
         return None;
@@ -136,31 +242,75 @@ fn parse_url(location: &str) -> Option<Reference> {
         return None;
     }
     let token = token.to_ascii_lowercase();
-    let page_url = format!("{ORIGIN}/g/{gallery}/{token}/");
+    let page_url = format!("{}/g/{gallery}/{token}/", site.origin);
     Some(Reference {
+        site,
         gallery: gallery.parse().ok()?,
         token,
         page_url,
     })
 }
 
-/// A gallery's title and number of pages.
-async fn fetch_metadata(broker: &Broker, reference: &Reference) -> Result<(String, usize)> {
-    let body = json!({"method": "gdata", "gidlist": [[reference.gallery, reference.token]], "namespace": 1});
-    let mut request = Request::get(API_URL, "application/json");
-    request.json = Some(body.to_string());
-    let check = |response: &Response| match response.status {
-        503 => Err(Error::new(ErrorKind::RateLimited, "E-Hentai asked for fewer requests")),
-        _ => check_response(response),
+/// The first index page of a gallery that needs an account.
+async fn fetch_first_index(
+    broker: &Broker,
+    connection: &Connection,
+    reference: &Reference,
+) -> Result<BTreeMap<usize, ImagePage>> {
+    let options = Options {
+        policy: PAGES_POLICY,
+        request: connection.sign(Request::get(&reference.page_url, "text/html")),
+        timeout: source::API_TIMEOUT,
+        guard: connection.guard(),
     };
-    let gallery = reference.gallery;
-    source::request_json(broker, API_POLICY, request, check, move |payload| {
-        parse_metadata(gallery, &payload)
-    })
-    .await
+    let (connection, reference) = (connection.clone(), reference.clone());
+    let handle = move |response: Response| async move {
+        if response.status == 404 {
+            return Err(Error::new(ErrorKind::NotFound, "there is no such gallery"));
+        }
+        read_index(&connection, &reference, response).await
+    };
+    broker.request(options, Priority::High, || true, handle).1.await
 }
 
-fn parse_metadata(gallery: u64, payload: &Value) -> Result<(String, usize)> {
+/// The image pages in the answer to a request for an index page.
+async fn read_index(
+    connection: &Connection,
+    reference: &Reference,
+    response: Response,
+) -> Result<BTreeMap<usize, ImagePage>> {
+    connection.check_response(&response)?;
+    let pages = parse_index(&response.text().await?, reference);
+    match pages.is_empty() {
+        true => Err(connection.empty("the index page has no image pages")),
+        false => Ok(pages),
+    }
+}
+
+/// A gallery's title and number of pages.
+async fn fetch_metadata(broker: &Broker, connection: &Connection, reference: &Reference) -> Result<(String, usize)> {
+    let body = json!({"method": "gdata", "gidlist": [[reference.gallery, reference.token]], "namespace": 1});
+    let mut request = Request::get(connection.site.api_url, "application/json");
+    request.json = Some(body.to_string());
+    let options = Options {
+        policy: API_POLICY,
+        request: connection.sign(request),
+        timeout: source::API_TIMEOUT,
+        guard: connection.guard(),
+    };
+    let (connection, reference) = (connection.clone(), reference.clone());
+    let handle = move |response: Response| async move {
+        if response.status == 503 {
+            return Err(Error::new(ErrorKind::RateLimited, "the site asked for fewer requests"));
+        }
+        connection.check_response(&response)?;
+        let payload = serde_json::from_slice(&response.bytes().await?);
+        parse_metadata(&reference, &payload.map_err(|_| connection.empty("the answer was not JSON"))?)
+    };
+    broker.request(options, Priority::High, || true, handle).1.await
+}
+
+fn parse_metadata(reference: &Reference, payload: &Value) -> Result<(String, usize)> {
     let entry = payload
         .get("gmetadata")
         .and_then(|entries| entries.get(0))
@@ -181,17 +331,9 @@ fn parse_metadata(gallery: u64, payload: &Value) -> Result<(String, usize)> {
         .map(str::trim)
         .filter(|title| !title.is_empty());
     Ok((
-        title.map_or_else(|| format!("E-Hentai gallery {gallery}"), str::to_string),
+        title.map_or_else(|| format!("{} gallery {}", reference.site.name, reference.gallery), str::to_string),
         count as usize,
     ))
-}
-
-fn check_response(response: &Response) -> Result<()> {
-    if response.ok() {
-        Ok(())
-    } else {
-        Err(Error::unavailable(format!("E-Hentai returned {}", response.status)))
-    }
 }
 
 fn select<'a>(html: &'a Html, selector: &str) -> Option<ElementRef<'a>> {
@@ -212,7 +354,7 @@ fn parse_index(html: &str, reference: &Reference) -> BTreeMap<usize, ImagePage> 
 
 fn parse_link(link: ElementRef, reference: &Reference) -> Option<(usize, ImagePage)> {
     let url = Url::parse(&reference.page_url).ok()?.join(link.attr("href")?).ok()?;
-    let ours = source::plain_https(&url) && url.origin().ascii_serialization() == ORIGIN;
+    let ours = source::plain_https(&url) && url.origin().ascii_serialization() == reference.site.origin;
     if !ours || url.query().is_some() || url.fragment().is_some() {
         return None;
     }
@@ -226,14 +368,14 @@ fn parse_link(link: ElementRef, reference: &Reference) -> Option<(usize, ImagePa
     let page = ImagePage {
         url: url.as_str().trim_end_matches('/').to_string(),
         token: token.to_ascii_lowercase(),
-        thumbnail: parse_thumbnail(link),
+        thumbnail: parse_thumbnail(link, reference.site),
     };
     Some((number.parse().ok()?, page))
 }
 
 /// The thumbnail is the background of something in the link: a file of its
 /// own, or a part of one that several pages share.
-fn parse_thumbnail(link: ElementRef) -> Option<Thumbnail> {
+fn parse_thumbnail(link: ElementRef, site: &Site) -> Option<Thumbnail> {
     let styles = link
         .descendants()
         .filter_map(ElementRef::wrap)
@@ -248,7 +390,7 @@ fn parse_thumbnail(link: ElementRef) -> Option<Thumbnail> {
         return None;
     }
     let host = url.host_str()?;
-    if host == "ehgt.org" {
+    if host == "ehgt.org" || Some(host) == site.asset_host {
         return Some(Thumbnail {
             url: url.into(),
             crop: None,
@@ -288,15 +430,19 @@ fn parse_thumbnail(link: ElementRef) -> Option<Thumbnail> {
     })
 }
 
-/// The address of the file an image page shows, if it is on one of the
-/// site's own servers.
-fn parse_image_page(html: &str, page_url: &str) -> Option<String> {
+/// The address of the file an image page shows. None if it shows none.
+fn parse_image_page(html: &str, page_url: &str) -> Option<Url> {
     let document = Html::parse_document(html);
     let source = select(&document, "img#img")?.attr("src")?.to_string();
-    let url = Url::parse(page_url).ok()?.join(&source).ok()?;
+    Url::parse(page_url).ok()?.join(&source).ok()
+}
+
+/// Whether an image is on one of the site's own servers.
+fn is_safe_image(url: &Url, site: &Site) -> bool {
     let safe = url.scheme() == "https" && url.username().is_empty() && url.password().is_none();
-    let ours = url.host_str()?.ends_with(".hath.network") || url.origin().ascii_serialization() == ORIGIN;
-    (safe && ours).then(|| url.into())
+    let host = url.host_str().unwrap_or_default();
+    let ours = url.port().is_none() && (host == site.host || Some(host) == site.asset_host);
+    safe && (host.ends_with(".hath.network") || ours)
 }
 
 fn crop(file: &PathBuf, crop: Crop) -> Result<Vec<u8>> {
@@ -316,8 +462,10 @@ fn crop(file: &PathBuf, crop: Crop) -> Result<Vec<u8>> {
 }
 
 struct Open {
+    connection: Connection,
     reference: Reference,
     count: usize,
+    index_page_size: usize,
     /// The image pages found so far, by number.
     pages: RefCell<BTreeMap<usize, ImagePage>>,
     limit_reached: Rc<Cell<bool>>,
@@ -328,21 +476,29 @@ struct Open {
 struct Gallery(Rc<Open>);
 
 impl Gallery {
+    /// Names what is this site's, or this sign-in's if it needs one.
+    fn namespace(&self) -> String {
+        let site = self.0.connection.site.id;
+        match &self.0.connection.access {
+            Some(access) => format!("{site}:{}", access.name()),
+            None => site.to_string(),
+        }
+    }
+
     fn key(&self, what: &str, number: usize) -> String {
-        format!(
-            "e-hentai:{}:{}:{what}:{number}",
-            self.0.reference.gallery, self.0.reference.token
-        )
+        let Reference { gallery, token, .. } = &self.0.reference;
+        format!("{}:{gallery}:{token}:{what}:{number}", self.namespace())
     }
 
     async fn page(&self, number: usize, io: &Io) -> Result<ImagePage> {
+        self.0.connection.check()?;
         if let Some(page) = self.0.pages.borrow().get(&number) {
             return Ok(page.clone());
         }
-        let index = (number - 1) / INDEX_PAGE_SIZE;
+        let index = (number - 1) / self.0.index_page_size;
         let gallery = self.clone();
         let load = move |io: Io| async move {
-            let reference = gallery.0.reference.clone();
+            let (connection, reference) = (gallery.0.connection.clone(), gallery.0.reference.clone());
             let query = if index == 0 {
                 String::new()
             } else {
@@ -351,18 +507,11 @@ impl Gallery {
             let request = Request::get(format!("{}{query}", reference.page_url), "text/html");
             let options = Options {
                 policy: PAGES_POLICY,
-                request,
+                request: connection.sign(request),
                 timeout: source::API_TIMEOUT,
-                guard: None,
+                guard: connection.guard(),
             };
-            let handle = move |response: Response| async move {
-                check_response(&response)?;
-                let pages = parse_index(&response.text().await?, &reference);
-                if pages.is_empty() {
-                    return Err(Error::invalid_response("the index page has no image pages"));
-                }
-                Ok(pages)
-            };
+            let handle = move |response: Response| async move { read_index(&connection, &reference, response).await };
             let pages = Rc::new(io.request(options, handle).await?);
             gallery.remember(&pages);
             Ok(pages)
@@ -381,13 +530,10 @@ impl Gallery {
 
     /// Refuses requests for images once the site has said it is enough.
     fn limit(&self) -> Guard {
-        let limit_reached = self.0.limit_reached.clone();
+        let (limit_reached, connection) = (self.0.limit_reached.clone(), self.0.connection.clone());
         Rc::new(move || match limit_reached.get() {
-            true => Err(Error::new(
-                ErrorKind::RateLimited,
-                "the image viewing limit of E-Hentai is reached",
-            )),
-            false => Ok(()),
+            true => Err(Error::new(ErrorKind::RateLimited, "the image viewing limit is reached")),
+            false => connection.check(),
         })
     }
 
@@ -404,30 +550,36 @@ impl Gallery {
 
     async fn media(self, number: usize, io: Io) -> Result<CachedFile> {
         let page = self.page(number, &io).await?;
-        let key = format!("e-hentai:image:{}:{}:{number}", self.0.reference.gallery, page.token);
+        let key = format!("{}:image:{}:{}:{number}", self.namespace(), self.0.reference.gallery, page.token);
         let load = || async {
             self.limit()()?;
+            let connection = &self.0.connection;
             let options = |policy, request, timeout| Options {
                 policy,
-                request,
+                request: connection.sign(request),
                 timeout,
                 guard: Some(self.limit()),
             };
             let request = Request::get(&page.url, "text/html");
-            let (check, page_url) = (self.check_limit(), page.url.clone());
+            let (check, page_url, answering) = (self.check_limit(), page.url.clone(), connection.clone());
             let handle = move |response: Response| async move {
                 check(&response)?;
-                check_response(&response)?;
-                parse_image_page(&response.text().await?, &page_url)
-                    .ok_or_else(|| Error::invalid_response("the image page has no image to trust"))
+                answering.check_response(&response)?;
+                let url = parse_image_page(&response.text().await?, &page_url)
+                    .ok_or_else(|| answering.empty("the image page has no image"))?;
+                match is_safe_image(&url, answering.site) {
+                    true => Ok(url),
+                    false => Err(Error::invalid_response("the image is on a server that isn't the site's")),
+                }
             };
             let url = io
                 .request(options(PAGES_POLICY, request, source::API_TIMEOUT), handle)
                 .await?;
             let request = Request::get(url, "image/*").header("referer", &page.url);
-            let check = self.check_limit();
+            let (check, answering) = (self.check_limit(), connection.clone());
             let check = move |response: &Response| {
                 check(response)?;
+                answering.check_response(response)?;
                 source::check_media(response, Kind::Image)
             };
             io.download(&key, options(IMAGES_POLICY, request, source::FILE_TIMEOUT), check)
@@ -441,17 +593,21 @@ impl Gallery {
         let thumbnail = page
             .thumbnail
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "the page has no thumbnail"))?;
-        let key = format!("e-hentai:thumbnail:{}", thumbnail.url);
+        let key = format!("{}:thumbnail:{}", self.namespace(), thumbnail.url);
+        let connection = self.0.connection.clone();
         let file_key = key.clone();
         let load = move |io: Io| async move {
             let request = Request::get(&thumbnail.url, "image/*");
             let options = Options {
                 policy: THUMBNAILS_POLICY,
-                request,
+                request: connection.sign(request),
                 timeout: source::API_TIMEOUT,
-                guard: None,
+                guard: connection.guard(),
             };
-            let check = |response: &Response| source::check_media(response, Kind::Image);
+            let check = move |response: &Response| {
+                connection.check_response(response)?;
+                source::check_media(response, Kind::Image)
+            };
             io.cached(&file_key, || io.download(&file_key, options, check)).await
         };
         let file: CachedFile = io.share(&format!("{key}:file"), load).await?;
@@ -502,11 +658,10 @@ impl Source for Gallery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::web::broker::Priority;
     use crate::web::fake::{self, Answer, FakeWeb};
 
     fn reference() -> Reference {
-        parse_url("https://e-hentai.org/g/42/0123456789/").unwrap()
+        parse_url(&E_HENTAI, "https://e-hentai.org/g/42/0123456789/").unwrap()
     }
 
     fn image_urls(gallery: u64, pages: impl IntoIterator<Item = usize>) -> Vec<String> {
@@ -518,7 +673,7 @@ mod tests {
 
     #[test]
     fn only_gallery_addresses_are_taken() {
-        let taken = parse_url("https://e-hentai.org/g/42/ABCDEF1234").unwrap();
+        let taken = parse_url(&E_HENTAI, "https://e-hentai.org/g/42/ABCDEF1234").unwrap();
         assert_eq!(taken.page_url, "https://e-hentai.org/g/42/abcdef1234/");
         for rejected in [
             "http://e-hentai.org/g/42/abcdef1234/",
@@ -529,7 +684,7 @@ mod tests {
             "https://e-hentai.org/g/42/abcdef123/",
             "https://e-hentai.org/s/abcdef1234/42-1",
         ] {
-            assert_eq!(parse_url(rejected), None, "{rejected}");
+            assert_eq!(parse_url(&E_HENTAI, rejected), None, "{rejected}");
         }
     }
 
@@ -595,10 +750,9 @@ mod tests {
     #[test]
     fn images_come_only_from_the_sites_own_servers() {
         let found = |source: &str| {
-            parse_image_page(
-                &format!(r#"<img src="x"><img id="img" src="{source}">"#),
-                "https://e-hentai.org/s/abcdef/42-1",
-            )
+            let html = format!(r#"<img src="x"><img id="img" src="{source}">"#);
+            let url = parse_image_page(&html, "https://e-hentai.org/s/abcdef/42-1").unwrap();
+            is_safe_image(&url, &E_HENTAI).then(|| String::from(url))
         };
         let accepted = "https://a.hath.network:4433/h/1/keystamp=2;fileindex=3/1.jpg";
         assert_eq!(found(accepted).as_deref(), Some(accepted));
@@ -607,6 +761,7 @@ mod tests {
             "http://a.hath.network/1.jpg",
             "https://evil.test/1.jpg",
             "https://user@a.hath.network/1.jpg",
+            "https://s.exhentai.org/1.jpg",
         ] {
             assert_eq!(found(rejected), None, "{rejected}");
         }
@@ -719,6 +874,58 @@ mod tests {
             viewing.thumbnail(0, Priority::Normal).unwrap().result().await.unwrap();
             assert!(viewing.thumbnail(2, Priority::Normal).unwrap().result().await.is_err());
             assert_eq!(fake.urls("a.hath.network").len(), 1);
+        });
+    }
+
+    #[test]
+    fn ex_hentai_needs_an_account_and_says_how_long_its_index_pages_are() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let location = fake.add_ex_hentai_gallery(601, 90);
+            let account = Arc::new(Account::default());
+            let web = fake.web_for("exhentai", account.clone());
+            let kind = |result: Result<Loaded>| result.err().map(|error| error.kind);
+            assert_eq!(kind(web.load(&location, false).await), Some(ErrorKind::SignInRequired));
+            assert_eq!(fake.requests().len(), 0);
+            account.sign_in("43", "abcdef").unwrap();
+            assert_eq!(kind(web.load(&location, false).await), Some(ErrorKind::SignInRequired));
+            assert_eq!(fake.requests().len(), 1);
+
+            account.sign_in("42", "abcdef").unwrap();
+            let loaded = web.load(&location, false).await.unwrap();
+            assert_eq!((loaded.provider, loaded.origin.as_str()), ("exhentai", "ExHentai · 90 pages"));
+            loaded.viewing.thumbnail(39, Priority::Normal).unwrap().result().await.unwrap();
+            loaded.viewing.media(89, Priority::High).result().await.unwrap();
+            let index = |url: &String| url.starts_with(&location);
+            let indexes: Vec<_> = fake.urls("exhentai.org").into_iter().filter(index).collect();
+            assert_eq!(indexes[2..], [format!("{location}?p=2")]);
+            assert_eq!(fake.urls("images.hath.network"), image_urls(601, [90]));
+        });
+    }
+
+    #[test]
+    fn a_gallery_ends_with_the_sign_in_it_was_opened_with() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let location = fake.add_ex_hentai_gallery(602, 3);
+            let account = Arc::new(Account::default());
+            account.sign_in("42", "abcdef").unwrap();
+            let web = fake.web_for("exhentai-session", account.clone());
+            let viewing = web.load(&location, false).await.unwrap().viewing;
+            viewing.media(0, Priority::High).result().await.unwrap();
+            // One that is under way when the user signs out ends too.
+            fake.hold("https://exhentai.org/s/abcdef/602-2");
+            let second = viewing.media(1, Priority::High);
+            fake::settle().await;
+            account.sign_out();
+            fake.let_go("https://exhentai.org/s/abcdef/602-2");
+            assert_eq!(second.result().await.unwrap_err().kind, ErrorKind::SignInRequired);
+            let before = fake.requests().len();
+            for index in 0..3 {
+                let refused = viewing.media(index, Priority::High).result().await.unwrap_err();
+                assert_eq!(refused.kind, ErrorKind::SignInRequired);
+            }
+            assert_eq!(fake.requests().len(), before);
         });
     }
 }

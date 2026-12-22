@@ -277,6 +277,23 @@ T.Popup {
                     onToggled: (checked) => Viewer.settings.includeHidden = checked
                 }
             }
+            Section {
+                title: qsTr("Accounts")
+
+                SettingRow {
+                    last: true
+                    title: Viewer.signedIn ? qsTr("ExHentai · Signed in") : qsTr("ExHentai")
+                    description: qsTr("Opens ExHentai galleries with your E-Hentai forums account.")
+
+                    PrimaryButton {
+                        implicitHeight: 34
+                        horizontalPadding: 12
+                        font.pixelSize: 14
+                        text: Viewer.signedIn ? qsTr("Sign out") : qsTr("Sign in")
+                        onClicked: Viewer.signedIn ? Viewer.signOut() : Ui.signInWanted()
+                    }
+                }
+            }
         }
     }
 

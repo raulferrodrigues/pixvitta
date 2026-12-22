@@ -42,6 +42,10 @@ class Viewer : public QObject
     // Why the last thing asked for didn't work. Empty once dismissed or the
     // next one works.
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    // The error is that the source needs an account. Signing in opens it.
+    Q_PROPERTY(bool signInNeeded READ signInNeeded NOTIFY errorChanged)
+    // There is an account for ExHentai.
+    Q_PROPERTY(bool signedIn READ signedIn NOTIFY signedInChanged)
     // A site refused a request for coming too soon. Nothing is requested any
     // more, so the app has to be quit.
     Q_PROPERTY(bool rateLimited READ rateLimited NOTIFY rateLimitedChanged)
@@ -77,6 +81,8 @@ public:
     int count() const { return int(pv_collection_count(m_collection.get())); }
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
+    bool signInNeeded() const { return m_signInNeeded; }
+    bool signedIn() const { return pv_library_signed_in(m_library); }
     bool rateLimited() const { return pv_library_rate_limited(m_library); }
     int index() const { return m_index; }
     void setIndex(int index);
@@ -93,6 +99,11 @@ public:
     Q_INVOKABLE void openAddress(const QString &address);
     // The open collection's page, in the browser.
     Q_INVOKABLE void openOrigin() const;
+    // Where the account for ExHentai is, in the browser.
+    Q_INVOKABLE void openForums() const;
+    // Takes the values of two cookies of the forums. False if they can't be.
+    Q_INVOKABLE bool signIn(const QString &memberId, const QString &passHash);
+    Q_INVOKABLE void signOut();
     Q_INVOKABLE void openUrl(const QUrl &url) { open(QFile::encodeName(url.toLocalFile())); }
     // Where to look for another folder: next to the open or the last one.
     Q_INVOKABLE QUrl folderToBrowse() const;
@@ -121,6 +132,7 @@ signals:
     void loadingChanged();
     void errorChanged();
     void rateLimitedChanged();
+    void signedInChanged();
     void currentChanged();
     void recentsChanged();
 
@@ -145,7 +157,7 @@ private:
     int stepped(int by) const;
     void step(int by);
     void setLoading(bool loading);
-    void setError(const QString &error);
+    void setError(const QString &error, bool signInNeeded = false);
     void save();
 
     pv_library *m_library;
@@ -163,6 +175,9 @@ private:
     std::shared_ptr<Fetch> m_copied;
     bool m_loading = false;
     QString m_error;
+    bool m_signInNeeded = false;
+    // What needs the account. Empty for the open collection.
+    QByteArray m_refused;
     // Groups changes made close together, such as a drag on the volume.
     QTimer m_saveTimer;
     QThreadPool m_pool;

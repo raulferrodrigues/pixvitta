@@ -26,21 +26,21 @@ Rectangle {
     Item {
         id: row
         anchors.fill: parent
-        implicitWidth: 40 + label.implicitWidth + 12 + 44
+        implicitWidth: 40 + label.implicitWidth + 12 + (signIn.visible ? signIn.width + 8 : 0) + 44
 
         Icon {
             x: 14
             anchors.verticalCenter: parent.verticalCenter
             glyph: Icons.alert
             size: 18
-            color: "#fca5a5"
+            color: Theme.alert
         }
         Text {
             id: label
             anchors {
                 left: parent.left
                 leftMargin: 40
-                right: dismiss.left
+                right: signIn.visible ? signIn.left : dismiss.left
                 rightMargin: 8
                 verticalCenter: parent.verticalCenter
             }
@@ -49,6 +49,20 @@ Rectangle {
             color: Theme.text
             font.pixelSize: 14
             wrapMode: Text.Wrap
+        }
+        PrimaryButton {
+            id: signIn
+            anchors {
+                right: dismiss.left
+                rightMargin: 8
+                verticalCenter: parent.verticalCenter
+            }
+            visible: Viewer.signInNeeded
+            implicitHeight: 28
+            horizontalPadding: 10
+            font.pixelSize: 13
+            text: qsTr("Sign in")
+            onClicked: Ui.signInWanted()
         }
         IconButton {
             id: dismiss

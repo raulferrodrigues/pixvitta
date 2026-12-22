@@ -1,10 +1,11 @@
 //! What a provider gives for an address: the items there, and how to get
 //! each one's file when it is wanted.
 
+use super::account::Account;
 use super::acquire::{Acquisitions, Io};
 use super::broker::{Broker, Policy, Priority};
 use super::cache::{Cache, CachedFile};
-use super::e_hentai::EHentai;
+use super::e_hentai::{self, EHentai};
 use super::four_chan::FourChan;
 use super::nhentai::NHentai;
 use super::transport::{Request, Response};
@@ -14,6 +15,7 @@ use crate::sniff::Kind;
 use futures_util::future::LocalBoxFuture;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use url::Url;
 
@@ -69,10 +71,11 @@ pub struct Web {
 }
 
 impl Web {
-    pub fn new(broker: Broker, cache: Cache) -> Web {
+    pub fn new(broker: Broker, cache: Cache, account: Arc<Account>) -> Web {
         let acquisitions = Acquisitions::new(broker.clone(), Rc::new(cache));
         let providers: Vec<Box<dyn Provider>> = vec![
-            Box::new(EHentai::new(broker.clone(), acquisitions.clone())),
+            Box::new(EHentai::new(&e_hentai::E_HENTAI, account.clone(), broker.clone(), acquisitions.clone())),
+            Box::new(EHentai::new(&e_hentai::EX_HENTAI, account, broker.clone(), acquisitions.clone())),
             Box::new(FourChan::new(broker.clone(), acquisitions.clone())),
             Box::new(NHentai::new(broker.clone(), acquisitions)),
         ];

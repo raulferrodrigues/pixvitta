@@ -42,7 +42,7 @@ Column {
     }
     Text {
         width: parent.width
-        text: qsTr("Supports 4chan thread, E-Hentai, and nhentai gallery URLs.")
+        text: qsTr("Supports 4chan thread, E-Hentai, ExHentai, and nhentai gallery URLs.")
         color: Theme.recentPath
         font.pixelSize: 12
         wrapMode: Text.Wrap

@@ -12,6 +12,8 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer))
     private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView())
 
+    private var signInWindow: SignInWindow?
+
     init(viewer: Viewer, player: Player) {
         self.viewer = viewer
         self.player = player
@@ -46,6 +48,12 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
             if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
         }
         window.beginSheet(SmallWindow(title: "Open from the Web", content: sheet))
+    }
+
+    /// Shows the window to sign in to ExHentai with, or the one already open.
+    @objc func signIn() {
+        if signInWindow?.isVisible != true { signInWindow = SignInWindow(viewer: viewer) }
+        signInWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc func openOrigin() { viewer.openOrigin() }

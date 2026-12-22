@@ -13,9 +13,11 @@
 //! - `acquire` shares the work for one resource among everyone who wants it,
 //!   and drops it when nobody does.
 //! - `viewing` keeps what is on screen, and what is likely to be next, coming.
+//! - `account` holds the sign-in that ExHentai needs.
 //! - `four_chan`, `e_hentai` and `nhentai` know the sites.
 //! - `service` runs the thread, for the ones that are not on it.
 
+pub mod account;
 pub mod acquire;
 pub mod broker;
 pub mod cache;
@@ -49,6 +51,9 @@ pub enum ErrorKind {
     Unavailable,
     InvalidResponse,
     NoMedia,
+    /// The site is only for people with an account, and nobody is signed in
+    /// or the site didn't take the account.
+    SignInRequired,
     /// Nobody wants the result any more.
     Cancelled,
     /// A site refused a request for coming too soon. Nothing is sent again

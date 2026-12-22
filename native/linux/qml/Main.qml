@@ -24,6 +24,7 @@ Window {
             folderDialog.open()
         }
         function onWebWanted() { webDialog.open() }
+        function onSignInWanted() { signInDialog.open() }
         function onSettingsWanted(page) { settingsDialog.show(page) }
         function onMenuWanted(mediaId, isVideo, item) {
             // Nothing is in it yet for a video from the web.
@@ -161,7 +162,7 @@ Window {
 
         ErrorNotice {
             // The dialog says it itself.
-            wanted: !webDialog.visible
+            wanted: !webDialog.visible && !signInDialog.visible
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 bottom: parent.bottom
@@ -175,6 +176,8 @@ Window {
     SettingsDialog { id: settingsDialog }
 
     WebDialog { id: webDialog }
+
+    SignInDialog { id: signInDialog }
 
     RateLimitDialog {}
 
