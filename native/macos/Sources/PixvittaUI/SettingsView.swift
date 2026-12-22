@@ -89,7 +89,7 @@ struct ShortcutsView: View {
 
     private static let columns: [[Group]] = [
         [
-            Group(title: "Navigation", rows: [("Previous or next file", "←  →"), ("Open folder", "⌘O"),
+            Group(title: "Navigation", rows: [("Previous or next file", "←  →, Swipe"), ("Open folder", "⌘O"),
                                               ("Refresh folder", "⌘R"),
                                               ("Download from the web", "⌘S, 0 on the keypad")]),
             Group(title: "Viewing", rows: [

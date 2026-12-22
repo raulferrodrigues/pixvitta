@@ -421,15 +421,33 @@ final class Stage: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard !continuous, !viewer.currentIsVideo else { return }
+        guard !continuous else { return }
+        let zooms = event.isZoom
+        if !zooms, viewer.currentIsVideo || !picture.zoomed { return stepBySwiping(event) }
+        guard !viewer.currentIsVideo else { return }
         let point = picture.convert(event.locationInWindow, from: nil)
         let precise = event.hasPreciseScrollingDeltas
-        if event.isZoom {
+        if zooms {
             picture.zoom(by: event.zoomFactor, at: point)
-        } else if picture.zoomed {
+        } else {
             // A wheel notch pans 120 points, as in the other apps.
             let unit = precise ? 1.0 : 120
             picture.pan(by: CGSize(width: event.scrollingDeltaX * unit, height: event.scrollingDeltaY * unit))
+        }
+    }
+
+    /// Two fingers moved sideways go to the next file or the previous one, as
+    /// between the pages of a browser, if the system's setting for that is on.
+    /// It says when a swipe went far enough, and which way fingers move pages.
+    private func stepBySwiping(_ event: NSEvent) {
+        guard event.phase == .began || event.phase == .changed, NSEvent.isSwipeTrackingFromScrollEventsEnabled,
+              abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return }
+        let (left, right) = (viewer.canStep(-1), viewer.canStep(1))
+        event.trackSwipeEvent(dampenAmountThresholdMin: right ? -1 : 0, max: left ? 1 : 0) {
+            [weak viewer] amount, phase, _, _ in
+            // Reported once, as the fingers are lifted.
+            guard phase == .ended, amount != 0 else { return }
+            MainActor.assumeIsolated { viewer?.step(amount < 0 ? 1 : -1) }
         }
     }
 
