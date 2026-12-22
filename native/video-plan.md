@@ -250,9 +250,11 @@ supported (Ubuntu 24.04), as is usual. The .deb then depends on `libva2`,
 5. macOS: the same libraries with VideoToolbox, CoreText for libass instead
    of fontconfig, and CoreAudio. No DRM, VA-API, PulseAudio, ALSA or
    fontconfig.
-6. Player parity: seek, time, volume, mute, loop, autoplay, J/K/L and
-   "native or smaller" sizing, drawn by the app from state the core
-   reports.
+6. Player parity, drawn by the app from state the core reports. **Done on
+   Linux:** seek, time, volume, mute and J/K/L. Left: "native or smaller"
+   sizing (libmpv scales a small video up to the window), and loop and
+   autoplay, which are settings in the Electron app and wait for settings
+   here; a video always loops and starts by itself for now.
 
 ## Not yet seen working
 

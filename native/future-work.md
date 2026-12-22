@@ -14,17 +14,6 @@ Image work is deferred: video and the app come first, and nothing under
 
 ## Folder scan
 
-### A file with a media extension of the wrong kind fails to open
-
-The scan trusts a recognised extension without reading the file, so a
-`.gif` that is really an MP4 is listed as an image and the decoder refuses
-it.
-
-Proposed direction: when an image fails to decode as unsupported, look at
-its content again and treat it as a video if it is one. That needs either a
-C API call that returns a file's kind by content, or the scan correcting
-its entry.
-
 ### Some audio files are listed as videos
 
 `.ogg` is trusted as video by extension, as in the Electron app, so an
@@ -47,19 +36,6 @@ the native app.
 
 The plan puts the item sizes for continuous scroll in the core, with tests,
 next to fitting, zoom and pan.
-
-### Pinch does not zoom on Linux
-
-Ctrl and the wheel, Ctrl+= and Ctrl+-, and dragging work as in the Electron
-app, except that a wheel turn zooms the same however the device splits it
-into events. A touchpad pinch does nothing: Chromium turns one into Ctrl
-and the wheel, while Qt delivers it as a pinch gesture, which the app
-ignores.
-
-Proposed direction: a `PinchHandler` with no target, passing each change in
-scale to `pv_view_zoom_by` around its centroid. Its per-change signal needs
-Qt 6.5 or newer; with 6.4, track the ratio of `activeScale` between
-updates.
 
 ## Video
 
@@ -202,7 +178,3 @@ when the user zooms in. The C API has no way to ask for a smaller size yet.
 The scan only lists them by extension: TIFF because camera RAW files start
 the same way, ICO because its four-byte header is too weak to trust. A
 mislabelled or extensionless one is skipped.
-
-### No HEIC file has been opened in the running app
-
-The decode is covered by the corpus through the same C API call.

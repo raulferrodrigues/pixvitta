@@ -18,8 +18,8 @@
 # [[scan]] fields:
 #   file              path under samples/; all are in scan/, the folder
 #                     that is listed
-#   kind              "image" or "video" as the scan lists it, or "none" if
-#                     it must not be listed
+#   kind              "image" or "video" as pv_folder_kind reports it, or
+#                     "none" if it must not be listed
 #   note              as for [[sample]]
 
 # JPEG
@@ -396,7 +396,22 @@ kind = "video"
 [[scan]]
 file = "scan/text.gif"
 kind = "image"
-note = "text, listed by its extension without being read; it fails to open"
+note = "text, listed by its extension; its content says nothing, so it stays an image and fails to open"
+
+[[scan]]
+file = "scan/clip.gif"
+kind = "video"
+note = "an MP4 named .gif: listed by its extension, then its content wins"
+
+[[scan]]
+file = "scan/still.mp4"
+kind = "image"
+note = "a PNG named .mp4"
+
+[[scan]]
+file = "scan/sequence.mp4"
+kind = "video"
+note = "an AVIF sequence with a still and a video track keeps the video player"
 
 [[scan]]
 file = "scan/tiff"

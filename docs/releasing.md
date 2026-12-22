@@ -1,9 +1,13 @@
 # Releasing and Versioning
 
-Pushes to `main` publish normal Pixvitta Linux releases on the `latest` update
+Pushes to `main` publish normal Pixvitta releases on the `latest` update
 channel, and pushes to `dev` publish Pixvitta Nightly prereleases on the
 `nightly` channel. Both release types contain the AppImage, Debian package, and
 update metadata.
+
+Stable releases also get an Apple Silicon DMG, added by the **macOS** job once
+the Linux job has published the release. It is ad-hoc signed, not notarized, so
+it has no update metadata and does not update itself.
 
 ## Versioning
 
@@ -66,7 +70,7 @@ How it works:
 | `pnpm dist:linux:nightly` | Build Nightly-channel AppImage and Debian packages |
 | `pnpm dist:deb` | Build only the Debian package |
 | `pnpm dist:deb:nightly` | Build only the Pixvitta Nightly Debian package |
-| `pnpm dist:mac` | Build unsigned macOS DMG and ZIP artifacts |
+| `pnpm dist:mac` | Build ad-hoc signed macOS DMG and ZIP artifacts |
 
 Build artifacts are written to `release/`. Linux icon generation requires
 ImageMagick (`magick` or `convert`), and platform packages should be built on

@@ -15,14 +15,20 @@ Commit the work, bring the branch up to date with its base (`origin/dev`, or `or
 
 Do exactly two rounds. In each one:
 
-1. Start a reviewer with `delegate_task`. Call `orchestrator_capabilities` first if you have not yet in this thread.
+1. Pick the reviewer that fits the change from the table below, and start it with `delegate_task`. Call `orchestrator_capabilities` first if you have not yet in this thread.
    - `role: "review"`
-   - `target: { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", options: { effort: "high" } }`
+   - `target`: the one in the reviewer's row
    - A `task` that stands on its own: the branch, its base, what the change is for, and to read `AGENTS.md` and review `git diff <base>...HEAD` for bugs and broken rules. It reports findings, most severe first, and changes no files.
 2. End your turn. The reviewer's result wakes you.
 3. Fix each real finding and commit. If a finding is wrong, skip it and note why.
 
-The second round is a new `delegate_task`, never a message to the first reviewer.
+The second round is a new `delegate_task`, never a message to the first reviewer. Pick its reviewer again; it can be the same model or another one.
+
+| Reviewer | Pick it for | `target` |
+| --- | --- | --- |
+| Gemini Neon | Performance work, and simple, low-risk changes. It is the cheaper choice. | `{ providerInstanceId: "antigravity", model: "gemini-4-neon", options: { thought_level: "high" } }` |
+| Claude Opus 5.6 | Any kind of change. It is the best of the three in every domain, and usually the model that did the work. | `{ providerInstanceId: "claudeAgent", model: "claude-opus-5-6", options: { effort: "high" } }` |
+| GPT-6.3 Astra | Difficult, dangerous, or finicky work. It is extremely thorough. | `{ providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "high" } }` |
 
 ## 3. Open the PR
 

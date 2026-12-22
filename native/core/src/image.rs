@@ -48,7 +48,7 @@ pub fn decode(path: &Path) -> Result<Decoded, DecodeError> {
         file.read_to_end(&mut data).map(|_| data).map_err(|_| DecodeError::Io)
     };
     match format {
-        Some(Format::Heif) => {
+        Some(Format::Heif | Format::HeifSequence) => {
             let (picture, icc) = crate::heif::decode(&read_all(file)?)?;
             let srgb = icc.and_then(|icc| srgb_transform(&icc));
             Ok(finish(picture, Orientation::NoTransforms, srgb.as_deref()))

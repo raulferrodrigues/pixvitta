@@ -12,6 +12,8 @@
 
 #include <utility>
 
+namespace Pixvitta {
+
 // Shared by the item and the decode job in flight, so the core's animation
 // lives until both are done with it. One job runs at a time.
 struct ImageItem::Playback
@@ -203,12 +205,17 @@ void ImageItem::zoomOut()
 
 void ImageItem::wheelZoom(qreal notches, qreal x, qreal y)
 {
-    setZoom(pv_view_zoom_by(contentSize(), {width(), height()}, m_zoom, pv_view_wheel_zoom_factor(notches), x, y));
+    zoomBy(pv_view_wheel_zoom_factor(notches), x, y);
 }
 
 void ImageItem::touchpadZoom(qreal pixels, qreal x, qreal y)
 {
-    setZoom(pv_view_zoom_by(contentSize(), {width(), height()}, m_zoom, pv_view_touchpad_zoom_factor(pixels), x, y));
+    zoomBy(pv_view_touchpad_zoom_factor(pixels), x, y);
+}
+
+void ImageItem::zoomBy(qreal factor, qreal x, qreal y)
+{
+    setZoom(pv_view_zoom_by(contentSize(), {width(), height()}, m_zoom, factor, x, y));
 }
 
 void ImageItem::panBy(qreal dx, qreal dy)
@@ -227,3 +234,5 @@ void ImageItem::dragBy(qreal dx, qreal dy)
     const pv_zoom start = {m_zoom.scale, m_dragStart.pan_x, m_dragStart.pan_y};
     setZoom(pv_view_pan_by(contentSize(), {width(), height()}, start, dx, dy));
 }
+
+} // namespace Pixvitta

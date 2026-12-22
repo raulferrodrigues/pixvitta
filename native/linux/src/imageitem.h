@@ -9,6 +9,9 @@
 
 #include <memory>
 
+// The statically linked libheif has its own global ImageItem.
+namespace Pixvitta {
+
 // A QML item that shows an image from the core, fitted to the item, and
 // plays it if it is animated. Frames are decoded on a worker thread, one
 // ahead of the one on screen; each is shown for as long as the core says.
@@ -38,6 +41,8 @@ public:
     // `notches`, or a touchpad scroll of `pixels`; positive zooms in.
     Q_INVOKABLE void wheelZoom(qreal notches, qreal x, qreal y);
     Q_INVOKABLE void touchpadZoom(qreal pixels, qreal x, qreal y);
+    // Zoom by a scale factor around (x, y), as for a pinch.
+    Q_INVOKABLE void zoomBy(qreal factor, qreal x, qreal y);
     Q_INVOKABLE void panBy(qreal dx, qreal dy);
     // A drag pans by how far the pointer has moved since it started, so the
     // content stays at its edge until the pointer comes back past it.
@@ -74,3 +79,5 @@ private:
     pv_zoom m_zoom = {1, 0, 0};
     pv_zoom m_dragStart = {1, 0, 0};
 };
+
+} // namespace Pixvitta
