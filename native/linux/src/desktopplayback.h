@@ -13,8 +13,9 @@
 #include <QtQml/qqmlregistration.h>
 
 // Tells the desktop about the video that plays. While it does, the screen
-// stays on, unless the window is minimized. From when it first plays until it is gone, media keys and the
-// desktop's own player controls work on it, through MPRIS
+// stays on, unless the window is minimized. From when it is first heard until
+// it is gone, media keys and the desktop's own player controls work on it,
+// through MPRIS
 // (https://specifications.freedesktop.org/mpris-spec/latest/).
 //
 // Without a session bus it does nothing.

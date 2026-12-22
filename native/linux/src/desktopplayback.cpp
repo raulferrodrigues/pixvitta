@@ -12,7 +12,8 @@
 namespace {
 
 const QString path = QStringLiteral("/org/mpris/MediaPlayer2");
-// Shorter ones are clips that loop, and don't take over from the music.
+// Shorter ones are clips that loop. Like those without sound, they don't take
+// the media keys from the music.
 constexpr double shortest = 5;
 
 qlonglong microseconds(double seconds)
@@ -85,6 +86,8 @@ void DesktopPlayback::setPlayer(VideoItem *player)
         connect(player, &VideoItem::pausedChanged, this, &DesktopPlayback::update);
         connect(player, &VideoItem::failedChanged, this, &DesktopPlayback::update);
         connect(player, &VideoItem::playbackChanged, this, &DesktopPlayback::update);
+        connect(player, &VideoItem::mutedChanged, this, &DesktopPlayback::update);
+        connect(player, &VideoItem::volumeChanged, this, &DesktopPlayback::update);
     }
     update();
     emit playerChanged();
@@ -117,11 +120,12 @@ void DesktopPlayback::update()
     if (!m_offered) {
         m_told = position;
         m_sinceTold.start();
-        setOffered(playing && duration >= shortest);
+        setOffered(playing && duration >= shortest && m_player->hasSound() && !m_player->muted()
+                   && m_player->volume() > 0);
         return;
     }
     // While the next video of a collection starts it has no duration yet.
-    if (!there || (duration > 0 && duration < shortest)) {
+    if (!there || (duration > 0 && (duration < shortest || !m_player->hasSound()))) {
         setOffered(false);
         return;
     }

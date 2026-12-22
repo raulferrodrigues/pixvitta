@@ -52,6 +52,8 @@ public:
     bool failed() const { return m_failed; }
     double position() const { return m_position; }
     double duration() const { return m_duration; }
+    // Whether it has any, muted or not. Changes with the duration.
+    bool hasSound() const { return m_hasSound; }
     double volume() const { return m_volume; }
     void setVolume(double volume);
     bool muted() const { return m_muted; }
@@ -100,6 +102,7 @@ private:
     bool m_failed = false;
     double m_position = 0;
     double m_duration = 0;
+    bool m_hasSound = false;
     double m_volume = 1;
     bool m_muted = false;
 };

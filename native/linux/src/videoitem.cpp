@@ -135,6 +135,7 @@ void VideoItem::updatePlayback()
     if (playback.position != m_position || playback.duration != m_duration) {
         m_position = playback.position;
         m_duration = playback.duration;
+        m_hasSound = playback.has_sound;
         emit playbackChanged();
     }
 }
