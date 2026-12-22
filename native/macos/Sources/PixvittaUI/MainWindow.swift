@@ -14,8 +14,9 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
     private let sidebar: NSSplitViewItem
     private let inspector: NSSplitViewItem
     private var controlsShown = true
-    /// What the widths of the sides are for.
-    private var sidesScale: Double
+    /// What the widths of the filmstrip and the sources are for.
+    private var stripScale: Double
+    private var sourcesScale: Double
     private var downloadsPopover: NSPopover?
     /// What the stage asked for last.
     private var controlsWanted = true
@@ -24,7 +25,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         self.viewer = viewer
         self.commands = commands
         self.updates = updates
-        sidesScale = viewer.interfaceScale
+        stripScale = max(1, viewer.interfaceScale)
+        sourcesScale = viewer.interfaceScale
         stage = Stage(viewer: viewer, player: player, updates: updates)
         let strip = NSViewController()
         strip.view = Filmstrip(viewer: viewer, axis: .vertical)
@@ -47,7 +49,10 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         let content = NSViewController()
         content.view = stage
         split.addSplitViewItem(sidebar)
-        split.addSplitViewItem(NSSplitViewItem(viewController: content))
+        let middle = NSSplitViewItem(viewController: content)
+        // What the sides leave of the smallest window.
+        middle.minimumThickness = 80
+        split.addSplitViewItem(middle)
         split.addSplitViewItem(inspector)
         contentViewController = split
         setContentSize(CGSize(width: 1180, height: 760))
@@ -71,20 +76,28 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         initialFirstResponder = stage
         makeFirstResponder(stage)
         autoupdate(self) { $0.followViewer() }
-        autoupdate(self) { $0.followInterfaceZoom() }
     }
 
-    /// The sides grow and shrink with what is in them.
+    /// The sides grow and shrink with what is in them, once they are open. They
+    /// never need more than the smallest window has.
     private func followInterfaceZoom() {
         let scale = viewer.interfaceScale
-        let width = sidebar.viewController.view.frame.width * scale / sidesScale
-        // Room for the window's buttons and the filmstrip's.
-        sidebar.minimumThickness = max(168, 168 * scale)
-        sidebar.maximumThickness = max(320, 320 * scale)
-        inspector.minimumThickness = 240 * scale
+        // Room for the window's buttons and the filmstrip's, at any size.
+        let stripScale = max(1, scale)
+        let strip = sidebar.viewController.view.frame.width * stripScale / self.stripScale
+        let sources = inspector.viewController.view.frame.width * scale / sourcesScale
+        sidebar.minimumThickness = min(168 * stripScale, 250)
+        sidebar.maximumThickness = 320 * stripScale
+        inspector.minimumThickness = min(240 * scale, 300)
         inspector.maximumThickness = 380 * scale
-        if scale != sidesScale, !sidebar.isCollapsed { split.splitView.setPosition(width, ofDividerAt: 0) }
-        sidesScale = scale
+        if stripScale != self.stripScale, !sidebar.isCollapsed {
+            split.splitView.setPosition(strip, ofDividerAt: 0)
+            self.stripScale = stripScale
+        }
+        if scale != sourcesScale, !inspector.isCollapsed {
+            split.splitView.setPosition(split.splitView.bounds.width - sources, ofDividerAt: 1)
+            sourcesScale = scale
+        }
     }
 
     private func followViewer() {
@@ -102,6 +115,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         if sidebar.isCollapsed != collapsed { sidebar.isCollapsed = collapsed }
         let withoutSources = !(viewer.sourcesVisible && viewer.collection != nil)
         if inspector.isCollapsed != withoutSources { inspector.isCollapsed = withoutSources }
+        followInterfaceZoom()
         if let item = toolbarItem(.sources) {
             let sources = viewer.collection?.sources ?? []
             let failed = sources.filter(\.failed).count
