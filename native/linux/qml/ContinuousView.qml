@@ -70,6 +70,18 @@ Item {
         }
     }
 
+    // The rest would be laid out around the file at the top, which can push a
+    // video further down off the screen.
+    Connections {
+        target: Ui
+        function onFullscreenChanged() {
+            if (!Viewer.currentIsVideo)
+                return
+            scroll.stop()
+            layout.goTo(layout.current)
+        }
+    }
+
     ScrollArea {
         id: scroll
         anchors.fill: parent
