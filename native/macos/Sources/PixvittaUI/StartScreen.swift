@@ -76,7 +76,7 @@ private struct StartGlow: View {
             light(.accentColor.opacity(0.14), from: .top)
             light(.purple.opacity(0.08), from: .bottom)
         }
-        .ignoresSafeArea()
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
