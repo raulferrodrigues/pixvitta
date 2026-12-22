@@ -17,6 +17,7 @@ Item {
 
     // Plays a video that is on screen.
     function play(index) {
+        scroll.stop()
         layout.lookAt(index)
         Ui.player.paused = false
     }
