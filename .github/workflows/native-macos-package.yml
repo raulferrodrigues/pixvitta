@@ -87,12 +87,18 @@ jobs:
       - name: Build
         env:
           PIXVITTA_VERSION: ${{ inputs.version }}
+        run: native/macos/package.sh
+
+      # This and the next by themselves, so that nothing the build runs gets to
+      # see the password or the key.
+      - name: Notarize
+        env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: native/macos/package.sh
+        run: |
+          if [ -n "$PIXVITTA_IDENTITY" ] && [ -n "$APPLE_ID" ]; then native/macos/notarize.sh; fi
 
-      # By itself, so that nothing the build runs gets to see the key.
       - name: Sign it as an update
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
