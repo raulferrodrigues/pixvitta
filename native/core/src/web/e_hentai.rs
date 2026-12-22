@@ -198,9 +198,17 @@ impl Connection {
         self.access.as_ref().map(Access::guard)
     }
 
-    fn check_response(&self, response: &Response) -> Result<()> {
+    /// For the site's own pages, which can also renew the account's cookie.
+    /// Images come from other people's servers.
+    fn check_page(&self, response: &Response) -> Result<()> {
         if let Some(access) = &self.access {
             access.note(response);
+        }
+        self.check_response(response)
+    }
+
+    fn check_response(&self, response: &Response) -> Result<()> {
+        if self.access.is_some() {
             // Without an account that may come in, it sends people elsewhere.
             if matches!(response.status, 300..=399 | 401 | 403) {
                 return Err(self.refused());
@@ -279,7 +287,7 @@ async fn read_index(
     reference: &Reference,
     response: Response,
 ) -> Result<BTreeMap<usize, ImagePage>> {
-    connection.check_response(&response)?;
+    connection.check_page(&response)?;
     let pages = parse_index(&response.text().await?, reference);
     match pages.is_empty() {
         true => Err(connection.empty("the index page has no image pages")),
@@ -303,7 +311,7 @@ async fn fetch_metadata(broker: &Broker, connection: &Connection, reference: &Re
         if response.status == 503 {
             return Err(Error::new(ErrorKind::RateLimited, "the site asked for fewer requests"));
         }
-        connection.check_response(&response)?;
+        connection.check_page(&response)?;
         let payload = serde_json::from_slice(&response.bytes().await?);
         parse_metadata(&reference, &payload.map_err(|_| connection.empty("the answer was not JSON"))?)
     };
@@ -564,7 +572,7 @@ impl Gallery {
             let (check, page_url, answering) = (self.check_limit(), page.url.clone(), connection.clone());
             let handle = move |response: Response| async move {
                 check(&response)?;
-                answering.check_response(&response)?;
+                answering.check_page(&response)?;
                 let url = parse_image_page(&response.text().await?, &page_url)
                     .ok_or_else(|| answering.empty("the image page has no image"))?;
                 match is_safe_image(&url, answering.site) {
@@ -900,6 +908,30 @@ mod tests {
             let indexes: Vec<_> = fake.urls("exhentai.org").into_iter().filter(index).collect();
             assert_eq!(indexes[2..], [format!("{location}?p=2")]);
             assert_eq!(fake.urls("images.hath.network"), image_urls(601, [90]));
+        });
+    }
+
+    #[test]
+    fn only_the_sites_own_pages_renew_the_accounts_cookie() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let location = fake.add_ex_hentai_gallery(603, 2);
+            fake.answer("https://images.hath.network/603/1.png", |_| {
+                let mut answer = Answer::new(200, "image/png", "image");
+                answer.headers.push(("set-cookie".into(), "igneous=other; path=/".into()));
+                answer
+            });
+            let account = Arc::new(Account::default());
+            account.sign_in("42", "abcdef").unwrap();
+            let web = fake.web_for("exhentai-cookie", account.clone());
+            let viewing = web.load(&location, false).await.unwrap().viewing;
+            for index in 0..2 {
+                viewing.media(index, Priority::High).result().await.unwrap();
+            }
+            let requests = fake.requests();
+            let page = requests.iter().find(|request| request.url.ends_with("/603-2")).unwrap();
+            let cookie = page.headers.iter().find(|header| header.0 == "cookie").unwrap();
+            assert!(cookie.1.ends_with("; igneous=0123ab"), "{}", cookie.1);
         });
     }
 
