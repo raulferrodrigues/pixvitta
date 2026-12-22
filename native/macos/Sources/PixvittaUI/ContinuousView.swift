@@ -31,6 +31,11 @@ final class ContinuousView: NSScrollView {
             }
         }
     }
+    /// Whether the videos that aren't the current one say that a click plays
+    /// them.
+    var playable = true {
+        didSet { if playable != oldValue { updateRows() } }
+    }
     var mediaSize = MediaSize.nativeOrSmaller {
         didSet { if mediaSize != oldValue { keepingPlace {} } }
     }
@@ -46,6 +51,7 @@ final class ContinuousView: NSScrollView {
     private var places: OpaquePointer
     private var part = 1.0
     private var rows: [Int: PictureView] = [:]
+    private var playMarks: [Int: NSView] = [:]
     /// For when the collection is loaded again.
     private var sizes: [MediaItem: CGSize] = [:]
     /// The current file was gone to, and stays at the top of the view.
@@ -78,6 +84,8 @@ final class ContinuousView: NSScrollView {
         guard collection !== self.collection else { return go(to: index) }
         for row in rows.values { remove(row) }
         rows = [:]
+        for mark in playMarks.values { mark.removeFromSuperview() }
+        playMarks = [:]
         self.collection = collection
         pv_scroll_release(places)
         places = pv_scroll_create(collection?.handle)
@@ -103,6 +111,16 @@ final class ContinuousView: NSScrollView {
         pinned = true
         scroll(toY: rect(of: index).minY - Self.gap)
         updateRows()
+        onMove?()
+    }
+
+    /// Makes a file on screen the current one without moving.
+    func look(at index: Int) {
+        guard index != current else { return }
+        current = index
+        pinned = false
+        updateRows()
+        onCurrentChange?(index)
         onMove?()
     }
 
@@ -220,6 +238,30 @@ final class ContinuousView: NSScrollView {
             row.frame = rect(of: index)
         }
         video?.frame = rect(of: current)
+        updatePlayMarks()
+    }
+
+    private func updatePlayMarks() {
+        let videos = rows.filter { index, row in
+            playable && index != current && row.source?.isVideo == true && row.status == .ready
+        }
+        for (index, mark) in playMarks where videos[index] == nil {
+            mark.removeFromSuperview()
+            playMarks[index] = nil
+        }
+        for index in videos.keys {
+            let mark = playMarks[index] ?? addPlayMark(index)
+            let (place, side) = (rect(of: index), 56.0)
+            mark.frame = CGRect(x: place.midX - side / 2, y: place.midY - side / 2, width: side, height: side)
+        }
+    }
+
+    private func addPlayMark(_ index: Int) -> NSView {
+        let mark = Overlay(PlayMark(), takesMouse: false)
+        mark.setShown(true)
+        column.addSubview(mark, positioned: .above, relativeTo: nil)
+        playMarks[index] = mark
+        return mark
     }
 
     private func addRow(_ index: Int) -> PictureView {
@@ -242,6 +284,7 @@ final class ContinuousView: NSScrollView {
 
     private func rowChanged(_ row: PictureView, _ index: Int) {
         if row.status == .ready { row.layer?.backgroundColor = nil }
+        updatePlayMarks()
         guard let file = row.source?.file else { return }
         if row.status == .failed, !row.subviews.contains(where: { $0 is FailureLabel }) {
             row.addSubview(FailureLabel(file: file, in: row.bounds))

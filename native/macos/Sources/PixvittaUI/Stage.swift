@@ -61,6 +61,8 @@ final class Stage: NSView {
     private var busy = false
     private var shownFile: MediaItem?
     private var shownCollection: Collection?
+    /// The video to play as soon as it is the current one.
+    private var playing: MediaItem?
     /// The mouse went down here, and hasn't moved or been let go since.
     private var pressed: CGPoint?
     private var panning = false
@@ -110,6 +112,9 @@ final class Stage: NSView {
     private var immersive: Bool { viewer.settings.arrangement == .immersive }
     private var trayShown: Bool { immersive && viewer.filmstripVisible && viewer.count > 0 }
 
+    /// The window went into full screen, or left it.
+    func fullScreenChanged(to fullScreen: Bool) { controls.fullScreen = fullScreen }
+
     // MARK: Following the viewer
 
     private func update() {
@@ -123,6 +128,7 @@ final class Stage: NSView {
         picture.isHidden = continuous
         column.isHidden = !continuous
         column.mediaSize = settings.size
+        column.playable = settings.video_controls
         column.show(continuous ? viewer.collection : nil, at: viewer.index)
         placeVideo()
 
@@ -135,7 +141,8 @@ final class Stage: NSView {
         if file != shownFile || reloaded && player.failed {
             shownFile = file
             controls.sourceChanged()
-            player.load(isVideo ? file : nil, paused: !settings.video_autoplay)
+            player.load(isVideo ? file : nil, paused: !settings.video_autoplay && file != playing)
+            playing = nil
             wake()
             flashName()
         }
@@ -146,7 +153,7 @@ final class Stage: NSView {
     }
 
     private func updatePlayer() {
-        _ = (player.size, player.failed, player.paused, controls.scrubbing)
+        _ = (player.size, player.failed, player.paused, controls.scrubbing, controls.focused)
         updateWaiting()
         needsLayout = true
         updateOverlays()
@@ -241,7 +248,7 @@ final class Stage: NSView {
 
     private var videoBarShown: Bool {
         guard viewer.count > 0, viewer.currentIsVideo, !player.failed, viewer.settings.video_controls else { return false }
-        return controls.awake || controls.scrubbing || player.paused || near(convertToWindow(videoBar.frame), within: 0)
+        return controls.awake || controls.scrubbing || controls.focused || player.paused || near(convertToWindow(videoBar.frame), within: 0)
     }
 
     private func convertToWindow(_ rect: CGRect) -> CGRect {
@@ -326,6 +333,8 @@ final class Stage: NSView {
         if continuous { area = area.intersection(convert(column.currentRect, from: column)) }
         let height = 52.0
         let width = min(680, max(0, area.width - 2 * Self.margin))
+        let wide = width > 380
+        if controls.wide != wide { controls.wide = wide }
         videoBar.frame = area.isNull ? .zero
             : CGRect(x: area.midX - width / 2, y: area.maxY - height - Self.margin, width: width, height: height)
     }
@@ -380,9 +389,12 @@ final class Stage: NSView {
         panning = false
         guard pressed != nil else { return }
         pressed = nil
-        guard viewer.currentIsVideo else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        if !continuous || convert(column.currentRect, from: column).contains(point) { togglePlayback() }
+        guard viewer.settings.video_controls else { return }
+        if continuous, let index = column.file(at: column.convert(event.locationInWindow, from: nil)) {
+            guard viewer.collection?.isVideo(at: index) == true else { return }
+            if index != viewer.index { return play(index) }
+        }
+        if viewer.currentIsVideo { togglePlayback() }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -466,6 +478,12 @@ final class Stage: NSView {
         default: return false
         }
         return true
+    }
+
+    /// Plays a video that is on screen in the column, where it is.
+    private func play(_ index: Int) {
+        playing = viewer.collection?.item(at: index)
+        column.look(at: index)
     }
 
     func togglePlayback() {

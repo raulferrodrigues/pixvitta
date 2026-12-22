@@ -154,6 +154,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
     }
 
     func windowWillEnterFullScreen(_ notification: Notification) { showControls(true) }
+    func windowDidEnterFullScreen(_ notification: Notification) { stage.fullScreenChanged(to: true) }
+    func windowDidExitFullScreen(_ notification: Notification) { stage.fullScreenChanged(to: false) }
 
     // MARK: Toolbar
 
