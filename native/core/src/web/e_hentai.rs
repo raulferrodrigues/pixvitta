@@ -1,8 +1,8 @@
 //! E-Hentai and ExHentai galleries: the same site twice, except that ExHentai
-//! is only for people with an account. The API gives the title and the number of pages. An
-//! image takes up to three requests more: the index page it is on, shared by
-//! 20 images, its own page, and the file. `docs/e-hentai-provider.md` has the
-//! site's rules.
+//! is only for people with an account. The API gives the title and the number
+//! of pages. An image takes up to three requests more: the index page it is
+//! on, which others share, its own page, and the file.
+//! `docs/e-hentai-provider.md` has the site's rules.
 
 use super::account::{self, Access, Account};
 use super::acquire::{Acquisitions, Io};
@@ -484,18 +484,19 @@ struct Open {
 struct Gallery(Rc<Open>);
 
 impl Gallery {
-    /// Names what is this site's, or this sign-in's if it needs one.
-    fn namespace(&self) -> String {
-        let site = self.0.connection.site.id;
-        match &self.0.connection.access {
-            Some(access) => format!("{site}:{}", access.name()),
-            None => site.to_string(),
-        }
-    }
-
+    /// Names work on its way, which is this sign-in's if the site needs one.
     fn key(&self, what: &str, number: usize) -> String {
         let Reference { gallery, token, .. } = &self.0.reference;
-        format!("{}:{gallery}:{token}:{what}:{number}", self.namespace())
+        let Connection { site, access } = &self.0.connection;
+        let session = access.as_ref().map(Access::name).unwrap_or_default();
+        format!("{}:{session}:{gallery}:{token}:{what}:{number}", site.id)
+    }
+
+    /// Names a file in the cache, which is this account's if the site needs
+    /// one. Signing in again doesn't load it again.
+    fn file_key(&self, file: &str) -> String {
+        let Connection { site, access } = &self.0.connection;
+        format!("{}:{}:{file}", site.id, access.as_ref().map_or("", Access::account_name))
     }
 
     async fn page(&self, number: usize, io: &Io) -> Result<ImagePage> {
@@ -558,7 +559,7 @@ impl Gallery {
 
     async fn media(self, number: usize, io: Io) -> Result<CachedFile> {
         let page = self.page(number, &io).await?;
-        let key = format!("{}:image:{}:{}:{number}", self.namespace(), self.0.reference.gallery, page.token);
+        let key = self.file_key(&format!("image:{}:{}:{number}", self.0.reference.gallery, page.token));
         let load = || async {
             self.limit()()?;
             let connection = &self.0.connection;
@@ -601,7 +602,7 @@ impl Gallery {
         let thumbnail = page
             .thumbnail
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "the page has no thumbnail"))?;
-        let key = format!("{}:thumbnail:{}", self.namespace(), thumbnail.url);
+        let key = self.file_key(&format!("thumbnail:{}", thumbnail.url));
         let connection = self.0.connection.clone();
         let file_key = key.clone();
         let load = move |io: Io| async move {
@@ -618,7 +619,8 @@ impl Gallery {
             };
             io.cached(&file_key, || io.download(&file_key, options, check)).await
         };
-        let file: CachedFile = io.share(&format!("{key}:file"), load).await?;
+        let session = self.0.connection.access.as_ref().map(Access::name).unwrap_or_default();
+        let file: CachedFile = io.share(&format!("{key}:file:{session}"), load).await?;
         let Some(part) = thumbnail.crop else {
             return Ok(file);
         };
@@ -958,6 +960,11 @@ mod tests {
                 assert_eq!(refused.kind, ErrorKind::SignInRequired);
             }
             assert_eq!(fake.requests().len(), before);
+            // What the same account loaded before is still there.
+            account.sign_in("42", "abcdef").unwrap();
+            let viewing = web.load(&location, false).await.unwrap().viewing;
+            viewing.media(0, Priority::High).result().await.unwrap();
+            assert_eq!(fake.urls("images.hath.network"), image_urls(602, [1]));
         });
     }
 }

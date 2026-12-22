@@ -148,7 +148,12 @@ pub struct Access {
 }
 
 impl Access {
-    /// Tells what one session of one account loaded from what others did.
+    /// Tells what one account loaded from what others did.
+    pub fn account_name(&self) -> &str {
+        &self.member_id
+    }
+
+    /// Tells the work of one session of one account from that of others.
     pub fn name(&self) -> String {
         format!("{}:{}", self.member_id, self.session)
     }
