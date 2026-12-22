@@ -451,6 +451,13 @@ final class Stage: NSView {
         }
     }
 
+    /// Three fingers moved sideways, if the system's setting for swiping
+    /// between pages is on for them.
+    override func swipe(with event: NSEvent) {
+        guard event.deltaX != 0 else { return super.swipe(with: event) }
+        viewer.step(event.deltaX > 0 ? -1 : 1)
+    }
+
     override func magnify(with event: NSEvent) {
         // The column takes its own; this one was over a control on top of it.
         if continuous { return column.magnify(with: event) }
