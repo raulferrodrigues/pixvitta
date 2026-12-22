@@ -9,6 +9,8 @@ Item {
 
     // Too narrow for both groups of buttons at the top.
     readonly property bool narrow: width < 700
+    // Panels on both sides leave room for the buttons only.
+    readonly property bool tight: width < 400
     readonly property bool autoHide: Viewer.settings.autoHideControls
     // Where this layout wants the media.
     readonly property real mediaTop: 0
@@ -59,6 +61,7 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                visible: !layout.tight
                 width: Math.min(implicitWidth, layout.width - (layout.narrow ? 0 : actionsZone.width) - titleTools.width - counter.width
                                                - (origin.visible ? origin.width + 8 : 0) - 80)
                 text: Viewer.title
@@ -70,11 +73,13 @@ Item {
             }
             ControlButtons.Origin {
                 id: origin
+                visible: Viewer.origin !== "" && !layout.tight
                 anchors.verticalCenter: parent.verticalCenter
                 showText: layout.width >= 900
             }
             ControlButtons.Counter {
                 id: counter
+                visible: !layout.tight
                 anchors.verticalCenter: parent.verticalCenter
             }
             Row {
@@ -82,8 +87,8 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
 
-                ControlButtons.Divider { anchors.verticalCenter: parent.verticalCenter }
-                Item { width: 5; height: 1 }
+                ControlButtons.Divider { visible: !layout.tight; anchors.verticalCenter: parent.verticalCenter }
+                Item { visible: !layout.tight; width: 5; height: 1 }
                 ControlButtons.OpenFolder {}
                 ControlButtons.OpenWeb {}
                 ControlButtons.Recents {}
