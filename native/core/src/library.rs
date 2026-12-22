@@ -284,7 +284,12 @@ impl Library {
             true => member.clone(),
             false => match self.load_again(&member.source, options) {
                 Ok(source) => source.into(),
-                Err(error) => Member { source: member.source.clone(), error: Some(error) },
+                Err(error) => {
+                    if let LoadError::Web(error) = &error {
+                        eprintln!("Pixvitta: {error}");
+                    }
+                    Member { source: member.source.clone(), error: Some(error) }
+                }
             },
         };
         let mut loaded: Vec<_> = std::thread::scope(|scope| {
