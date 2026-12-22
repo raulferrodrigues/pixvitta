@@ -434,7 +434,9 @@ final class Stage: NSView {
     }
 
     override func magnify(with event: NSEvent) {
-        guard !continuous, !viewer.currentIsVideo else { return }
+        // The column takes its own; this one was over a control on top of it.
+        if continuous { return column.magnify(with: event) }
+        guard !viewer.currentIsVideo else { return }
         picture.zoom(by: 1 + event.magnification, at: picture.convert(event.locationInWindow, from: nil))
     }
 
