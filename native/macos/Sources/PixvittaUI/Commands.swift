@@ -111,7 +111,6 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     @objc func toggleMute() { viewer.change(\.video_muted, to: !viewer.settings.video_muted) }
     @objc func showSettings() { settingsWindow.show() }
     @objc func showShortcuts() { shortcutsWindow.show() }
-    @objc func toggleShortcuts() { if shortcutsWindow.isVisible { shortcutsWindow.close() } else { shortcutsWindow.show() } }
 
     /// From a file's own menu, which carries the file, or for the current one.
     private func file(_ sender: Any?) -> MediaItem? {

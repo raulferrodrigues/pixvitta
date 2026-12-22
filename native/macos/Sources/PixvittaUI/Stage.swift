@@ -464,7 +464,7 @@ final class Stage: NSView {
         let typed = modifiers.isSubset(of: .shift)
         switch key {
         case .character("?") where typed, .character("/") where modifiers == .shift:
-            NSApp.sendAction(#selector(Commands.toggleShortcuts), to: nil, from: self)
+            NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self)
             return true
         case .character("f"):
             window?.toggleFullScreen(nil)
