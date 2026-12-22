@@ -48,9 +48,12 @@ Item {
                 mipmap: true
             }
             Column {
+                id: heading
                 anchors {
                     left: icon.right
                     leftMargin: 16
+                    right: buttons.left
+                    rightMargin: 16
                     verticalCenter: parent.verticalCenter
                 }
                 spacing: 4
@@ -59,6 +62,9 @@ Item {
                     spacing: 12
 
                     Text {
+                        id: name
+                        width: Math.min(implicitWidth, heading.width)
+                        elide: Text.ElideRight
                         text: Build.name
                         color: Theme.heading
                         font.pixelSize: 30
@@ -66,7 +72,10 @@ Item {
                         lineHeight: 33
                         lineHeightMode: Text.FixedHeight
                     }
-                    FlavorBadge { anchors.verticalCenter: parent.verticalCenter }
+                    FlavorBadge {
+                        visible: !Build.stable && name.implicitWidth + parent.spacing + width <= heading.width
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
                 }
                 Text {
                     text: "v" + Build.version
@@ -75,6 +84,7 @@ Item {
                 }
             }
             Row {
+                id: buttons
                 anchors {
                     right: parent.right
                     verticalCenter: parent.verticalCenter

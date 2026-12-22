@@ -61,6 +61,7 @@ Item {
 
             FlavorBadge {
                 id: badge
+                visible: !Build.stable && !layout.tight
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
