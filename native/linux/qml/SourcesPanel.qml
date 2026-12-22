@@ -325,6 +325,7 @@ Rectangle {
                 implicitHeight: contentItem.implicitHeight
                 focusPolicy: Qt.TabFocus
                 text: qsTr("Sign in")
+                Accessible.name: qsTr("Sign in to open %1").arg(member.modelData.title)
                 onClicked: Ui.signInWanted()
                 Keys.onReturnPressed: click()
                 Keys.onEnterPressed: click()
@@ -355,6 +356,7 @@ Rectangle {
             iconSize: 14
             color: Theme.section
             text: qsTr("Remove from the mix")
+            Accessible.name: qsTr("Remove %1 from the mix").arg(member.modelData.title)
             onVisualFocusChanged: if (visualFocus) view.reveal(member)
             onClicked: Viewer.removeSource(member.index)
         }
@@ -502,6 +504,7 @@ Rectangle {
             glyph: Icons.close
             iconSize: 13
             text: qsTr("Remove from recents")
+            Accessible.name: qsTr("Remove %1 from recents").arg(recent.entry.title)
             onVisualFocusChanged: if (visualFocus) view.reveal(recent)
             onClicked: {
                 recents.focusNear(recent.index)

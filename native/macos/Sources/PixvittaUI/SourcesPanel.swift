@@ -193,7 +193,10 @@ private struct SourceRow: View {
                 if let problem = viewer.problem(of: source) {
                     // In full, as it is the only place that says so.
                     Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                    if source.needsSignIn { SignInButton().controlSize(.small).disabled(viewer.loading) }
+                    if source.needsSignIn {
+                        SignInButton().controlSize(.small).disabled(viewer.loading)
+                            .accessibilityLabel("Sign in to open \(source.title)")
+                    }
                 } else {
                     Text(source.origin ?? (source.count == 1 ? "1 item" : "\(source.count) items"))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
