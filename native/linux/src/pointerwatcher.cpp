@@ -26,6 +26,10 @@ bool PointerWatcher::eventFilter(QObject *, QEvent *event)
         setInside(true);
         if (changed)
             emit moved();
+    } else if (event->type() == QEvent::TouchBegin) {
+        emit touched();
+    } else if (event->type() == QEvent::TouchEnd) {
+        emit lifted();
     }
     return false;
 }

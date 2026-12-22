@@ -156,16 +156,15 @@ Item {
         width: Math.min(720, parent.width - 80)
     }
 
-    TapHandler {
-        acceptedButtons: Qt.RightButton
-        onTapped: (point) => {
+    MenuGesture {
+        onWanted: (position, spot) => {
             if (!area.continuous) {
-                Ui.menuWanted(Viewer.currentId, Viewer.currentIsVideo, null)
+                Ui.menuWanted(Viewer.currentId, Viewer.currentIsVideo, spot)
                 return
             }
-            const file = column.item.fileAt(point.position.x, point.position.y)
+            const file = column.item.fileAt(position.x, position.y)
             if (file)
-                Ui.menuWanted(file.mediaId, file.isVideo, null)
+                Ui.menuWanted(file.mediaId, file.isVideo, spot)
         }
     }
 }

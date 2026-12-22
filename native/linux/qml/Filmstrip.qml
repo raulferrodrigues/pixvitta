@@ -209,8 +209,14 @@ Item {
             onClicked: (event) => {
                 if (event.button === Qt.RightButton)
                     Ui.menuWanted(tile.mediaId, tile.isVideo, null)
-                else
+                else if (!scroll.caught)
                     Viewer.index = tile.index
+            }
+            // A finger held still has no other button.
+            onPressAndHold: (event) => {
+                event.accepted = event.source !== Qt.MouseEventNotSynthesized
+                if (event.accepted)
+                    Ui.menuWanted(tile.mediaId, tile.isVideo, tile)
             }
         }
         Loader {

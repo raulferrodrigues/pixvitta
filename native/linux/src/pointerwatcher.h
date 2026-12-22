@@ -28,6 +28,10 @@ signals:
     void windowChanged();
     void moved();
     void insideChanged();
+    // The first finger touches the window, and the last one leaves it. Both
+    // come before the items under them hear of it.
+    void touched();
+    void lifted();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

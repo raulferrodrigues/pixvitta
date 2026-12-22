@@ -173,6 +173,7 @@ qt_add_qml_module(pixvitta
         qml/MediaError.qml
         qml/MediaMenu.qml
         qml/Menu.qml
+        qml/MenuGesture.qml
         qml/MenuItem.qml
         qml/MenuLabel.qml
         qml/MenuSeparator.qml

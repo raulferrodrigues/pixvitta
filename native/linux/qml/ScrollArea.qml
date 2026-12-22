@@ -1,9 +1,10 @@
 import QtQuick
 import Pixvitta
 
-// Turns the wheel and the keyboard into scrolling. It doesn't scroll anything
-// itself: bind `position` and its limits to what does, and move that on
-// `moved`. Lay it under the content, so what is over it sees the wheel first.
+// Turns the wheel, a touchscreen and the keyboard into scrolling. It doesn't
+// scroll anything itself: bind `position` and its limits to what does, and
+// move that on `moved`. Lay it under the content, so what is over it sees the
+// wheel first; a finger scrolls from anywhere in their parent.
 MouseArea {
     id: area
 
@@ -16,6 +17,8 @@ MouseArea {
     // The wheel or a touchpad with Ctrl held, which doesn't scroll.
     signal zoomed(real distance, bool touchpad)
 
+    // A finger just stopped what was gliding, so it doesn't click too.
+    property bool caught: false
     property real animated: 0
 
     // Scrolls by a distance, smoothly if asked to. Distances that arrive
@@ -25,8 +28,8 @@ MouseArea {
     }
 
     function scrollTo(to, smooth) {
-        const target = Math.max(minimum, Math.min(maximum, to))
-        animation.stop()
+        const target = limited(to)
+        stop()
         if (smooth && !Ui.desktop.lessMotion && target !== position) {
             animation.from = position
             animation.to = target
@@ -44,6 +47,11 @@ MouseArea {
 
     function stop() {
         animation.stop()
+        glide.speed = 0
+    }
+
+    function limited(to) {
+        return Math.max(minimum, Math.min(maximum, to))
     }
 
     acceptedButtons: Qt.NoButton
@@ -62,6 +70,58 @@ MouseArea {
         scrollBy(-distance, !touchpad)
     }
 
+    DragHandler {
+        id: finger
+
+        readonly property real along: area.horizontal ? centroid.position.x : centroid.position.y
+        property real last: 0
+        property real lastTime: 0
+
+        parent: area.parent
+        target: null
+        acceptedDevices: PointerDevice.TouchScreen
+        xAxis.enabled: area.horizontal
+        yAxis.enabled: !area.horizontal
+        onActiveChanged: {
+            if (active) {
+                last = along
+                return
+            }
+            // Lifted while moving, it goes on for a while.
+            if (Date.now() - lastTime < 50)
+                glide.speed = -(area.horizontal ? centroid.velocity.x : centroid.velocity.y)
+        }
+        onAlongChanged: {
+            if (!active)
+                return
+            area.moved(area.limited(area.position + last - along))
+            last = along
+            lastTime = Date.now()
+        }
+    }
+    // Touching what glides holds it.
+    Connections {
+        target: Ui.pointer
+        function onTouched() {
+            area.caught = glide.running
+            glide.speed = 0
+        }
+        function onLifted() { Qt.callLater(() => area.caught = false) }
+    }
+    FrameAnimation {
+        id: glide
+
+        // In pixels a second.
+        property real speed: 0
+
+        running: Math.abs(speed) > 10
+        onTriggered: {
+            const to = area.limited(area.position + speed * frameTime)
+            // It fades like the scrolling of a browser.
+            speed = to === area.position ? 0 : speed * Math.exp(-frameTime / 0.325)
+            area.moved(to)
+        }
+    }
     NumberAnimation {
         id: animation
         target: area
