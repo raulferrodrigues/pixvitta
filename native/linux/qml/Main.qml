@@ -28,12 +28,13 @@ Window {
         function onWebWanted() { webDialog.open() }
         function onSignInWanted() { signInDialog.open() }
         function onSettingsWanted(page) { settingsDialog.show(page) }
+        // A menu opens in the item it is given, and needs one that still exists.
         function onMixMenuWanted(mix, item) {
             mixMenu.mix = mix
             if (item)
                 mixMenu.popup(item, 8, item.height)
             else
-                mixMenu.popup()
+                mixMenu.popup(window.contentItem)
         }
         function onMenuWanted(mediaId, isVideo, item) {
             mediaMenu.isLocal = Viewer.isLocal(mediaId)
@@ -42,7 +43,7 @@ Window {
             if (item)
                 mediaMenu.popup(item, item.width / 2, item.height / 2)
             else
-                mediaMenu.popup()
+                mediaMenu.popup(window.contentItem)
         }
     }
 
