@@ -154,14 +154,23 @@ keeps the DMG with the run. `xcrun notarytool history` says when Apple is done
 with it; then `xcrun stapler staple <the DMG>` finishes it, without building again.
 
 An "Apple Development" certificate won't do: it is only for the developer's own
-Macs. The account's holder makes the other kind at
-[developer.apple.com](https://developer.apple.com/account/resources/certificates/add),
-opens it on a Mac, and exports it from Keychain Access as `certificate.p12`.
-Then, next to that file:
+Macs. The account's holder makes the other kind, all on the same Mac, as the
+private key stays there:
+
+1. In Keychain Access, choose Certificate Assistant > Request a Certificate From a
+   Certificate Authority in the app's menu, and save the request to disk.
+2. At [developer.apple.com](https://developer.apple.com/account/resources/certificates/add),
+   choose "Developer ID Application", upload the request, and download and open
+   the certificate.
+3. In Keychain Access, under My Certificates, export it to the desktop as
+   `certificate.p12`, with a password.
+
+Then, in this repository:
 
 ```sh
-base64 -i certificate.p12 | gh secret set CSC_LINK
+base64 -i ~/Desktop/certificate.p12 | gh secret set CSC_LINK
 for name in CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do gh secret set $name; done
+rm ~/Desktop/certificate.p12           # once a copy is somewhere safe
 ```
 
 Its updates come through [Sparkle](https://sparkle-project.org), from two files
