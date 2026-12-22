@@ -8,6 +8,7 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 
 using namespace std::chrono_literals;
 
@@ -49,6 +50,15 @@ Updates::Updates(QObject *parent)
         m_state = NoInstaller;
         return;
     }
+    auto *watcher = new QDBusServiceWatcher(
+        service, QDBusConnection::systemBus(), QDBusServiceWatcher::WatchForUnregistration, this);
+    connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+        // PackageKit also ends by itself when it has nothing to do.
+        if (m_transaction.isEmpty())
+            return;
+        m_error = tr("The system's installer stopped.");
+        done(false);
+    });
     connect(&m_timer, &QTimer::timeout, this, [this] {
         m_timer.start(laterLooks);
         look();
@@ -161,10 +171,10 @@ void Updates::run(const QString &method, const QVariantList &arguments, std::fun
                 {QStringList(QStringLiteral("interactive=true"))}));
         auto *started = new QDBusPendingCallWatcher(
             QDBusConnection::systemBus().asyncCall(call(m_transaction, transactionInterface, method, arguments)), this);
-        connect(started, &QDBusPendingCallWatcher::finished, this, [this, started] {
+        connect(started, &QDBusPendingCallWatcher::finished, this, [this, started, transaction = m_transaction] {
             started->deleteLater();
             // Otherwise its signals tell how it goes.
-            if (started->isError()) {
+            if (started->isError() && transaction == m_transaction) {
                 m_error = started->error().message();
                 done(false);
             }
