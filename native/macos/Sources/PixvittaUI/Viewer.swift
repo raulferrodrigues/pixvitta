@@ -109,13 +109,15 @@ final class Viewer {
     /// Opens the first of these that can be opened.
     func open(_ urls: [URL]) {
         let locations = urls.map { $0.path(percentEncoded: false) }
-        guard let first = locations.first else { return }
+        let paths = locations.joined(separator: "\n")
+        guard let first = locations.first, !loading || paths != opening else { return }
         load(request(for: first)) { library in
             var out: OpaquePointer?
             let status = pv_library_load(library.handle, first, &out)
             for location in locations.dropFirst() where out == nil { pv_library_load(library.handle, location, &out) }
             return (out == nil ? status : Int32(PV_OK), out)
         }
+        opening = paths
     }
 
     // These ask before they replace a mix.

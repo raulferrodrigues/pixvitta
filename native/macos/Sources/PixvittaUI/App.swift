@@ -45,9 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
         autoupdate(self) { $0.tellRateLimit() }
-        // As `Pixvitta <path or address>` from a terminal.
-        if let path = CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }), viewer.collection == nil {
-            if path.contains("://") { viewer.openAddress(path) } else { viewer.open(URL(fileURLWithPath: path)) }
+        // As `Pixvitta <paths or an address>` from a terminal.
+        let places = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
+        if let first = places.first, viewer.collection == nil {
+            if first.contains("://") { viewer.openAddress(first) } else { viewer.open(places.map { URL(fileURLWithPath: $0) }) }
         }
     }
 
