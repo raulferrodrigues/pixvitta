@@ -15,6 +15,9 @@ crate-type = ["staticlib", "rlib"]
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 httpdate = "1"
+# The order of names in the user's language. Its data is built in.
+icu_collator = "2"
+icu_locale_core = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico"] }
 # Without "rayon": decodes on the calling thread, with no thread pool of its
 # own. "moxcms" lets it convert embedded ICC profiles.
@@ -36,6 +39,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Names cached thumbnails.
 sha2 = "0.10"
+sys-locale = "0.3"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 url = "2"
 
