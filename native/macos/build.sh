@@ -55,7 +55,8 @@ cp -R .build/release/Sparkle.framework "$app/Contents/Frameworks/"
 if [ $flavor = stable ]; then
     cp ../../build/icon.icns "$app/Contents/Resources/"
     # Only this one is given to others, and it has to carry them.
-    python3 ../licenses.py "$app/Contents/Resources/Licenses.txt" aarch64-apple-darwin
+    python3 ../licenses.py "$app/Contents/Resources/Licenses.txt" aarch64-apple-darwin \
+        --also Sparkle .build/artifacts/sparkle/Sparkle/LICENSE
 else
     icons=build/icon.iconset
     rm -rf $icons && mkdir $icons
