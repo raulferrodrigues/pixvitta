@@ -82,3 +82,35 @@ whole canvas, as Linux docks expect. Stable also gets `pixvitta-icon-macos.png`,
 the same icon with the margin macOS icons need, which becomes the `.icns`. Run it
 after changing `scripts/design-icon.mjs` and commit what it writes; packaging
 only resizes those PNGs.
+
+## The native Linux package
+
+Not published yet. The **Native Linux Package** workflow
+(`.github/workflows/native-linux-package.yml`) builds the `.deb` of the native
+app and keeps it with the run. `native/README.md` says how to build it by hand.
+The package has the name of the Electron app's, so publishing it is what
+replaces that app.
+
+Its updates come from an APT repository made of files on GitHub releases, which
+the package adds to the system when it is installed:
+
+- Every stable release is a whole repository: the `.deb`, `Packages` and
+  `InRelease`. The package follows `releases/latest/download/`.
+- Nightlies share one prerelease, `nightly-apt`, whose files each new one
+  replaces: first the `.deb`, then `Packages`, then `InRelease`.
+
+The repository is signed. Until the key exists, packages add no repository. To
+make it, once:
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-gen-key 'Pixvitta packages' rsa4096 sign never
+gpg --armor --export > native/linux/package/repository-key.asc   # commit this
+gpg --armor --export-secret-keys | gh secret set APT_SIGNING_KEY # and keep a copy somewhere safe
+```
+
+Installed packages only trust this key. If it is lost, everyone has to install
+a new `.deb` by hand to get updates again.
+
+To publish the native app, call the workflow from **Linux Release** and
+**Linux Nightly Release** in place of the Electron build, and upload its files.

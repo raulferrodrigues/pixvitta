@@ -1,0 +1,126 @@
+name: Native Linux Package
+
+# Builds the .deb of the native Linux app and keeps it with the run, to try it
+# out. Nothing publishes it: the package has the name of the Electron app's and
+# would replace that app for everyone who gets updates. When it should, the
+# release workflows call this one and add its files to their release
+# (docs/releasing.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: Which app to build.
+        type: choice
+        options: [nightly, stable]
+        default: nightly
+  workflow_call:
+    inputs:
+      flavor:
+        description: stable or nightly.
+        required: true
+        type: string
+      sha:
+        description: Commit to build.
+        required: true
+        type: string
+      version:
+        description: The version, if not the one in package.json.
+        type: string
+    secrets:
+      APT_SIGNING_KEY:
+        description: The private key the APT repository is signed with.
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: 6.12.1
+
+jobs:
+  package:
+    name: Build the .deb
+    runs-on: ubuntu-latest
+    # The package runs on systems at least as new as the one it is built on.
+    container: debian:12
+    # A clean build of the bundled video libraries takes most of it.
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Install build tools and system libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            apt-utils ca-certificates cmake curl dpkg-dev file g++ git gnupg hwdata make nasm ninja-build \
+            pkg-config python3 python3-pip \
+            libasound2-dev libdrm-dev libegl-dev libfontconfig-dev libgl-dev libopengl-dev libpulse-dev \
+            libva-dev libxkbcommon-dev \
+            libgtk-3-0 libwayland-cursor0 libwayland-egl1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0
+          pip3 install --break-system-packages "meson>=1.3" aqtinstall
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+
+      - name: Cache Qt
+        id: qt
+        uses: actions/cache@v6
+        with:
+          path: qt
+          key: qt-${{ env.QT_VERSION }}-linux
+
+      - name: Download Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: >
+          aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O qt
+          --archives qtbase qtdeclarative qtsvg qtwayland icu
+
+      # The bundled libraries rebuild when their tarballs or build scripts
+      # change, so those are part of the key.
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            build/cargo
+          key: native-package-${{ hashFiles('native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
+
+      - name: Build
+        env:
+          FLAVOR: ${{ inputs.flavor || 'nightly' }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          cmake -S native/linux -B build -DCMAKE_BUILD_TYPE=Release -Wno-dev \
+            -DCMAKE_PREFIX_PATH="$PWD/qt/$QT_VERSION/gcc_64" \
+            -DPIXVITTA_FLAVOR="$FLAVOR" -DPIXVITTA_VERSION="$VERSION"
+          cmake --build build -j "$(nproc)"
+          (cd build && cpack)
+          mkdir package
+          mv build/*.deb package/
+
+      - name: Make it an APT repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "There is no APT_SIGNING_KEY, so the package comes without a repository."
+            exit 0
+          fi
+          key="$(gpg --batch --with-colons --import-options show-only --import <<< "$APT_SIGNING_KEY" | awk -F: '/^fpr/ { print $10; exit }')"
+          gpg --batch --import <<< "$APT_SIGNING_KEY"
+          native/linux/package/repository.sh package "$key"
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-linux-${{ inputs.flavor || 'nightly' }}
+          path: package/
+          if-no-files-found: error
