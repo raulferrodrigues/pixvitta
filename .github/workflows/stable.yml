@@ -140,6 +140,15 @@ jobs:
     with:
       sha: ${{ needs.version.outputs.sha }}
 
+  mac:
+    name: macOS
+    # The Linux job creates the GitHub release that the DMG is added to.
+    needs: [version, linux]
+    uses: ./.github/workflows/mac-release.yml
+    with:
+      sha: ${{ needs.version.outputs.sha }}
+      version: ${{ needs.version.outputs.version }}
+
   sync-dev:
     name: Merge the release back into dev
     needs: version
