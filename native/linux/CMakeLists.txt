@@ -238,3 +238,5 @@ target_link_libraries(pixvitta PRIVATE
     PkgConfig::XCB
     pixvitta_core
 )
+
+include(package/package.cmake)

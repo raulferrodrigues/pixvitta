@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Not a file of the package: the Electron app's package has the same name, and
+# removes this link after an update from it has put the new files in place.
+if [ "$1" = configure ]; then
+    ln -sf "@CPACK_PACKAGING_INSTALL_PREFIX@/bin/@PIXVITTA_ID@" "/usr/bin/@PIXVITTA_ID@"
+fi
