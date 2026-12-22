@@ -11,11 +11,15 @@ T.Popup {
     readonly property bool shortcuts: page === "shortcuts"
     readonly property FocusMemory memory: FocusMemory { target: dialog }
 
+    // Keeps the page at its end while it is still being laid out.
+    property bool atEnd: false
+
     // `wanted` is a page, or "updates" for where those are on the first one.
     function show(wanted) {
         page = wanted === "updates" ? "settings" : wanted
         open()
-        if (wanted === "updates")
+        atEnd = wanted === "updates"
+        if (atEnd)
             scroll.scrollTo(scroll.maximum, false)
     }
 
@@ -33,6 +37,7 @@ T.Popup {
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
     onPageChanged: body.contentY = 0
     onAboutToShow: body.contentY = 0
+    onOpened: atEnd = false
 
     T.Overlay.modal: Rectangle {
         color: "#a6000000"
@@ -161,6 +166,7 @@ T.Popup {
             position: body.contentY
             maximum: Math.max(0, body.contentHeight - body.height)
             onMoved: (position) => body.contentY = position
+            onMaximumChanged: if (dialog.atEnd) scrollTo(maximum, false)
         }
         Flickable {
             id: body
