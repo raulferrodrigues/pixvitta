@@ -108,6 +108,8 @@ Item {
             MouseArea { anchors.fill: parent }
 
             Row {
+                // Hidden, it could keep the keyboard focus.
+                enabled: controls.visible
                 height: 36
                 spacing: 2
 
@@ -173,6 +175,7 @@ Item {
                     right: parent.right
                 }
                 y: 1
+                enabled: controls.visible
                 glyph: Ui.fullscreen ? Icons.exitFullscreen : Icons.fullscreen
                 iconSize: 17
                 text: Ui.fullscreen ? qsTr("Exit fullscreen") : qsTr("Fullscreen")
