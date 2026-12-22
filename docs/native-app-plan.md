@@ -266,4 +266,4 @@ own OpenGL surface. There is no bridge between graphics stacks.
 - 2026-12-22: The native apps start fresh: nothing is imported from the Electron
   app's library or settings. AppImage stays for later. Menus and dialogs on
   Linux have no blur behind them, as that needs a newer Qt than 6.4. The macOS
-  app is signed with an Apple Developer ID.
+  app gets signed with an Apple Developer ID, once there is a certificate.
