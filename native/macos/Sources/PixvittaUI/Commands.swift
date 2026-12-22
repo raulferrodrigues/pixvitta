@@ -222,9 +222,9 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         return item
     }
 
-    /// Zoom In for the key that has the plus, without the Shift it takes.
-    private func unshiftedZoomIn() -> NSMenuItem {
-        let item = item("Zoom In", #selector(zoomIn), "=")
+    /// Another key for the item above it: where the plus is, and whether it takes
+    /// Shift, depends on the keyboard.
+    private func alternative(_ item: NSMenuItem) -> NSMenuItem {
         item.isHidden = true
         item.allowsKeyEquivalentWhenHidden = true
         return item
@@ -366,11 +366,12 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
                 submenu("Media Size", menu("Media Size", mediaSizeItems()), symbol: "aspectratio"),
                 .separator(),
                 item("Zoom In", #selector(zoomIn), "+", symbol: "plus.magnifyingglass"),
-                unshiftedZoomIn(),
+                alternative(item("Zoom In", #selector(zoomIn), "=")),
                 item("Zoom Out", #selector(zoomOut), "-", symbol: "minus.magnifyingglass"),
                 item("Reset Zoom", #selector(resetZoom), "0", symbol: "1.magnifyingglass"),
                 .separator(),
                 interfaceItem("Larger Interface", #selector(enlargeInterface), "="),
+                alternative(interfaceItem("Larger Interface", #selector(enlargeInterface), "+")),
                 interfaceItem("Smaller Interface", #selector(shrinkInterface), "-"),
                 interfaceItem("Normal Interface Size", #selector(resetInterfaceZoom), "0"),
                 .separator(),
