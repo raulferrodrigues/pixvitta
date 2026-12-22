@@ -24,7 +24,7 @@ class ImageItem : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
-    // A media id; empty shows nothing. Changes to the properties that say
+    // A media id, of the open collection or of a download; empty shows nothing. Changes to the properties that say
     // what to show take effect together, on the next turn of the event loop.
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
     // The source is a video.

@@ -19,18 +19,9 @@ Item {
         running: spinner.running
     }
 
-    Icon {
-        id: arc
+    BusyIcon {
+        running: spinner.visible
         size: spinner.size
-        glyph: "M21 12a9 9 0 1 1-6.219-8.56"
         lineWidth: 2.2
-
-        RotationAnimator on rotation {
-            running: spinner.visible
-            from: 0
-            to: 360
-            duration: 800
-            loops: Animation.Infinite
-        }
     }
 }

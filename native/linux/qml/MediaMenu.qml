@@ -1,8 +1,8 @@
 import QtQuick
 import Pixvitta
 
-// The context menu of an item. One from the web has no file of its own to
-// copy or show.
+// The context menu of an item. One from the web has an address, and no file
+// of its own to show.
 Menu {
     id: menu
 
@@ -10,13 +10,19 @@ Menu {
     property bool isVideo: false
     property bool isLocal: false
 
+    WebItem {
+        text: qsTr("Download File")
+        onTriggered: Viewer.download(menu.mediaId)
+    }
+    MenuSeparator {
+        visible: !menu.isLocal
+    }
     MenuItem {
         visible: !menu.isVideo
-        height: visible ? implicitHeight : 0
         text: qsTr("Copy Image")
         onTriggered: Viewer.copyImage(menu.mediaId)
     }
-    LocalItem {
+    MenuItem {
         text: qsTr("Copy File")
         onTriggered: Viewer.copyFile(menu.mediaId)
     }
@@ -24,17 +30,22 @@ Menu {
         text: qsTr("Copy Path")
         onTriggered: Viewer.copyPath(menu.mediaId)
     }
+    WebItem {
+        text: qsTr("Copy Media URL")
+        onTriggered: Viewer.copyLink(menu.mediaId)
+    }
     MenuSeparator {
         visible: menu.isLocal
-        height: visible ? implicitHeight : 0
     }
     LocalItem {
         text: qsTr("Show in Folder")
         onTriggered: Viewer.showInFolder(menu.mediaId)
     }
 
+    component WebItem: MenuItem {
+        visible: !menu.isLocal
+    }
     component LocalItem: MenuItem {
         visible: menu.isLocal
-        height: visible ? implicitHeight : 0
     }
 }

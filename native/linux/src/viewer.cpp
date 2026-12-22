@@ -14,6 +14,7 @@
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QQmlEngine>
+#include <QStandardPaths>
 
 #include <utility>
 
@@ -66,7 +67,13 @@ Viewer::Viewer(const QString &configDirectory, const QString &thumbnailDirectory
     pv_library_set_wakeup_callback(
         m_library,
         [](void *viewer) {
-            QMetaObject::invokeMethod(static_cast<Viewer *>(viewer), &Viewer::rateLimitedChanged, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                static_cast<Viewer *>(viewer),
+                [viewer = static_cast<Viewer *>(viewer)] {
+                    viewer->m_downloads.update(viewer->m_library);
+                    emit viewer->rateLimitedChanged();
+                },
+                Qt::QueuedConnection);
         },
         this);
 }
@@ -627,6 +634,23 @@ QRectF Viewer::fit(const QSizeF &size, qreal width, qreal height) const
     return QRectF(qRound(rect.x), qRound(rect.y), qRound(rect.width), qRound(rect.height));
 }
 
+static QByteArray downloadsFolder()
+{
+    return QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+}
+
+void Viewer::download(const QString &id)
+{
+    const int index = findMedia(m_collection, id);
+    if (index >= 0)
+        pv_library_download(m_library, m_collection.get(), size_t(index), downloadsFolder().constData());
+}
+
+void Viewer::downloadAll()
+{
+    pv_library_download_all(m_library, m_collection.get(), downloadsFolder().constData());
+}
+
 // The file manager selects the file. Where none offers that, the folder
 // opens instead.
 void Viewer::showInFolder(const QString &id)
@@ -644,48 +668,75 @@ void Viewer::showInFolder(const QString &id)
     });
 }
 
-// One from the web is copied once it has arrived, unless another is asked for
-// by then.
-void Viewer::copyImage(const QString &id)
+void Viewer::copy(const QString &id, pv_part part, const Use &use)
 {
     const int index = findMedia(m_collection, id);
     const QString name = itemName(m_collection, index);
-    m_copied = std::make_shared<Fetch>(m_collection, index, PV_PART_COPY,
-                                       [this, name] { imageArrived(name); });
-    imageArrived(name);
+    m_copied = std::make_shared<Fetch>(m_collection, index, part, [this, name, use] { copyArrived(name, use); });
+    copyArrived(name, use);
 }
 
-void Viewer::imageArrived(const QString &name)
+void Viewer::copyArrived(const QString &name, const Use &use)
 {
     if (!m_copied || m_copied->pending())
         return;
-    m_pool.start([this, file = std::exchange(m_copied, nullptr), name] {
-        pv_image *image = nullptr;
-        const int status = file->ready() ? pv_image_decode(file->path(), &image) : file->status();
-        const QImage picture = status == PV_OK ? holdImage(image) : QImage();
-        QMetaObject::invokeMethod(
-            this,
-            [this, picture, name] {
-                if (picture.isNull())
-                    setError(tr("“%1” could not be copied.").arg(name));
-                else
-                    QGuiApplication::clipboard()->setImage(picture);
-            },
-            Qt::QueuedConnection);
+    const std::shared_ptr<Fetch> fetch = std::exchange(m_copied, nullptr);
+    if (fetch->ready())
+        use(fetch);
+    else
+        copyFailed(name);
+}
+
+void Viewer::copyFailed(const QString &name)
+{
+    setError(tr("“%1” could not be copied.").arg(name));
+}
+
+void Viewer::copyImage(const QString &id)
+{
+    const QString name = itemName(m_collection, findMedia(m_collection, id));
+    copy(id, PV_PART_COPY, [this, name](const std::shared_ptr<Fetch> &file) {
+        m_pool.start([this, file, name] {
+            pv_image *image = nullptr;
+            const int status = pv_image_decode(file->path(), &image);
+            const QImage picture = status == PV_OK ? holdImage(image) : QImage();
+            QMetaObject::invokeMethod(
+                this,
+                [this, picture, name] {
+                    if (picture.isNull())
+                        copyFailed(name);
+                    else
+                        QGuiApplication::clipboard()->setImage(picture);
+                },
+                Qt::QueuedConnection);
+        });
     });
 }
 
 // Pastes as a file in file managers and chat apps.
 void Viewer::copyFile(const QString &id)
 {
-    const QUrl url = fileUrl(mediaPath(m_collection, id));
-    auto *data = new QMimeData;
-    data->setUrls({url});
-    data->setData(QStringLiteral("x-special/gnome-copied-files"), "copy\n" + url.toEncoded());
-    QGuiApplication::clipboard()->setMimeData(data);
+    const QString name = itemName(m_collection, findMedia(m_collection, id));
+    copy(id, PV_PART_COPY, [this, name](const std::shared_ptr<Fetch> &file) {
+        const QByteArray path = file->namedPath();
+        if (path.isEmpty())
+            return copyFailed(name);
+        const QUrl url = fileUrl(path);
+        auto *data = new QMimeData;
+        data->setUrls({url});
+        data->setData(QStringLiteral("x-special/gnome-copied-files"), "copy\n" + url.toEncoded());
+        QGuiApplication::clipboard()->setMimeData(data);
+    });
 }
 
 void Viewer::copyPath(const QString &id)
 {
     QGuiApplication::clipboard()->setText(QFile::decodeName(mediaPath(m_collection, id)));
+}
+
+void Viewer::copyLink(const QString &id)
+{
+    copy(id, PV_PART_LINK, [](const std::shared_ptr<Fetch> &link) {
+        QGuiApplication::clipboard()->setText(QString::fromUtf8(link->path()));
+    });
 }

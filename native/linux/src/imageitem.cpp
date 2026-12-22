@@ -313,8 +313,12 @@ void ImageItem::leaveReader(const ReaderHandle &reader)
 
 ImageItem::ReaderHandle ImageItem::startReader(const QString &id, bool preload)
 {
-    const CollectionHandle &collection = Viewer::instance()->collection();
-    const int index = findMedia(collection, id);
+    CollectionHandle collection = Viewer::instance()->collection();
+    int index = findMedia(collection, id);
+    if (index < 0) {
+        collection = Viewer::instance()->downloads()->items();
+        index = findMedia(collection, id);
+    }
     const auto reader = std::make_shared<Reader>();
     reader->name = itemName(collection, index).toUtf8();
     reader->video = m_video && !preload;

@@ -4,6 +4,7 @@ import Pixvitta
 
 T.MenuSeparator {
     implicitHeight: 9
+    height: visible ? implicitHeight : 0
     contentItem: Item {
         Rectangle {
             anchors {

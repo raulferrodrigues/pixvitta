@@ -89,6 +89,7 @@ Item {
                 ControlButtons.Recents {}
                 ControlButtons.Sources {}
                 ControlButtons.Refresh {}
+                ControlButtons.DownloadAll {}
                 ControlButtons.FileOrder {}
             }
         }
@@ -113,14 +114,16 @@ Item {
             spacing: 8
 
             Row {
-                visible: Viewer.currentIsVideo
+                id: mediaTools
+                visible: Viewer.currentIsVideo || !Viewer.canSort
                 spacing: 2
 
-                ControlButtons.Play { iconSize: 17; color: Theme.muted }
-                ControlButtons.Loop { iconSize: 17 }
+                ControlButtons.Play { visible: Viewer.currentIsVideo; iconSize: 17; color: Theme.muted }
+                ControlButtons.Loop { visible: Viewer.currentIsVideo; iconSize: 17 }
+                ControlButtons.DownloadItem {}
             }
             ControlButtons.Divider {
-                visible: Viewer.currentIsVideo
+                visible: mediaTools.visible
                 anchors.verticalCenter: parent.verticalCenter
             }
             Row {
@@ -129,6 +132,7 @@ Item {
                 ControlButtons.FilmstripToggle {}
                 ControlButtons.ViewMode {}
                 ControlButtons.AutoHide {}
+                ControlButtons.DownloadsToggle {}
             }
             ControlButtons.Divider { anchors.verticalCenter: parent.verticalCenter }
             Row {

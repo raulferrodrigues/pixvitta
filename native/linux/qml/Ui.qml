@@ -10,6 +10,12 @@ QtObject {
     // The panel of what the collection is made of, and the room it takes.
     property bool sourcesVisible: false
     property real sourcesWidth: 0
+    // The panel of the downloads, which closes with the last one, and the room
+    // it takes.
+    property bool downloadsVisible: false
+    property real downloadsWidth: 0
+    readonly property int downloadCount: Viewer.downloads.count
+    onDownloadCountChanged: downloadsVisible = downloadsVisible && downloadCount > 0
     property bool fullscreen: false
     // Whether videos loop, until the setting for it changes.
     property bool looping: Viewer.settings.videoLoop

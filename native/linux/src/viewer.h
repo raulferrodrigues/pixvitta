@@ -1,6 +1,7 @@
 #pragma once
 
 #include "corehandles.h"
+#include "downloads.h"
 #include "fetch.h"
 #include "medialist.h"
 #include "settings.h"
@@ -32,11 +33,14 @@ class Viewer : public QObject
     QML_SINGLETON
     Q_PROPERTY(Settings *settings READ settings CONSTANT)
     Q_PROPERTY(MediaList *files READ files CONSTANT)
+    Q_PROPERTY(Downloads *downloads READ downloads CONSTANT)
     Q_PROPERTY(bool opened READ opened NOTIFY collectionChanged)
     // What the open collection is called.
     Q_PROPERTY(QString title READ title NOTIFY collectionChanged)
     // It has files from a folder, which are in the order the settings say.
     Q_PROPERTY(bool canSort READ canSort NOTIFY collectionChanged)
+    // All of it can be saved at once. Its items can be if it can't be sorted.
+    Q_PROPERTY(bool canDownloadAll READ canDownloadAll NOTIFY collectionChanged)
     // The site it is from and how much is there. Empty for a folder and a mix.
     Q_PROPERTY(QString origin READ origin NOTIFY collectionChanged)
     Q_PROPERTY(int count READ count NOTIFY collectionChanged)
@@ -91,12 +95,14 @@ public:
 
     Settings *settings() { return m_settings; }
     MediaList *files() { return &m_files; }
+    Downloads *downloads() { return &m_downloads; }
     const CollectionHandle &collection() const { return m_collection; }
     // Shared, for jobs that may still run while the app quits.
     std::shared_ptr<const pv_thumbnailer> thumbnailer() const { return m_thumbnailer; }
     bool opened() const { return m_collection != nullptr; }
     QString title() const;
     bool canSort() const { return pv_collection_can_sort(m_collection.get()); }
+    bool canDownloadAll() const { return pv_collection_can_download_all(m_collection.get()); }
     QString origin() const { return QString::fromUtf8(pv_collection_origin(m_collection.get())); }
     int count() const { return int(pv_collection_count(m_collection.get())); }
     QVariantList sources() const;
@@ -178,10 +184,16 @@ public:
     // For an item, by its media id.
     Q_INVOKABLE bool isLocal(const QString &id) const { return !mediaPath(m_collection, id).isEmpty(); }
     Q_INVOKABLE void copyImage(const QString &id);
+    Q_INVOKABLE void copyFile(const QString &id);
     // Only for an item in a folder.
     Q_INVOKABLE void showInFolder(const QString &id);
-    Q_INVOKABLE void copyFile(const QString &id);
     Q_INVOKABLE void copyPath(const QString &id);
+    // Only for an item from the web. It is saved in the user's Downloads folder.
+    Q_INVOKABLE void download(const QString &id);
+    Q_INVOKABLE void copyLink(const QString &id);
+
+    // Saves the whole collection in a folder of its own among the downloads.
+    Q_INVOKABLE void downloadAll();
 
     Q_INVOKABLE void dismissError() { setError(QString()); }
     // For when an item on screen can't be had without the account.
@@ -249,7 +261,12 @@ private:
     static QString problem(const Request &request, int status);
     static QString webProblem(int status);
     void recentsEdited();
-    void imageArrived(const QString &name);
+    // Gets an item's file or its address, and hands it to `use` when it is
+    // there. Not if something else is to be copied by then.
+    using Use = std::function<void(const std::shared_ptr<Fetch> &)>;
+    void copy(const QString &id, pv_part part, const Use &use);
+    void copyArrived(const QString &name, const Use &use);
+    void copyFailed(const QString &name);
     int stepped(int by) const;
     void step(int by);
     void setLoading(bool loading);
@@ -262,6 +279,7 @@ private:
     std::shared_ptr<const pv_thumbnailer> m_thumbnailer;
     Settings *m_settings;
     MediaList m_files;
+    Downloads m_downloads;
     CollectionHandle m_collection;
     Listing m_listing;
     int m_index = 0;
@@ -270,7 +288,7 @@ private:
     // What the latest load opens: a location, or "mix " and its ID. Empty for a
     // refresh or an added source.
     QByteArray m_opening;
-    // The file of an image to copy, until it arrives.
+    // What is to be copied, until it arrives.
     std::shared_ptr<Fetch> m_copied;
     bool m_loading = false;
     // The settings for the order of the files changed meanwhile.
