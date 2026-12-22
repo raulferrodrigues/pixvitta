@@ -152,7 +152,9 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.filmstrip, .sidebarTrackingSeparator, .step, .flexibleSpace, .download, .downloadAll, .downloads, .open, .order, .continuous, .view, .sources]
+        // The list of downloads comes and goes, so it is where it moves no
+        // other button from under the pointer.
+        [.filmstrip, .sidebarTrackingSeparator, .step, .downloads, .flexibleSpace, .download, .downloadAll, .open, .order, .continuous, .view, .sources]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -177,7 +179,9 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         case .downloadAll:
             return button(identifier, "Download All", "square.and.arrow.down.on.square", #selector(Commands.downloadAll))
         case .downloads:
-            return button(identifier, "Downloads", "list.bullet.circle", #selector(Commands.showDownloads))
+            let item = button(identifier, "Downloads", "list.bullet.circle", #selector(Commands.showDownloads))
+            item.isNavigational = true
+            return item
         case .open: return menu(identifier, "Open", "folder", commands.recentMenu(withOpen: true))
         case .order: return menu(identifier, "Sort", "arrow.up.arrow.down", commands.orderMenu())
         case .continuous:
