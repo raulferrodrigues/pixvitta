@@ -40,7 +40,8 @@ final class Player {
         picture = player.flatMap(VideoPicture.init(player:))
         view = VideoView(picture)
         guard let player, let picture else {
-            NSLog("Could not start the video player: %s", status == PV_OK ? "no OpenGL" : pv_error_string(status))
+            let reason = status == PV_OK ? "no OpenGL" : String(cString: pv_error_string(status))
+            NSLog("Could not start the video player: %@", reason)
             return
         }
         picture.onWakeup = { [weak self] in self?.update() }
