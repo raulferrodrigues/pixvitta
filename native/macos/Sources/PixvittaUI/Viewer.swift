@@ -504,7 +504,10 @@ final class Viewer {
         if let path = file.path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
     }
 
-    func dismissError() { error = nil }
+    func dismissError() {
+        error = nil
+        notice = nil
+    }
 }
 
 /// A source or a mix opened before.
