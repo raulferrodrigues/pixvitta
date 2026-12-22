@@ -57,11 +57,13 @@ struct VideoControls: View {
                 player.setPaused(!player.paused)
             }
             .font(.system(size: 17))
+            // Before the seek bar, which gives way for the slider: the mute
+            // button stays under the pointer.
+            volume
             // A small video in continuous scroll has no room for the time.
             if state.wide { Text(time(player.position)) }
             seekBar
             if state.wide { Text(time(player.duration)).opacity(0.8) }
-            volume
             button("repeat", viewer.looping ? "Don’t Loop" : "Loop") { viewer.looping.toggle() }
                 .opacity(viewer.looping ? 1 : 0.45)
             button(state.fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
