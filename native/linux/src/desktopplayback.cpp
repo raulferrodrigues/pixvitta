@@ -200,11 +200,6 @@ QVariantMap MprisPlayer::metadata() const
             {QStringLiteral("xesam:title"), QGuiApplication::applicationDisplayName()}};
 }
 
-double MprisPlayer::volume() const
-{
-    return player() && !player()->muted() ? player()->volume() : 0;
-}
-
 qlonglong MprisPlayer::position() const
 {
     return microseconds(player() ? player()->position() : 0);

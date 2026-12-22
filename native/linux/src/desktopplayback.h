@@ -86,7 +86,7 @@ class MprisPlayer : public QDBusAbstractAdaptor
     Q_PROPERTY(double MinimumRate READ one CONSTANT)
     Q_PROPERTY(double MaximumRate READ one CONSTANT)
     Q_PROPERTY(QVariantMap Metadata READ metadata)
-    Q_PROPERTY(double Volume READ volume WRITE ignore)
+    Q_PROPERTY(double Volume READ one WRITE ignore)
     Q_PROPERTY(qlonglong Position READ position)
     Q_PROPERTY(bool CanGoNext READ no CONSTANT)
     Q_PROPERTY(bool CanGoPrevious READ no CONSTANT)
@@ -101,11 +101,10 @@ public:
     QString status() const;
     double one() const { return 1; }
     QVariantMap metadata() const;
-    double volume() const;
     qlonglong position() const;
     bool yes() const { return true; }
     bool no() const { return false; }
-    // The volume is a setting of the app's.
+    // The volume is a setting of the app's, which the desktop isn't told.
     void ignore(double) {}
 
 public slots:
