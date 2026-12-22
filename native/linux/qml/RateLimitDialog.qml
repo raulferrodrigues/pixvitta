@@ -8,7 +8,7 @@ Dialog {
 
     title: qsTr("Request limit reached")
     closable: false
-    width: Math.min(440, parent.width - 32)
+    maximumWidth: 440
     visible: Viewer.rateLimited
     onOpened: quit.forceActiveFocus()
 

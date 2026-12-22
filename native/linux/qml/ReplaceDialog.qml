@@ -11,7 +11,7 @@ Dialog {
     property bool saved: false
 
     title: qsTr("Replace the mix?")
-    width: Math.min(420, parent.width - 32)
+    maximumWidth: 420
     onOpened: replace.forceActiveFocus(Qt.TabFocusReason)
 
     Text {

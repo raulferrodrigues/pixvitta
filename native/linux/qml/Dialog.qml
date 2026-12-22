@@ -9,6 +9,7 @@ T.Popup {
     property string title
     // Escape, the close button and a click outside close it.
     property bool closable: true
+    property int maximumWidth: 600
     default property alias items: column.data
     readonly property FocusMemory memory: FocusMemory { target: dialog }
 
@@ -18,7 +19,7 @@ T.Popup {
     y: Math.round((parent.height - height * scale) / 2)
     scale: Ui.scale
     transformOrigin: T.Popup.TopLeft
-    width: Math.min(600, parent.width / scale - 32)
+    width: Math.min(maximumWidth, parent.width / scale - 32)
     implicitHeight: column.height + 2 * padding
     padding: 20
     modal: true
