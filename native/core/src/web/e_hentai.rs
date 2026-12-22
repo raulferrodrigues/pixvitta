@@ -363,13 +363,20 @@ impl Gallery {
                 }
                 Ok(pages)
             };
-            let mut pages = io.request(options, handle).await?;
-            gallery.0.pages.borrow_mut().append(&mut pages);
-            Ok(())
+            let pages = Rc::new(io.request(options, handle).await?);
+            gallery.remember(&pages);
+            Ok(pages)
         };
-        io.share(&self.key("index", index), load).await?;
+        let pages = io.share(&self.key("index", index), load).await?;
+        // The same gallery, opened another time, may have sent the request.
+        self.remember(&pages);
         let page = self.0.pages.borrow().get(&number).cloned();
         page.ok_or_else(|| Error::invalid_response(format!("the index page has no image {number}")))
+    }
+
+    fn remember(&self, pages: &BTreeMap<usize, ImagePage>) {
+        let pages = pages.iter().map(|(number, page)| (*number, page.clone()));
+        self.0.pages.borrow_mut().extend(pages);
     }
 
     /// Refuses requests for images once the site has said it is enough.
@@ -633,6 +640,25 @@ mod tests {
                     .kind,
                 ErrorKind::NotFound
             );
+        });
+    }
+
+    #[test]
+    fn a_gallery_opened_again_shares_an_index_page_on_its_way() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let location = fake.add_e_hentai_gallery(502, 5);
+            fake.hold(&location);
+            let web = fake.web("e-hentai-again");
+            let first = web.load(&location, false).await.unwrap().viewing;
+            first.select(Some(0));
+            let second = web.load(&location, true).await.unwrap().viewing;
+            second.select(Some(0));
+            first.end();
+            fake.let_go(&location);
+            second.media(1, Priority::High).result().await.unwrap();
+            let sent = fake.urls("e-hentai.org");
+            assert_eq!(sent.iter().filter(|url| **url == location).count(), 1);
         });
     }
 
