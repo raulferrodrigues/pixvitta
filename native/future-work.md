@@ -40,13 +40,6 @@ because the brands can't tell them apart.
 Two fingers on a touchscreen zoom a single picture. In continuous scroll they
 should change the width of the column, as the wheel with Ctrl does.
 
-## macOS interface
-
-### Items from the web can't be saved
-
-The core does it, and the Linux app has the buttons, the panel and the menu
-entries for it (`Downloads` in `linux/src/downloads.h`).
-
 ## Video
 
 ### VA-API copies every frame on X11

@@ -54,10 +54,17 @@ final class Collection: @unchecked Sendable {
     @MainActor var signInNeeded: (() -> Void)?
     /// More than one for a mix.
     let sources: [Source]
+    /// What the core's collection belongs to, if it isn't this.
+    private let owner: AnyObject?
 
     /// Takes over the core's collection and releases it at the end.
-    init(taking handle: OpaquePointer) {
+    convenience init(taking handle: OpaquePointer) { self.init(handle, of: nil) }
+
+    /// Uses a collection that belongs to something else of the core's, which
+    /// `owner` releases when it goes.
+    init(_ handle: OpaquePointer, of owner: AnyObject?) {
         self.handle = handle
+        self.owner = owner
         count = pv_collection_count(handle)
         sources = (0..<pv_collection_source_count(handle)).compactMap { index in
             var source = pv_source()
@@ -65,7 +72,7 @@ final class Collection: @unchecked Sendable {
         }
     }
 
-    deinit { pv_collection_release(handle) }
+    deinit { if owner == nil { pv_collection_release(handle) } }
 
     /// The folder's path, or the address of its page. Nil for a mix.
     var location: String? { pv_collection_location(handle).map { String(cString: $0) } }
@@ -77,6 +84,8 @@ final class Collection: @unchecked Sendable {
     /// Whether it has files from a folder, which are in the order the settings
     /// say.
     var canSort: Bool { pv_collection_can_sort(handle) }
+    /// Whether all of it can be saved.
+    var canDownloadAll: Bool { pv_collection_can_download_all(handle) }
     /// The item to show first.
     var selected: Int { pv_collection_selected(handle) }
 
