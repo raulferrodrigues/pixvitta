@@ -141,16 +141,21 @@ as the Electron one, so a release can only have one of the two.
 
 Its updates come through [Sparkle](https://sparkle-project.org), from two files
 on every stable release: the DMG and `appcast.xml`, which says what the newest
-version is. Installed apps read the one of the latest release. Updates are
-signed, and until the key exists packages don't look for any. To make it, once,
-on a Mac, after a build of the app:
+version is. `native/macos/appcast.sh` writes that one. Installed apps read the
+one of the latest release, so add both files before a release becomes the latest;
+until they are there, looking for updates fails. The workflows that call the
+package one have to pass `SPARKLE_PRIVATE_KEY` on.
+
+Updates are signed, and until the key exists packages don't look for any. To make
+it, once, on a Mac, after a build of the app:
 
 ```sh
 cd native/macos/.build/artifacts/sparkle/Sparkle/bin
 ./generate_keys                        # keeps the key in the keychain
 ./generate_keys -p > ../../../../../update-key.txt   # native/macos/update-key.txt: commit this
 ./generate_keys -x private-key         # writes the private key to a file
-gh secret set SPARKLE_PRIVATE_KEY < private-key      # and keep a copy somewhere safe
+gh secret set SPARKLE_PRIVATE_KEY < private-key
+rm private-key                         # once a copy is somewhere safe
 ```
 
 Installed apps only trust this key. If it is lost, everyone has to download the
