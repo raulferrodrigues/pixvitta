@@ -26,6 +26,7 @@ mod svg;
 mod thumbnail;
 mod video_frame;
 mod view;
+pub mod web;
 
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::os::unix::ffi::OsStrExt;
