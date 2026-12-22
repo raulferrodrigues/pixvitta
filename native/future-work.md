@@ -35,6 +35,11 @@ because the brands can't tell them apart.
 - Blur behind menus and dialogs. Qt's blur needs a newer version than 6.4,
   so they are more opaque instead.
 
+### A pinch doesn't zoom continuous scroll
+
+Two fingers on a touchscreen zoom a single picture. In continuous scroll they
+should change the width of the column, as the wheel with Ctrl does.
+
 ## macOS interface
 
 ### Items from the web can't be saved
