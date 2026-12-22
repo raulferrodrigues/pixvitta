@@ -75,6 +75,17 @@ calls it), so this covers playback as well as AV1 images.
 Proposed direction: look again when rav1d is upgraded; decoding in a
 separate process would contain it but is a large change.
 
+### Encrypted cookies can't be read on KDE
+
+On KDE, Chrome and its relatives keep the password of their cookies in
+KWallet through KWallet's own API, in the folder "Chrome Keys". The app asks
+the Secret Service, where KDE shows them without the attributes to find them
+by. So the sign-in dialog says that the cookies are locked, and the user
+pastes them. Firefox works.
+
+Proposed direction: ask KWallet over D-Bus (`org.kde.KWallet`), tried on a
+real KDE desktop.
+
 ## Not yet seen working
 
 - Signing in to ExHentai with the account of a real browser. The files and the

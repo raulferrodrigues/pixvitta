@@ -13,8 +13,9 @@
 #include <QMap>
 #include <QTimer>
 
-// The Secret Service API, which GNOME's and KDE's keyrings offer:
+// The Secret Service API of the desktop's keyring:
 // https://specifications.freedesktop.org/secret-service-spec/latest/
+// On KDE the browsers use KWallet's own API instead, so nothing is found.
 
 namespace {
 
