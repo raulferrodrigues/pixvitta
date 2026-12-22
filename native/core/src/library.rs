@@ -396,12 +396,14 @@ impl Library {
         self.web.limited.load(Ordering::SeqCst)
     }
 
-    /// Ends every request, now and later. Loads that are waiting return.
+    /// Ends every request, now and later. Loads that are waiting return. A
+    /// download that is being written is waited for.
     pub fn halt(&self) {
         self.web.over.store(true, Ordering::SeqCst);
         if let Some(service) = &*self.web.service.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
             service.halt();
         }
+        self.downloads.finish();
     }
 
     fn scan_options(&self, location: Option<&str>) -> Options {
