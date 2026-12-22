@@ -105,6 +105,8 @@ impl Cache {
 
     fn partial(&self) -> Result<Partial> {
         let number = self.writes.replace(self.writes.get() + 1);
+        // The user may have cleared the cache folder.
+        std::fs::create_dir_all(&self.directory).map_err(unwritable)?;
         let path = self.directory.join(format!("part-{number}"));
         let file = File::create(&path).map_err(unwritable)?;
         Ok(Partial { path, file, bytes: 0 })
@@ -201,6 +203,10 @@ mod tests {
         assert!(["a", "c", "d"].iter().all(|key| cache.find(key).is_some()));
         std::fs::remove_file(first.path).unwrap();
         assert!(cache.find("a").is_none());
+        // The user may clear the whole folder.
+        std::fs::remove_dir_all(&scratch.0).unwrap();
+        store("a");
+        assert!(cache.find("a").is_some());
     }
 
     #[test]
