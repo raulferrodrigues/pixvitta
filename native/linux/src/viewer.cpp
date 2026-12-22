@@ -118,6 +118,9 @@ QStringList Viewer::neighbours() const
     QStringList ids;
     for (const int by : {1, -1}) {
         const int index = stepped(by);
+        // One from the web at the other end is more likely a wasted request.
+        if (qAbs(index - m_index) > 1 && !pv_collection_path(m_collection.get(), size_t(index)))
+            continue;
         if (index != m_index && pv_collection_listed_kind(m_collection.get(), size_t(index)) == PV_MEDIA_IMAGE)
             ids.append(mediaId(m_collection, index));
     }

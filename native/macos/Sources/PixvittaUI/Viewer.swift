@@ -224,12 +224,14 @@ final class Viewer {
         return settings.wrap_navigation ? (next + count) % count : min(max(next, 0), count - 1)
     }
 
-    /// The images one step away, the next one first.
+    /// The images one step away, the next one first. Not one from the web at
+    /// the other end: it is more likely a wasted request.
     var neighbours: [MediaItem] {
         [1, -1].compactMap { by in
             let next = stepped(by)
-            guard let collection, next != index, !collection.isListedVideo(at: next) else { return nil }
-            return collection.item(at: next)
+            guard let collection, next != index, !collection.isListedVideo(at: next),
+                  let item = collection.item(at: next), !item.isFromWeb || abs(next - index) == 1 else { return nil }
+            return item
         }
     }
 
