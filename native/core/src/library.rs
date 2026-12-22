@@ -512,6 +512,8 @@ impl Library {
 impl Drop for Library {
     fn drop(&mut self) {
         self.downloads.end();
+        // A collection that is still held keeps the web going.
+        self.notice.set(None);
     }
 }
 
