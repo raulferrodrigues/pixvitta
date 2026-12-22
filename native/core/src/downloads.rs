@@ -11,6 +11,7 @@
 use crate::collection::{Collection, Source};
 use crate::web::broker::is_cancellation;
 use crate::web::cache::CachedFile;
+use crate::web::ErrorKind::{RateLimited, SignInRequired};
 use crate::web::service::Notice;
 use crate::web::source::name_for_type;
 use std::io::{Error, ErrorKind, Result};
@@ -149,6 +150,8 @@ impl Downloads {
         let downloads = self.clone();
         let save = move |file: crate::web::Result<CachedFile>| {
             let stopped = file.as_ref().is_err_and(is_cancellation);
+            // The site would refuse the others too.
+            let refused = matches!(&file, Err(error) if matches!(error.kind, RateLimited | SignInRequired));
             let saved = file.map_err(Error::other).and_then(|file| {
                 save(&file.path, &directory, &file_name(&name_for_type(&name, &file.content_type)))
             });
@@ -157,7 +160,7 @@ impl Downloads {
                 Err(error) if !stopped => eprintln!("Pixvitta: could not download a file: {error}"),
                 _ => {}
             }
-            downloads.ended(id, if saved.is_ok() { State::Complete } else { State::Failed });
+            downloads.ended(id, if saved.is_ok() { State::Complete } else { State::Failed }, refused);
         };
         if let Some(page) = source.page() {
             page.use_file(place, save);
@@ -171,16 +174,26 @@ impl Downloads {
         Some((job.source.clone(), job.place, job.directory.clone()))
     }
 
-    fn ended(self: &Arc<Self>, id: u64, state: State) {
-        let Some((source, ..)) = self.set(id, state) else {
+    /// `refused` says that the rest of a whole collection would fail as well,
+    /// as far as it is from the same source.
+    fn ended(self: &Arc<Self>, id: u64, state: State, refused: bool) {
+        let mut jobs = self.lock();
+        let Some(job) = jobs.list.iter_mut().find(|job| job.row.id == id) else {
             return;
         };
-        let next = {
-            let jobs = self.lock();
-            let together = jobs.list.iter().any(|job| job.row.id == id && job.together);
-            let next = jobs.list.iter().find(|job| together && job.together && job.row.state == State::Queued);
-            next.map(|job| job.row.id)
-        };
+        job.row.state = state;
+        let (source, together) = (job.source.clone(), job.together);
+        let mut ended = vec![id];
+        let mut next = None;
+        for job in jobs.list.iter_mut().filter(|job| together && job.together && job.row.state == State::Queued) {
+            if refused && Arc::ptr_eq(&job.source, &source) {
+                job.row.state = State::Failed;
+                ended.push(job.row.id);
+            } else {
+                next = next.or(Some(job.row.id));
+            }
+        }
+        drop(jobs);
         match next {
             // Which gives notice of both.
             Some(next) => self.run(next),
@@ -190,8 +203,7 @@ impl Downloads {
         if let Some(page) = source.page() {
             page.later(SHOWN_AFTER, move || {
                 let mut jobs = downloads.lock();
-                let position = jobs.list.iter().position(|job| job.row.id == id);
-                let gone = position.map(|position| jobs.list.remove(position));
+                let gone: Vec<_> = jobs.list.extract_if(.., |job| ended.contains(&job.row.id)).collect();
                 drop(jobs);
                 drop(gone);
                 downloads.notice.give();
@@ -352,6 +364,8 @@ mod tests {
             let fake = FakeWeb::new();
             let (_, media) = fake.add_thread(1100, 3);
             fake.route(&media[1], 404, "", "");
+            fake.add_e_hentai_gallery(1200, 60);
+            fake.route("https://e-hentai.org/s/abcdef/1200-1", 509, "", "");
             Ok(fake)
         };
         let service = Service::start(scratch.0.join("cache"), Arc::default(), transport, Arc::default(), Arc::default());
@@ -383,6 +397,16 @@ mod tests {
         let mut files: Vec<_> = std::fs::read_dir(saved).unwrap().map(|file| file.unwrap().file_name()).collect();
         files.sort();
         assert_eq!(files, [names[0].as_str(), names[2].as_str()]);
+
+        // Once the site has had enough, the rest fails without being asked
+        // for.
+        let page = service.load("https://e-hentai.org/g/1200/abcdef1234/", false).unwrap();
+        assert!(downloads.start_all(&Collection::alone(Source::from_page(page)), &scratch.0));
+        while downloads.whole_collection() {
+            changes.recv_timeout(Duration::from_secs(20)).unwrap();
+        }
+        let failed = downloads.list().0.iter().filter(|row| row.state == State::Failed).count();
+        assert_eq!(failed, 60);
         notice.set(None);
     }
 }
