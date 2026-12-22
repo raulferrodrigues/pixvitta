@@ -17,7 +17,7 @@ final class SignInWindow: NSWindow, WKNavigationDelegate, WKUIDelegate, WKHTTPCo
         configuration.websiteDataStore = .nonPersistent()
         page = WKWebView(frame: .zero, configuration: configuration)
         super.init(contentRect: CGRect(x: 0, y: 0, width: 960, height: 760),
-                   styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         title = "Sign In to E-Hentai Forums"
         isReleasedWhenClosed = false
         tabbingMode = .disallowed
