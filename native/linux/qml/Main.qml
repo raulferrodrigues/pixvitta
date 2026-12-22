@@ -59,7 +59,8 @@ Window {
     // As keys they would depend on what Shift makes of them on the user's
     // keyboard.
     Shortcut {
-        sequence: "Ctrl+Shift+="
+        // The second is where "+" needs no Shift.
+        sequences: ["Ctrl+Shift+=", "Ctrl+Shift++"]
         context: Qt.ApplicationShortcut
         onActivated: ++Viewer.settings.interfaceZoom
     }
@@ -69,7 +70,8 @@ Window {
         onActivated: --Viewer.settings.interfaceZoom
     }
     Shortcut {
-        sequence: "Ctrl+Shift+0"
+        // The second is where "0" needs Shift.
+        sequences: ["Ctrl+Shift+0", "Ctrl+0"]
         context: Qt.ApplicationShortcut
         onActivated: Viewer.settings.interfaceZoom = 0
     }
