@@ -97,7 +97,7 @@ struct VideoControls: View {
         .disabled(player.duration == 0)
         .focused(focus.projectedValue, equals: .seek)
         .steps { player.seek(by: $0 * 5) }
-        .modifier(TimeUnderPointer(duration: player.duration, text: time))
+        .modifier(TimeUnderPointer(duration: player.duration, held: state.scrubbing ? player.position : nil, text: time))
     }
 
     /// The mute button, which the slider slides out from.
@@ -171,6 +171,9 @@ private extension View {
 /// Says over the seek bar which time the pointer is at.
 private struct TimeUnderPointer: ViewModifier {
     let duration: Double
+    /// The time the bar is dragged to. A drag doesn't move the pointer, as far
+    /// as hovering is concerned.
+    let held: Double?
     let text: (Double) -> String
     private let pointer = State<Double?>(initialValue: nil)
     /// Half a slider's knob, which can't go past the ends of its track.
@@ -183,8 +186,9 @@ private struct TimeUnderPointer: ViewModifier {
             }
             .overlay {
                 GeometryReader { area in
-                    if let x = pointer.wrappedValue, duration > 0 {
-                        let part = min(max((x - Self.inset) / max(1, area.size.width - 2 * Self.inset), 0), 1)
+                    let track = max(1, area.size.width - 2 * Self.inset)
+                    if duration > 0, let x = held.map({ Self.inset + $0 / duration * track }) ?? pointer.wrappedValue {
+                        let part = min(max((x - Self.inset) / track, 0), 1)
                         Text(text(part * duration))
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
                             .padding(.horizontal, 7)
