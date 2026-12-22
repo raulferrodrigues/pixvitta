@@ -24,6 +24,15 @@ struct StartScreen: View {
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
+                Button {
+                    NSApp.sendAction(#selector(Commands.showSettings), to: nil, from: nil)
+                } label: {
+                    Image(systemName: "gear")
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .help("Settings")
+                .accessibilityLabel("Settings")
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("From the Web").font(.headline).foregroundStyle(.secondary)
