@@ -8,7 +8,8 @@ apps lack is in [`parity.md`](parity.md) instead.
 Remove an entry when it is done.
 
 Image work is deferred: video and the app come first, and nothing under
-[Deferred: images](#deferred-images) is planned soon.
+[Deferred: images](#deferred-images) is planned soon, except animated PNG and
+AVIF, which are in step 1 of [`parity.md`](parity.md#order).
 
 ## Folder scan
 
@@ -20,10 +21,6 @@ generic brand (`isom`, `mp42`) and no extension is listed as video too,
 because the brands can't tell them apart.
 
 ## Linux interface
-
-### No blur behind menus and dialogs
-
-Qt's blur needs a newer version than 6.4, so they are more opaque instead.
 
 ### Touchscreens can't scroll or zoom
 
@@ -74,7 +71,7 @@ separate process would contain it but is a large change.
 
 ## Deferred: images
 
-Not planned soon. Recorded so the investigation isn't repeated when image
+Not planned soon, except animated PNG and AVIF. Recorded so the investigation isn't repeated when image
 work resumes.
 
 ### Animated AVIF and HEIF sequences don't play

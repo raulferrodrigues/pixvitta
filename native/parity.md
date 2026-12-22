@@ -12,8 +12,9 @@ Update a row in the pull request that changes it.
   written (`ce9e14e`, 2026-11-09), or `before` if Electron already had it then.
 - **State**: ✅ done, 🟡 partly done (the row says what differs), ❌ missing,
   — nothing to do there.
-- Electron paths are from `src/`, native ones from `native/`, and those starting
-  with `docs/`, `scripts/` or a file name alone from the repository root.
+- Electron paths are from `src/`, native ones from `native/`. `docs/`, `scripts/`
+  and `package.json` are at the repository root. Other file names alone are in
+  the folder the row names, or under `native/`.
 
 Not gaps:
 
@@ -21,6 +22,8 @@ Not gaps:
 - The same thing done the platform's way. On macOS the settings are a window,
   the filmstrip is a sidebar, the counter is in the title bar, and refresh,
   loop and fullscreen are in the menus.
+- Translations. Electron is wired for Brazilian Portuguese, but its file is
+  empty, so it only shows English.
 - Pull requests since the plan that only touched tests, CI, docs or the native
   apps.
 
@@ -73,7 +76,7 @@ Not gaps:
 | Feature | Since | Core | Linux | macOS | Electron code and notes |
 | --- | --- | --- | --- | --- | --- |
 | Own control bar: play, mute, volume, time, seeking that pauses and resumes, fading, "Show video controls" | #108 | ✅ | ✅ | ✅ | `renderer/parts/media-viewer/VideoControls.tsx`, native `VideoControls.qml` and `Overlays.swift` |
-| Letting go at the very end stops there | #108 | ✅ | ✅ | ✅ | The interfaces unpause after every drag, unlike Electron, and that is fine: run against the core's player, H.264 then stops at the end, and loops only if looping is on. The `vp9.webm` sample stops too but never reports the end, so the bar may keep showing Pause: look at it in the app |
+| Letting go at the very end stops there | #108 | ✅ | ✅ | ✅ | A drag resumes the video only if it was playing, as in Electron. Unlike Electron, native doesn't check first whether it ended, and that is fine: run against the core's player, H.264 then stops at the end, and loops only if looping is on. The `vp9.webm` sample stops too but never reports the end, so the bar may keep showing Pause: look at it in the app |
 | With "Show video controls" off, a click on the video does nothing | before | — | 🟡 | 🟡 | Native still plays or pauses |
 | Fullscreen button on the bar | #108 | — | ❌ | ❌ | |
 | How much is buffered, on the seek bar | #108 | ❌ | ❌ | ❌ | `pv_playback` has no such field |
@@ -93,14 +96,15 @@ Not gaps:
 | Reverse file order, in the order menu and Settings | #103 | ✅ | ✅ | ✅ | `main/media/mediaScanner.ts`, `renderer/parts/controls/FileOrderMenu.tsx`. In a mix each folder is reversed before interleaving: part of mixes |
 | Each folder remembers its order, reverse, layout, media size and view mode | #109 | ✅ | ✅ | ✅ | `main/stores/folderSettings.ts`, `shared/settings.ts`. Web sources and mixes must use the app's settings instead: part of those |
 | Filmstrip: outline on the current tile, icon where there is no thumbnail, new video badge | #63 | — | ✅ | ✅ | `renderer/parts/filmstrip/` |
-| Counter with digits of equal width | #63 | — | ❌ | — | `Counter` in `ControlButtons.qml` |
+| Counter and video time with digits of equal width | #63, video #108 | — | ❌ | — | `Counter` in `ControlButtons.qml`, `VideoControls.qml` |
 | **Glow effects** setting, off by default | #63 | ❌ | ❌ | ❌ | Start screen background, Open Folder button, URL fields, current filmstrip tile. Search the CSS for `data-glow` |
-| Blur behind dialogs | #63 | — | ❌ | — | Needs a newer Qt than 6.4 |
+| Blur behind dialogs and floating controls | controls before, dialogs #63 | — | ❌ | — | Needs a newer Qt than 6.4, so Linux uses more opaque colours. The .deb will bundle its own Qt |
 | Interface zoom (Shift+Ctrl/Cmd with =, - and 0) | before | — | ❌ | ❌ | `main/windows/windows.ts` |
 | Names sort as the language does | before | 🟡 | — | — | `Intl.Collator` in `main/media/mediaScanner.ts`. `natural_cmp` in `core/src/folder.rs` compares characters, so "Élan" comes after "zebra" |
 | Animated PNG and AVIF play | before | ❌ | — | — | Only the first frame shows. See [future-work.md](future-work.md#deferred-images) |
 | Blurred thumbnail and spinner while a file loads | before | — | 🟡 | 🟡 | Native shows the sharp thumbnail, which suits local files. Matters once files come from the web |
-| Arrows step with any modifier held; J, K and L work with Shift; "?" also closes the shortcuts | before | — | 🟡 | 🟡 | `shared/viewerKeys.ts`. Native takes these keys plain only, and "?" only opens |
+| Ctrl+Q quits and Ctrl+M minimises | before | — | ❌ | — | Electron's `quit` and `windowMenu` roles in `main/menus/appMenu.ts`. macOS has both |
+| Arrows, F, and Space on a video work with any modifier held; J, K and L with Shift; "?" also closes the shortcuts | before | — | 🟡 | 🟡 | `shared/viewerKeys.ts`, `renderer/app/useKeyboardShortcuts.ts`. Native takes these keys plain only, and "?" only opens |
 | Less movement when the system asks for it: no smooth scrolling or fades | before, video bar #108 | — | ❌ | ❌ | Search `renderer/` for `prefers-reduced-motion` |
 | "Next" button when a file can't be shown | before | — | ✅ | ❌ | `StageMessage` in `Overlays.swift` |
 
@@ -111,18 +115,17 @@ Not gaps:
 | New look: recent rows with an icon and a remove button on hover, spinner while loading | #63 | — | ✅ | ✅ | `renderer/folder-picker/` |
 | Settings button on the start screen | #78 | — | ✅ | ❌ | macOS has Cmd+, and the menu |
 | Version under the name | #63 | — | ❌ | ❌ | The native apps have no real version yet: `Info.plist` says 0.0.0 |
-| Icon and badge of the flavour (Nightly, dev) | badge before, icon #63 | — | ❌ | ❌ | Comes with flavours, below |
+| Icon and badge of the flavour (Nightly, dev) | badge before, icon #63 | — | ❌ | ❌ | Comes with flavours, below. On macOS only dev builds would show it |
 | Dot on the settings button when there is an update | before, start screen #78 | — | ❌ | ❌ | Comes with updates, below |
-| Brazilian Portuguese | before | ❌ | ❌ | ❌ | `renderer/i18n/_gt/pt-BR.json`. The plan defers it, see choice 3 |
 
 ## Shipping
 
 | Feature | Since | Linux | macOS | Electron code and notes |
 | --- | --- | --- | --- | --- |
 | Packages: .deb and AppImage; DMG for Apple Silicon | DMG #116, others before | ❌ | 🟡 | `docs/releasing.md`. macOS has `build.sh`, which makes an app for that Mac only |
-| Stable and Nightly side by side, each with its own data and icon | before | ❌ | ❌ | `main/app/`, `scripts/build-linux.mjs` |
+| Stable and Nightly side by side, each with its own data and icon | before | ❌ | — | `main/app/`, `scripts/build-linux.mjs`. Electron publishes Nightly for Linux only |
 | Images and videos open with the app from the file manager | before | ❌ | ✅ | Linux needs a desktop file with the MIME types in `package.json`. macOS lists the app under Open With, but not as the default |
-| Opening a file while the app runs uses the open window | before | ❌ | ✅ | `requestSingleInstanceLock` in `main/main.ts`. A second Linux launch opens another app, and both write the same `library.json` |
+| Opening a file while the app runs uses the open window | before | ❌ | ✅ | `requestSingleInstanceLock` in `main/main.ts`. A second Linux launch opens another app, and both write the same `library.json`. It also exits when given several files, where Electron opens the first it can |
 | Updates: check at start and every 4 hours, and a button in Settings to check, download and restart | before | ❌ | ❌ | `main/updates/`. The plan has an APT repository and Sparkle instead. Electron on macOS doesn't update itself |
 
 ## Order
@@ -155,16 +158,14 @@ Each step only needs the ones before it, unless it says otherwise.
    settings from Electron once, on first start.*
 2. **Which browsers can Linux import ExHentai cookies from?** *Suggested:
    Firefox and pasting by hand first, Chrome later, because it encrypts them.*
-3. **Is Portuguese part of parity?** Electron's translation is older than
-   mixes, and the plan defers it. *Suggested: leave it out.*
-4. **Must there be an AppImage before Electron goes?** The plan holds it back
+3. **Must there be an AppImage before Electron goes?** The plan holds it back
    until the .deb is solid, but Electron's AppImage users would get no more
    updates. *Suggested: yes, as the last package.*
-5. **Pay for an Apple Developer ID?** Without one, macOS warns about the app
+4. **Pay for an Apple Developer ID?** Without one, macOS warns about the app
    when it is first opened. Electron has the same problem today, so parity
    doesn't need it.
-6. **Do glow and interface zoom belong on macOS?** They are unusual there.
+5. **Do glow and interface zoom belong on macOS?** They are unusual there.
    They are listed as gaps because the goal is full parity.
-7. **What about features Electron gets after this date?** *Suggested: the pull
+6. **What about features Electron gets after this date?** *Suggested: the pull
    request that adds one adds its row here, so the list stays true.* That
    also moves the finish line. Until this is chosen, the date above holds.
