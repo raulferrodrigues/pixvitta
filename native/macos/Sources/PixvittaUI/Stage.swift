@@ -132,7 +132,6 @@ final class Stage: NSView {
             : file.map { PictureView.Source(file: $0, isVideo: isVideo, thumbnailOnly: isVideo) }
         picture.neighbours = continuous ? [] : viewer.neighbours
         picture.mediaSize = settings.size
-        picture.isHidden = continuous
         column.isHidden = !continuous
         column.mediaSize = settings.size
         column.playable = settings.video_controls
@@ -153,7 +152,7 @@ final class Stage: NSView {
             wake()
             flashName()
         }
-        updateWaiting()
+        updatePicture()
         _ = (viewer.loading, viewer.downloads.entries, viewer.error, viewer.notice, viewer.sourcesVisible)
         needsLayout = true
         updateOverlays()
@@ -161,12 +160,16 @@ final class Stage: NSView {
 
     private func updatePlayer() {
         _ = (player.size, player.failed, player.paused, controls.scrubbing, controls.focused)
-        updateWaiting()
+        updatePicture()
         needsLayout = true
         updateOverlays()
     }
 
-    private func updateWaiting() { picture.waiting = !continuous && viewer.currentIsVideo && player.loading }
+    /// A video that failed keeps no still behind the message that says so.
+    private func updatePicture() {
+        picture.waiting = !continuous && viewer.currentIsVideo && player.loading
+        picture.isHidden = continuous || viewer.currentIsVideo && player.failed
+    }
 
     private func placeVideo() {
         if continuous {
