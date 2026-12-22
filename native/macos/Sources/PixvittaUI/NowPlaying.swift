@@ -64,7 +64,8 @@ final class NowPlaying {
             return show(nil)
         }
         // The system counts along by itself, unless told that playback jumped.
-        if let shown, shown.duration == now.duration, shown.paused == now.paused,
+        // The duration of a file that doesn't say it grows as it is read.
+        if let shown, abs(shown.duration - now.duration) < 1, shown.paused == now.paused,
            abs(shown.expected - now.position) < 1 { return }
         show(now)
     }
