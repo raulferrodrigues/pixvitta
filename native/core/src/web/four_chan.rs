@@ -33,6 +33,12 @@ struct Reference {
     page_url: String,
 }
 
+impl Reference {
+    fn api_url(&self) -> String {
+        format!("https://a.4cdn.org/{}/thread/{}.json", self.board, self.thread)
+    }
+}
+
 struct Attachment {
     key: String,
     name: String,
@@ -81,7 +87,11 @@ impl Provider for FourChan {
         Box::pin(async move {
             let reference = parse_url(&location)
                 .ok_or_else(|| Error::new(ErrorKind::InvalidLocation, "not the address of a 4chan thread"))?;
-            let thread = fetch(&broker, &threads, reference).await?;
+            // Loads of one thread at the same time share the request, as
+            // only a finished one counts for the ten seconds.
+            let api_url = reference.api_url();
+            let fetching = |_| async move { fetch(&broker, &threads, reference).await };
+            let thread = acquisitions.acquire(&api_url, Priority::High, fetching).result().await?;
             Ok(loaded(acquisitions, thread))
         })
     }
@@ -106,10 +116,7 @@ fn parse_url(location: &str) -> Option<Reference> {
 }
 
 async fn fetch(broker: &Broker, threads: &RefCell<HashMap<String, Known>>, reference: Reference) -> Result<Rc<Thread>> {
-    let api_url = format!(
-        "https://a.4cdn.org/{}/thread/{}.json",
-        reference.board, reference.thread
-    );
+    let api_url = reference.api_url();
     let mut request = Request::get(&api_url, "application/json");
     let mut before = None;
     if let Some(known) = threads.borrow().get(&api_url) {
@@ -375,6 +382,18 @@ mod tests {
             assert!(last.headers.iter().any(|header| header.0 == "if-modified-since"));
             let keys = |loaded: &Loaded| loaded.items.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
             assert_eq!(keys(&first), keys(&again));
+        });
+    }
+
+    #[test]
+    fn a_thread_loaded_twice_at_once_is_asked_for_once() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let (page, _) = fake.add_thread(1300, 2);
+            let web = fake.web("twice");
+            let (first, second) = tokio::join!(web.load(&page, false), web.load(&page, true));
+            assert_eq!((first.unwrap().items.len(), second.unwrap().items.len()), (2, 2));
+            assert_eq!(fake.urls("a.4cdn.org").len(), 1);
         });
     }
 
