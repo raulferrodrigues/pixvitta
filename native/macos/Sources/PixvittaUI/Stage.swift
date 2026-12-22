@@ -390,8 +390,9 @@ final class Stage: NSView {
         guard pressed != nil else { return }
         pressed = nil
         guard viewer.settings.video_controls else { return }
-        if continuous, let index = column.file(at: column.convert(event.locationInWindow, from: nil)) {
-            guard viewer.collection?.isVideo(at: index) == true else { return }
+        if continuous {
+            guard let index = column.file(at: column.convert(event.locationInWindow, from: nil)),
+                  viewer.collection?.isVideo(at: index) == true else { return }
             if index != viewer.index { return play(index) }
         }
         if viewer.currentIsVideo { togglePlayback() }
