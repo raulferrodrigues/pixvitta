@@ -42,6 +42,8 @@ set_info PixvittaFlavor "$flavor"
 cp .build/release/Pixvitta "$app/Contents/MacOS/"
 if [ $flavor = stable ]; then
     cp ../../build/icon.icns "$app/Contents/Resources/"
+    # Only this one is given to others, and it has to carry them.
+    python3 ../licenses.py "$app/Contents/Resources/Licenses.txt" aarch64-apple-darwin
 else
     icons=build/icon.iconset
     rm -rf $icons && mkdir $icons
