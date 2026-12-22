@@ -230,6 +230,8 @@ private:
         // item stays.
         bool again = false;
         bool adds = false;
+        // The user didn't ask for it, so what the interface says stays.
+        bool quiet = false;
     };
     using Load = std::function<int(pv_collection **)>;
 
@@ -270,6 +272,8 @@ private:
     // The file of an image to copy, until it arrives.
     std::shared_ptr<Fetch> m_copied;
     bool m_loading = false;
+    // The settings for the order of the files changed meanwhile.
+    bool m_listAgain = false;
     QString m_error;
     bool m_signInNeeded = false;
     // Tries again what needs the account.

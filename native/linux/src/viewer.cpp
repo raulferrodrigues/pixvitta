@@ -264,7 +264,8 @@ void Viewer::load(const Request &request, const Load &load)
     const int id = ++m_loads;
     m_opening.clear();
     setLoading(true);
-    setNotice(QString());
+    if (!request.quiet)
+        setNotice(QString());
     m_pool.start([this, id, request, load] {
         pv_collection *result = nullptr;
         const int status = load(&result);
@@ -273,8 +274,11 @@ void Viewer::load(const Request &request, const Load &load)
         QMetaObject::invokeMethod(
             this,
             [this, id, request, load, status, collection] {
-                if (id == m_loads)
-                    loaded(request, load, status, collection);
+                if (id != m_loads)
+                    return;
+                loaded(request, load, status, collection);
+                if (std::exchange(m_listAgain, false) && canSort())
+                    reload(true);
             },
             Qt::QueuedConnection);
     });
@@ -346,7 +350,8 @@ void Viewer::openRecent(int index)
 
 void Viewer::add(const QByteArray &location)
 {
-    if (location.isEmpty())
+    // One at a time, as it adds to what is open now.
+    if (location.isEmpty() || (m_loading && m_collection))
         return;
     Request request = requestFor(location);
     request.adds = true;
@@ -492,13 +497,17 @@ void Viewer::signOut()
 void Viewer::reload(bool onlyFolders)
 {
     // One request after another would go out while Ctrl+R is held.
-    if (!m_collection || (m_loading && !onlyFolders))
+    // A new order of the files waits for what is loading.
+    if (m_loading)
+        m_listAgain = m_listAgain || onlyFolders;
+    if (m_loading || !m_collection)
         return;
     Request request;
     request.name = title();
     request.web = pv_collection_origin(m_collection.get()) != nullptr;
     request.mix = pv_collection_source_count(m_collection.get()) > 1;
     request.again = true;
+    request.quiet = onlyFolders;
     load(request, [library = m_library, collection = m_collection, index = m_index, onlyFolders](pv_collection **out) {
         return pv_library_reload(library, collection.get(), size_t(index), onlyFolders, out);
     });
@@ -553,7 +562,8 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
     // Keeps up with moves made while it ran.
     const int kept = request.again ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
     show(collection, kept >= 0 ? kept : int(pv_collection_selected(collection.get())));
-    setError(QString());
+    if (!request.quiet)
+        setError(QString());
     if (request.adds)
         emit addFinished(true);
 }

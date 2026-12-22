@@ -46,6 +46,8 @@ final class Viewer {
     @ObservationIgnored private var loads = 0
     /// What the latest load opens. Nil for a refresh or an added source.
     @ObservationIgnored private var opening: String?
+    /// The settings for the order of the files changed while something loads.
+    @ObservationIgnored private var listAgain = false
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// Tries again what needs the account.
     @ObservationIgnored private var refused: (() -> Void)?
@@ -91,6 +93,8 @@ final class Viewer {
         /// It is the open collection, changed or as it is now, so the current
         /// item stays.
         var again = false
+        /// The user didn't ask for it, so what the interface says stays.
+        var quiet = false
         /// Called once it has been added, or was there already.
         var added: (() -> Void)?
     }
@@ -156,6 +160,8 @@ final class Viewer {
             return
         }
         guard let collection else { return open(location: location) }
+        // One at a time, as it adds to what is open now.
+        guard !loading else { return }
         let index = index
         var request = request(for: location)
         request.again = true
@@ -211,11 +217,15 @@ final class Viewer {
 
     private func reload(onlyFolders: Bool) {
         guard let collection else { return }
-        // One request after another would go out while Command-R is held.
-        if loading, !onlyFolders { return }
+        // One request after another would go out while Command-R is held. A
+        // new order of the files waits for what is loading.
+        guard !loading else {
+            listAgain = listAgain || onlyFolders
+            return
+        }
         let index = index
         let request = Request(name: collection.title, isFromWeb: collection.origin != nil,
-                              isMix: collection.sources.count > 1, again: true)
+                              isMix: collection.sources.count > 1, again: true, quiet: onlyFolders)
         load(request) { library in
             var out: OpaquePointer?
             return (pv_library_reload(library.handle, collection.handle, index, onlyFolders, &out), out)
@@ -267,7 +277,7 @@ final class Viewer {
         opening = nil
         let id = loads
         loading = true
-        notice = nil
+        if !request.quiet { notice = nil }
         let library = library
         let retry = { [weak self] () -> Void in self?.load(request, load) }
         Task {
@@ -281,7 +291,7 @@ final class Viewer {
                 // Keeps up with moves made while it ran.
                 let kept = request.again ? self.collection.flatMap { collection.index(of: self.index, in: $0) } : nil
                 show(collection, at: kept ?? collection.selected)
-                error = nil
+                if !request.quiet { error = nil }
                 request.added?()
             } else if status == PV_ERROR_ALREADY_THERE {
                 error = nil
@@ -292,6 +302,10 @@ final class Viewer {
                 refused = retry
                 error = problem(request, status)
                 signInNeeded = status == PV_ERROR_SIGN_IN_REQUIRED
+            }
+            if listAgain {
+                listAgain = false
+                if self.collection?.canSort == true { reload(onlyFolders: true) }
             }
         }
     }
