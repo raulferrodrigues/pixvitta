@@ -153,6 +153,9 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         viewer.settings.auto_hide_controls ? options.union(.autoHideToolbar) : options
     }
 
+    /// Even while a small window, such as the settings, is still open.
+    func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
+
     func windowWillEnterFullScreen(_ notification: Notification) {
         showControls(true)
         stage.fullScreenWillChange()
