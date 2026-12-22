@@ -105,6 +105,8 @@ struct VideoControls: View {
         let out = volumeHovered.wrappedValue || volumeHeld.wrappedValue || focus.wrappedValue == .volume
         return HStack(spacing: 0) {
             button(volumeSymbol, silent ? "Unmute" : "Mute") {
+                // As it was, before the volume changes it.
+                let silent = silent
                 if viewer.settings.video_volume == 0 { viewer.change(\.video_volume, to: 1) }
                 viewer.change(\.video_muted, to: !silent)
             }
