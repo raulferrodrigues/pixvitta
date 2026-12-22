@@ -1,3 +1,4 @@
+#include "runningapp.h"
 #include "viewer.h"
 
 #include <QGuiApplication>
@@ -20,6 +21,8 @@ int main(int argc, char *argv[])
     // libmpv's render API draws with OpenGL, so the scene graph has to as well.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 
+    // Qt takes it out of the environment.
+    const QByteArray activationToken = qgetenv("XDG_ACTIVATION_TOKEN");
     QGuiApplication app(argc, argv);
     // Names the settings and cache folders. The Electron app has its own
     // under "pixvitta" while both exist.
@@ -31,23 +34,29 @@ int main(int argc, char *argv[])
     std::setlocale(LC_NUMERIC, "C");
 
     // Qt has removed its own options by now.
-    if (argc > 2) {
-        qCritical("Usage: pixvitta [folder, file or address]");
-        return 2;
-    }
+    const QList<QByteArray> locations = locationsIn(QList<QByteArray>(argv + 1, argv + argc));
+    RunningApp running;
+    if (running.handOver(locations, activationToken))
+        return 0;
 
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     Viewer viewer(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation),
                   cache + QStringLiteral("/thumbnails"), cache + QStringLiteral("/web"));
-    // The path as given: it need not be valid text.
-    if (argc == 2)
-        viewer.open(argv[1]);
+    viewer.open(locations);
 
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/Pixvitta/qml/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    const auto window = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
+    QObject::connect(&running, &RunningApp::asked, window, [&viewer, window](const QList<QByteArray> &asked) {
+        viewer.open(asked);
+        window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
+        window->raise();
+        window->requestActivate();
+    });
 
     return QGuiApplication::exec();
 }

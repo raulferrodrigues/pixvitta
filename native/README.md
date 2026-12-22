@@ -99,8 +99,12 @@ pkg-config programs for the core's own build.
 Run it on a folder, a file or an address, or on nothing for the start screen:
 
 ```sh
-native/linux/build/pixvitta [path]
+native/linux/build/pixvitta [path...]
 ```
+
+Of several, it opens the first that opens. One Pixvitta runs at a time: when
+you start another, the one that runs opens what you gave it and comes to the
+front.
 
 Press `?` in the app for the keyboard shortcuts.
 

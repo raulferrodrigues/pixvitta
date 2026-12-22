@@ -307,6 +307,18 @@ void Viewer::open(const QByteArray &location)
     m_opening = location;
 }
 
+void Viewer::open(const QList<QByteArray> &locations)
+{
+    if (locations.isEmpty())
+        return;
+    load(requestFor(locations.first()), [library = m_library, locations](pv_collection **out) {
+        const int first = pv_library_load(library, locations.first().constData(), out);
+        for (int next = 1; *out == nullptr && next < locations.size(); ++next)
+            pv_library_load(library, locations[next].constData(), out);
+        return *out ? int(PV_OK) : first;
+    });
+}
+
 void Viewer::openMix(uint64_t mix, const QString &title)
 {
     const QByteArray opening = "mix " + QByteArray::number(qulonglong(mix));
