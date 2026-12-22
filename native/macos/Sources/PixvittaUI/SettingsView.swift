@@ -40,7 +40,7 @@ struct SettingsView: View {
             Section("Updates") {
                 LabeledContent {
                     Button(updates.found == nil ? "Check for Updates…" : "Update…", action: updates.check)
-                        .disabled(!Updates.isPossible)
+                        .disabled(!updates.canCheck)
                 } label: {
                     label(updates.found.map { "Pixvitta \($0) is available" } ?? "\(Build.name) \(Build.version)",
                           Updates.isPossible ? "Looks for updates by itself too." : "This build doesn’t get updates.")
