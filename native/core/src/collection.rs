@@ -7,6 +7,7 @@
 //! out. Collections share the sources they have in common, so adding one to a
 //! mix doesn't load the others again or stop what they are fetching.
 
+use crate::downloads;
 use crate::folder::Folder;
 use crate::image::{self, DecodeError};
 use crate::library::LoadError;
@@ -15,13 +16,14 @@ use crate::sniff::Kind;
 use crate::thumbnail::{Thumbnail, Thumbnailer};
 use crate::view::Size;
 use crate::web;
-use crate::web::service::{Callback, Fetch, Page, Part};
+use crate::web::service::{Callback, Fetch, Fetched, Page, Part};
+use crate::web::source::name_for_type;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, OsStr};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// How wide an image is taken to be when its site only has a thumbnail to go
 /// by: what E-Hentai scales its images to.
@@ -89,7 +91,16 @@ impl Source {
         self.items.len()
     }
 
-    fn page(&self) -> Option<&Page> {
+    /// The name of the item at a place.
+    pub fn name(&self, place: usize) -> &CStr {
+        &self.items[place].name
+    }
+
+    pub fn id(&self, place: usize) -> u64 {
+        self.items[place].id
+    }
+
+    pub fn page(&self) -> Option<&Page> {
         match &self.content {
             Content::Web(page) => Some(page),
             _ => None,
@@ -113,7 +124,7 @@ impl From<Source> for Member {
 }
 
 pub struct Collection {
-    /// Never empty.
+    /// Only `of` can make it empty.
     pub members: Vec<Member>,
     pub title: CString,
     /// The item to show first.
@@ -153,6 +164,21 @@ impl Collection {
         Collection { title, members, selected: 0, mix, added: None, changed: false, items, places }
     }
 
+    /// A list of items that needn't be all of what their sources have.
+    pub fn of(items: impl Iterator<Item = (Arc<Source>, usize)>) -> Collection {
+        let mut list = Collection::new(Vec::new(), None);
+        for (source, place) in items {
+            let known = list.members.iter().position(|member| Arc::ptr_eq(&member.source, &source));
+            let member = known.unwrap_or(list.members.len());
+            list.places.insert(source.id(place), list.items.len());
+            list.items.push((member, place));
+            if known.is_none() {
+                list.members.push(Member { source, error: None });
+            }
+        }
+        list
+    }
+
     /// Its source, if it isn't a mix.
     pub fn only(&self) -> Option<&Source> {
         match &self.members[..] {
@@ -173,6 +199,16 @@ impl Collection {
     /// Whether it has files that can be put in another order.
     pub fn can_sort(&self) -> bool {
         self.members.iter().any(|member| matches!(member.source.content, Content::Folder(_)))
+    }
+
+    /// Whether its sites are fine with fetching everything there is.
+    pub fn can_download_all(&self) -> bool {
+        let allows = |member: &Member| match &member.source.content {
+            Content::Folder(_) => false,
+            Content::Web(page) => page.can_download_all,
+            Content::Nothing => true,
+        };
+        self.count() > 0 && self.members.iter().all(allows)
     }
 
     pub fn is_member(&self, location: &CStr) -> bool {
@@ -309,7 +345,13 @@ impl Collection {
             Content::Folder(folder) => Some(ItemFile::Here(folder.entries[place].path.clone())),
             Content::Web(page) => {
                 let size = page.items[place].size;
-                Some(ItemFile::Fetched { fetch: page.fetch(place, part, done), size, path: Default::default() })
+                Some(ItemFile::Fetched {
+                    fetch: page.fetch(place, part, done),
+                    size,
+                    name: source.items[place].name.clone(),
+                    path: Default::default(),
+                    named: Default::default(),
+                })
             }
             Content::Nothing => None,
         }
@@ -323,8 +365,10 @@ pub enum ItemFile {
         fetch: Fetch,
         /// Of the item itself, in pixels, if the source says.
         size: Option<(u32, u32)>,
-        /// The path, once it is asked for.
-        path: std::sync::OnceLock<CString>,
+        name: CString,
+        /// The path or the address, once it is asked for.
+        path: OnceLock<CString>,
+        named: OnceLock<Option<CString>>,
     },
 }
 
@@ -333,9 +377,33 @@ impl ItemFile {
     pub fn path(&self) -> Option<web::Result<&CStr>> {
         match self {
             ItemFile::Here(path) => Some(Ok(path)),
-            ItemFile::Fetched { fetch, path, .. } => Some(fetch.result()?.map(|file| {
-                path.get_or_init(|| CString::new(file.path.as_os_str().as_bytes()).unwrap_or_default()).as_c_str()
+            ItemFile::Fetched { fetch, path, .. } => Some(fetch.result()?.map(|fetched| {
+                let bytes = || match fetched {
+                    Fetched::File(file) => file.path.into_os_string().into_vec(),
+                    Fetched::Link(link) => link.into_bytes(),
+                };
+                path.get_or_init(|| CString::new(bytes()).unwrap_or_default()).as_c_str()
             })),
+        }
+    }
+
+    /// The file under the item's own name, to give to other apps. One from
+    /// the web gets such a name beside the cached file, until this is asked
+    /// for another item or the app starts again.
+    pub fn named_path(&self) -> Option<&CStr> {
+        match self {
+            ItemFile::Here(path) => Some(path),
+            ItemFile::Fetched { fetch, name, named, .. } => {
+                let Some(Ok(Fetched::File(file))) = fetch.result() else {
+                    return None;
+                };
+                let path = named.get_or_init(|| {
+                    let name = downloads::file_name(&name_for_type(&name.to_string_lossy(), &file.content_type));
+                    let path = file.give_name(&name).inspect_err(|error| eprintln!("Pixvitta: {error}"));
+                    path.ok().and_then(|path| CString::new(path.into_os_string().into_vec()).ok())
+                });
+                path.as_deref()
+            }
         }
     }
 

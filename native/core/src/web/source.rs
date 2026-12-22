@@ -197,6 +197,22 @@ pub fn check_media(response: &Response, kind: Kind) -> Result<String> {
     }
 }
 
+/// A file's name with the extension of the type its site gave it, if the name
+/// says something else.
+pub fn name_for_type(name: &str, content_type: &str) -> String {
+    let types = || IMAGE_TYPES.iter().chain(VIDEO_TYPES);
+    let Some((extension, _)) = types().find(|known| known.1 == content_type) else {
+        return name.to_string();
+    };
+    let path = Path::new(name);
+    let named = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let known = types().find(|known| known.0.eq_ignore_ascii_case(named));
+    if known.is_some_and(|known| known.1 == content_type) {
+        return name.to_string();
+    }
+    path.with_extension(extension).to_string_lossy().into_owned()
+}
+
 /// The text in a piece of HTML, on one line. None if there is none.
 pub fn text_of_html(html: &str) -> Option<String> {
     let fragment = scraper::Html::parse_fragment(html);

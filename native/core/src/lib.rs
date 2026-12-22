@@ -12,6 +12,7 @@
 
 mod av1;
 mod collection;
+mod downloads;
 mod folder;
 mod heif;
 mod image;
@@ -675,6 +676,82 @@ pub unsafe extern "C" fn pv_collection_release(collection: *mut PvCollection) {
     }
 }
 
+// Downloads
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_can_download_all(collection: *const PvCollection) -> bool {
+    collection.as_ref().is_some_and(|collection| collection.0.can_download_all())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_download(
+    library: *mut PvLibrary,
+    collection: *const PvCollection,
+    index: usize,
+    directory: *const c_char,
+) -> bool {
+    let (Some(library), Some(collection), Some(directory)) =
+        (library.as_ref(), collection.as_ref(), path_from(directory))
+    else {
+        return false;
+    };
+    library.0.downloads.start(&collection.0, index, directory)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_download_all(
+    library: *mut PvLibrary,
+    collection: *const PvCollection,
+    directory: *const c_char,
+) -> bool {
+    let (Some(library), Some(collection), Some(directory)) =
+        (library.as_ref(), collection.as_ref(), path_from(directory))
+    else {
+        return false;
+    };
+    library.0.downloads.start_all(&collection.0, directory)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_downloading_all(library: *const PvLibrary) -> bool {
+    library.as_ref().is_some_and(|library| library.0.downloads.whole_collection())
+}
+
+pub struct PvDownloads {
+    rows: Vec<downloads::Row>,
+    items: PvCollection,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_downloads(library: *const PvLibrary) -> *mut PvDownloads {
+    library.as_ref().map_or(ptr::null_mut(), |library| {
+        let (rows, items) = library.0.downloads.list();
+        Box::into_raw(Box::new(PvDownloads { rows, items: PvCollection(items) }))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_downloads_items(downloads: *const PvDownloads) -> *const PvCollection {
+    downloads.as_ref().map_or(ptr::null(), |downloads| &downloads.items)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_downloads_id(downloads: *const PvDownloads, index: usize) -> u64 {
+    downloads.as_ref().and_then(|downloads| downloads.rows.get(index)).map_or(0, |row| row.id)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_downloads_state(downloads: *const PvDownloads, index: usize) -> c_int {
+    downloads.as_ref().and_then(|downloads| downloads.rows.get(index)).map_or(0, |row| row.state as c_int)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_downloads_release(downloads: *mut PvDownloads) {
+    if !downloads.is_null() {
+        drop(Box::from_raw(downloads));
+    }
+}
+
 // Item files
 
 pub struct PvFetch(collection::ItemFile);
@@ -687,7 +764,7 @@ pub unsafe extern "C" fn pv_fetch_start(
     done: Option<player::WakeupCallback>,
     ctx: *mut c_void,
 ) -> *mut PvFetch {
-    let part = value_from(part, &[(Part::Media, 0), (Part::Thumbnail, 1)]);
+    let part = value_from(part, &[(Part::Media, 0), (Part::Thumbnail, 1), (Part::Link, 2)]);
     let file = collection.as_ref().zip(part).and_then(|(collection, part)| {
         collection.0.fetch(index, part, callback_from(done, ctx))
     });
@@ -708,6 +785,11 @@ pub unsafe extern "C" fn pv_fetch_status(fetch: *const PvFetch) -> c_int {
 pub unsafe extern "C" fn pv_fetch_path(fetch: *const PvFetch) -> *const c_char {
     let path = fetch.as_ref().and_then(|fetch| fetch.0.path()).and_then(Result::ok);
     path.map_or(ptr::null(), CStr::as_ptr)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_fetch_named_path(fetch: *const PvFetch) -> *const c_char {
+    fetch.as_ref().and_then(|fetch| fetch.0.named_path()).map_or(ptr::null(), CStr::as_ptr)
 }
 
 #[no_mangle]

@@ -28,6 +28,25 @@ pub struct CachedFile {
     pub bytes: u64,
 }
 
+impl CachedFile {
+    /// Makes the file available under another name too, in a folder of its
+    /// own. The last file that got one loses it, but not what has it open.
+    pub fn give_name(&self, name: &str) -> std::io::Result<PathBuf> {
+        let files = self.path.parent().unwrap_or(Path::new("/"));
+        let named = files.join("named");
+        match std::fs::remove_dir_all(&named) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        // Not the same path again, as other apps may remember what was there.
+        let directory = named.join(format!("{:x}", crate::library::new_id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join(name);
+        std::fs::hard_link(&self.path, &path).or_else(|_| std::fs::copy(&self.path, &path).map(drop))?;
+        Ok(path)
+    }
+}
+
 struct Entry {
     file: CachedFile,
     used: Instant,
@@ -207,6 +226,17 @@ mod tests {
         std::fs::remove_dir_all(&scratch.0).unwrap();
         store("a");
         assert!(cache.find("a").is_some());
+    }
+
+    #[test]
+    fn a_file_can_have_a_name_of_its_own() {
+        let scratch = Scratch::new("cache-names");
+        let cache = Cache::open(&scratch.0).unwrap().unwrap();
+        let store = |key: &str| cache.store_bytes(key, "image/png".into(), key.as_bytes()).unwrap();
+        let first = store("a").give_name("first.png").unwrap();
+        let second = store("b").give_name("second.png").unwrap();
+        assert!(second.ends_with("second.png") && !first.exists());
+        assert_eq!(std::fs::read(&second).unwrap(), b"b");
     }
 
     #[test]
