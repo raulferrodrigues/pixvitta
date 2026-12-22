@@ -1,12 +1,12 @@
 import CPixvitta
 import MediaPlayer
 
-/// Offers the video to the system from when it first plays until it is gone:
-/// the media keys and the system's own player controls work on it. It never
-/// says the file's name, only the app's.
+/// Offers the video to the system from when it is first heard until it is
+/// gone: the media keys and the system's own player controls work on it. It
+/// never says the file's name, only the app's.
 ///
-/// Like browsers, it leaves the controls to what already has them for a video
-/// too short to be worth controlling.
+/// Like browsers, it leaves the controls to what already has them, such as
+/// music, for a video without sound or too short to be worth controlling.
 @MainActor
 final class NowPlaying {
     private weak var player: Player?
@@ -50,11 +50,13 @@ final class NowPlaying {
     }
 
     /// Call it with where playback is now, or nil when there is no video.
-    func follow(_ playback: pv_playback?) {
+    /// `audible` is whether its sound, if it has any, can be heard.
+    func follow(_ playback: pv_playback?, audible: Bool) {
         guard let playback, !playback.failed else { return show(nil) }
         // While the next video of a collection starts it has no duration yet.
         if playback.duration == 0, shown != nil { return }
-        guard playback.duration >= Self.shortest, shown != nil || !playback.paused else { return show(nil) }
+        guard playback.duration >= Self.shortest, playback.has_sound,
+              shown != nil || audible && !playback.paused else { return show(nil) }
         // The system counts along by itself, unless told that playback jumped.
         if let shown, shown.duration == playback.duration, shown.paused == playback.paused,
            abs(shown.expected - playback.position) < 1 { return }
