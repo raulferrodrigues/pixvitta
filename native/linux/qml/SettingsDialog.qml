@@ -73,6 +73,8 @@ T.Popup {
                 scroll.scrollBy(page, true)
             else if (event.key === Qt.Key_PageUp)
                 scroll.scrollBy(-page, true)
+            else if (event.text === "?" && dialog.shortcuts)
+                dialog.close()
             else if (event.text === "?")
                 dialog.page = "shortcuts"
             else

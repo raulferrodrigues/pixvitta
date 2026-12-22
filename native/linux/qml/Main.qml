@@ -13,8 +13,12 @@ Window {
     color: Theme.background
     title: Viewer.currentName || Viewer.title
     visibility: Ui.fullscreen ? Window.FullScreen : Window.AutomaticVisibility
-    // The window manager can leave fullscreen too.
-    onVisibilityChanged: Ui.fullscreen = visibility === Window.FullScreen
+    // The window manager can leave fullscreen too. A minimized window comes back
+    // the way it was.
+    onVisibilityChanged: {
+        if (visibility !== Window.Minimized)
+            Ui.fullscreen = visibility === Window.FullScreen
+    }
     Component.onCompleted: Ui.pointer.window = window
 
     Connections {
@@ -49,7 +53,8 @@ Window {
     }
 
     // Keys come here from whatever has the focus, unless that used them.
-    // Popups keep theirs.
+    // Popups keep theirs. The arrows, F, Escape and Space work with any
+    // modifier held, as in the Electron app.
     Item {
         id: root
         anchors.fill: parent
@@ -74,11 +79,15 @@ Window {
                 Ui.settingsWanted("settings")
             else if (control && event.key === Qt.Key_W)
                 window.close()
+            else if (control && event.key === Qt.Key_Q)
+                Qt.quit()
+            else if (control && event.key === Qt.Key_M)
+                Viewer.minimize(window)
             else if (event.text === "?")
                 Ui.settingsWanted("shortcuts")
-            else if (plain && (event.key === Qt.Key_F || event.key === Qt.Key_F11))
+            else if (event.key === Qt.Key_F || (plain && event.key === Qt.Key_F11))
                 Ui.fullscreen = !Ui.fullscreen
-            else if (plain && event.key === Qt.Key_Escape) {
+            else if (event.key === Qt.Key_Escape) {
                 // Back from a button reached with Tab, before anything else.
                 if (root.Window.activeFocusItem !== root)
                     root.forceActiveFocus()
@@ -88,9 +97,9 @@ Window {
                 Viewer.refresh()
             else if (Viewer.count === 0 || typing)
                 event.accepted = false
-            else if (plain && event.key === Qt.Key_Right)
+            else if (event.key === Qt.Key_Right)
                 Viewer.next()
-            else if (plain && event.key === Qt.Key_Left)
+            else if (event.key === Qt.Key_Left)
                 Viewer.previous()
             // Without Num Lock it is Insert.
             else if (event.modifiers === Qt.KeypadModifier && (event.key === Qt.Key_0 || event.key === Qt.Key_Insert)) {

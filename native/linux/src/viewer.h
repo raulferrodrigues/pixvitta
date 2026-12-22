@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <QWindow>
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
@@ -174,6 +175,9 @@ public:
     Q_INVOKABLE void signOut();
     // Where to look for another folder: next to the open or the last one.
     Q_INVOKABLE QUrl folderToBrowse() const;
+    // Unlike showMinimized(), keeps a fullscreen window fullscreen for when it
+    // comes back.
+    Q_INVOKABLE void minimize(QWindow *window) const;
 
     Q_INVOKABLE void next() { step(1); }
     Q_INVOKABLE void previous() { step(-1); }
