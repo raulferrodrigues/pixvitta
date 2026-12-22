@@ -425,10 +425,10 @@ int pv_thumbnailer_load(const pv_thumbnailer *thumbnailer, const pv_fetch *fetch
 
 /* Animations ------------------------------------------------------------- */
 
-/* Plays an image frame by frame. Animated GIF, WebP and PNG have their
- * frames; any other image is a still with a single frame. Frames are decoded one at
- * a time as they are asked for, so an animation's memory doesn't grow with
- * its length. */
+/* Plays an image frame by frame. Animated GIF, WebP and PNG files and HEIF
+ * sequences (animated AVIF) have their frames; any other image is a still
+ * with a single frame. Frames are decoded one at a time as they are asked
+ * for, so an animation's memory doesn't grow with its length. */
 typedef struct pv_animation pv_animation;
 
 /* Opens any image the core can decode. Safe to call from any thread. */
