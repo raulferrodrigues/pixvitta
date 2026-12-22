@@ -141,6 +141,8 @@ has to be at least as new as the one it was built on. It needs `dpkg-dev` and
 oldest it builds on; a package made there also installs on Ubuntu 24.04 and
 newer.
 
+A nightly's program is called `pixvitta-nightly`, in the build directory too.
+
 The package has the name of the Electron app's, `pixvitta` or
 `pixvitta-nightly`, so installing it replaces that app. It leaves that app's
 settings alone.
