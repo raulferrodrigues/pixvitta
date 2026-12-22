@@ -137,6 +137,7 @@ private final class StripItem: NSCollectionViewItem {
     private let badge = NSImageView()
     private var file: MediaItem?
     private var downloadBadge: NSView?
+    private var downloadState: Downloads.State?
 
     var isCurrent = false {
         didSet {
@@ -179,6 +180,9 @@ private final class StripItem: NSCollectionViewItem {
     /// Follows the download of its file. Made for the few tiles that have one.
     func showDownload(_ downloads: Downloads) {
         let state = downloads.state(of: file)
+        // Made again, a spinner would start over.
+        guard state != downloadState else { return }
+        downloadState = state
         downloadBadge?.removeFromSuperview()
         downloadBadge = nil
         guard let state, state.started else { return }

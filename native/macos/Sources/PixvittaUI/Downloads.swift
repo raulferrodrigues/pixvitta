@@ -80,11 +80,19 @@ struct DownloadBadge: View {
 /// The same for the current item, over its picture.
 struct CurrentDownload: View {
     let viewer: Viewer
+    /// Stays while the badge fades away.
+    private let last = State<Downloads.State?>(initialValue: nil)
+
+    init(viewer: Viewer) { self.viewer = viewer }
 
     var body: some View {
-        DownloadBadge(state: viewer.downloads.state(of: viewer.current), size: 24)
+        let state = viewer.downloads.state(of: viewer.current)
+        DownloadBadge(state: state ?? last.wrappedValue, size: 24)
             .padding(6)
             .glassEffect(.overMedia, in: .circle)
+            .onChange(of: state, initial: true) { _, state in
+                if let state { last.wrappedValue = state }
+            }
     }
 }
 

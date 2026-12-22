@@ -37,7 +37,7 @@ final class Fetch: @unchecked Sendable {
     var path: String { pv_fetch_path(handle).map { String(cString: $0) } ?? "" }
 
     /// The item's file under its own name, to give to other apps, once a fetch
-    /// of its media is `ready`.
+    /// of `PV_PART_COPY` is `ready`.
     var namedPath: String? { pv_fetch_named_path(handle).map { String(cString: $0) } }
 
     /// A small picture of the item, once a fetch of its thumbnail is `ready`.
