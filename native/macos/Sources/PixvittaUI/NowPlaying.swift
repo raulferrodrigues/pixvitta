@@ -50,17 +50,23 @@ final class NowPlaying {
     }
 
     /// Call it with where playback is now, or nil when there is no video.
-    /// `audible` is whether its sound, if it has any, can be heard.
-    func follow(_ playback: pv_playback?, audible: Bool) {
+    /// `paused` also goes for one that hasn't started, and `audible` is
+    /// whether its sound, if it has any, can be heard.
+    func follow(_ playback: pv_playback?, paused: Bool, audible: Bool) {
         guard let playback, !playback.failed else { return show(nil) }
-        // While the next video of a collection starts it has no duration yet.
-        if playback.duration == 0, shown != nil { return }
-        guard playback.duration >= Self.shortest, playback.has_sound,
-              shown != nil || audible && !playback.paused else { return show(nil) }
+        var now = Shown(duration: playback.duration, paused: paused, position: playback.position)
+        if let shown, now.duration == 0 {
+            // While the next video of a collection starts, only whether it
+            // will play is known.
+            now.duration = shown.duration
+            now.position = shown.expected
+        } else if now.duration < Self.shortest || !playback.has_sound || shown == nil && (paused || !audible) {
+            return show(nil)
+        }
         // The system counts along by itself, unless told that playback jumped.
-        if let shown, shown.duration == playback.duration, shown.paused == playback.paused,
-           abs(shown.expected - playback.position) < 1 { return }
-        show(Shown(duration: playback.duration, paused: playback.paused, position: playback.position))
+        if let shown, shown.duration == now.duration, shown.paused == now.paused,
+           abs(shown.expected - now.position) < 1 { return }
+        show(now)
     }
 
     private func show(_ now: Shown?) {

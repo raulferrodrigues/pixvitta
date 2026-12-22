@@ -58,7 +58,7 @@ final class Player {
     func shutDown() {
         guard let handle else { return }
         fetch = nil
-        nowPlaying.follow(nil, audible: false)
+        nowPlaying.follow(nil, paused: true, audible: false)
         pv_player_set_wakeup_callback(handle, nil, nil)
         picture?.shutDown()
         pv_player_destroy(handle)
@@ -132,7 +132,7 @@ final class Player {
         if paused != self.paused { self.paused = paused }
         picture?.blank.value = file == nil || size.width == 0
         keepDisplayAwake(!paused && size.width > 0)
-        nowPlaying.follow(file == nil || failed ? nil : playback, audible: !muted && volume > 0)
+        nowPlaying.follow(file == nil || failed ? nil : playback, paused: paused, audible: !muted && volume > 0)
     }
 
     private func keepDisplayAwake(_ awake: Bool) {
