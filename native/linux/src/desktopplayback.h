@@ -5,6 +5,7 @@
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
 #include <QDBusObjectPath>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
@@ -53,7 +54,9 @@ private:
     QString m_status;
     QVariantMap m_metadata;
     int m_videos = 0;
-    double m_position = 0;
+    // The position the desktop has from here, and since when.
+    double m_told = 0;
+    QElapsedTimer m_sinceTold;
 };
 
 // The two MPRIS interfaces, on the DesktopPlayback object.

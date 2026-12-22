@@ -93,11 +93,15 @@ void DesktopPlayback::update()
     const bool playing = there && !m_player->paused() && duration > 0;
     setKeepingAwake(playing);
 
-    const double before = std::exchange(m_position, there ? m_player->position() : 0);
+    const double position = there ? m_player->position() : 0;
+    // The desktop counts along by itself while the status is "Playing".
+    const double expected = m_told + (m_status == QLatin1String("Playing") ? m_sinceTold.elapsed() / 1000.0 : 0);
     auto *player = findChild<MprisPlayer *>();
     const QString status = player->status();
     const bool statusChanged = std::exchange(m_status, status) != status;
     if (!m_offered) {
+        m_told = position;
+        m_sinceTold.start();
         setOffered(playing && duration >= shortest);
         return;
     }
@@ -113,9 +117,13 @@ void DesktopPlayback::update()
         m_metadata = metadata;
         tellChanged({{QStringLiteral("Metadata"), metadata}});
     }
-    // The desktop counts along by itself, unless told that playback jumped.
-    if (std::abs(m_position - before) > 1)
-        emit player->Seeked(microseconds(m_position));
+    const bool jumped = std::abs(position - expected) > 1;
+    if (statusChanged || jumped) {
+        m_told = jumped ? position : expected;
+        m_sinceTold.start();
+    }
+    if (jumped)
+        emit player->Seeked(microseconds(position));
 }
 
 void DesktopPlayback::setOffered(bool offered)
