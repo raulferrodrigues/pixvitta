@@ -244,6 +244,15 @@ frames = [100, 200]
 frame_references = ["pattern-alpha.png", "pattern-alpha.png"]
 note = "alpha in a track of its own"
 
+[[sample]]
+file = "avif/animated-premultiplied.avif"
+width = 96
+height = 64
+reference = "pattern-alpha.png"
+frames = [100, 200]
+frame_references = ["pattern-alpha.png", "pattern-alpha.png"]
+note = "the colours are stored multiplied by the alpha"
+
 # SVG
 [[sample]]
 file = "svg/pattern.svg"

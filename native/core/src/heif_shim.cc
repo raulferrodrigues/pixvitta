@@ -463,6 +463,10 @@ int pv_heif_sequence_next(pv_heif_sequence* sequence, pv_heif_picture* out, uint
     *milliseconds = uint32_t(std::min<uint64_t>(duration * 1000 / std::max(sequence->timescale, 1u), UINT32_MAX));
     int result = fill(image.get(), sequence->max_pixels, out);
     if (result == PV_HEIF_OK) {
+      // libheif only says so of stills.
+      if (heif_track_get_number_of_track_reference_of_type(sequence->track.get(), heif_fourcc('p', 'r', 'e', 'm')) > 0) {
+        out->premultiplied = 1;
+      }
       const heif_image* held = image.get();
       take_profile(heif_image_get_color_profile_type(held), heif_image_get_raw_color_profile_size(held),
                    [held](void* to) { return heif_image_get_raw_color_profile(held, to); }, out);
