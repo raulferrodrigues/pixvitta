@@ -131,7 +131,7 @@ final class Viewer {
         let index = index
         load(opening: nil) { library in
             var out: OpaquePointer?
-            return (pv_library_reload(library.handle, collection.handle, index, &out), out)
+            return (pv_library_reload(library.handle, collection.handle, index, false, &out), out)
         }
     }
 

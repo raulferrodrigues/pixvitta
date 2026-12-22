@@ -187,6 +187,11 @@ impl Page {
         self.with_viewing(move |viewing| viewing.select(index));
     }
 
+    /// Another source has the screen. One without a place yet takes `index`.
+    pub fn stand_by(&self, index: Option<usize>) {
+        self.with_viewing(move |viewing| viewing.stand_by(index));
+    }
+
     /// Gets an item's file. `done` is called once, when there is a result,
     /// unless the fetch is dropped first.
     pub fn fetch(&self, index: usize, part: Part, done: Option<Callback>) -> Fetch {

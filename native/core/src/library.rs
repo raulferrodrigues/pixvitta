@@ -1,5 +1,5 @@
 //! What the app remembers between runs: the settings, what each folder
-//! overrides, and the recent sources. One JSON file in the app's
+//! overrides, and the recent sources (`recents`). One JSON file in the app's
 //! configuration folder.
 //!
 //! A change to a setting saves to the app's settings. The settings that
@@ -7,8 +7,9 @@
 //! the open folder, so the app's own are the default for folders that never
 //! changed them.
 
-use crate::collection::{self, Collection, Source};
+use crate::collection::{Collection, Content, Member, Source};
 use crate::folder::{self, OpenError, Options, Order};
+use crate::recents::{Recent, Recents};
 use crate::view::MediaSize;
 use crate::web::account::Account;
 use crate::web::service::{Notice, Service};
@@ -18,8 +19,10 @@ use crate::web;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
+use std::hash::{BuildHasher, RandomState};
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -27,7 +30,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 const FILE_NAME: &str = "library.json";
 /// Apart from the rest, as only the user may read it.
 const ACCOUNT_FILE_NAME: &str = "exhentai.json";
-const MAX_RECENT: usize = 10;
 const MAX_FOLDERS: usize = 1000;
 /// Names the port the fake web answers on, for trying the app without
 /// sending anything to a real site.
@@ -143,42 +145,12 @@ struct RememberedFolder {
     settings: FolderSettings,
 }
 
-/// A source that was opened before.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Recent {
-    /// A folder's path, or an address.
-    pub location: CString,
-    pub title: CString,
-    pub web: bool,
-}
-
-impl Recent {
-    fn new(location: CString, title: Option<&str>) -> Recent {
-        let web = location.to_str().is_ok_and(is_web_location);
-        let title = title.map_or_else(|| collection::file_name(&location), collection::text);
-        Recent { location, title, web }
-    }
-
-    /// A folder is stored as its path alone, as what to call it follows from
-    /// that.
-    fn from_stored(stored: &Value) -> Option<Recent> {
-        let location = stored.as_str().or_else(|| stored.get("location")?.as_str())?;
-        Some(Recent::new(CString::new(location).ok()?, stored.get("title").and_then(Value::as_str)))
-    }
-
-    fn stored(&self) -> Option<Value> {
-        let location = self.location.to_str().ok()?;
-        Some(match self.web {
-            true => serde_json::json!({ "location": location, "title": self.title.to_str().ok()? }),
-            false => location.into(),
-        })
-    }
-}
-
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum LoadError {
     Folder(OpenError),
     Web(web::Error),
+    /// The source is already in the collection it is added to.
+    AlreadyThere,
 }
 
 impl From<OpenError> for LoadError {
@@ -210,8 +182,7 @@ struct State {
     settings: Settings,
     /// In the order they last changed, oldest first.
     folders: Vec<RememberedFolder>,
-    /// Newest first.
-    recent: Vec<Recent>,
+    recents: Recents,
     /// The open folder. None if something else is open: only folders remember
     /// settings, and only ones whose path is UTF-8.
     open: Option<String>,
@@ -251,11 +222,10 @@ impl Library {
             let location = folder.get("location")?.as_str()?.to_string();
             Some(RememberedFolder { location, settings: lenient(folder.get("settings")) })
         });
-        let recent = list("recent").into_iter().filter_map(|stored| Recent::from_stored(&stored));
         let state = State {
             settings,
             folders: folders.collect(),
-            recent: recent.take(MAX_RECENT).collect(),
+            recents: Recents::from_stored(&list("recent")),
             ..State::default()
         };
         let web = WebAccess { cache: web_cache.map(Path::to_path_buf), ..WebAccess::default() };
@@ -271,26 +241,108 @@ impl Library {
     /// remembers, or what is at an address. Changes nothing here; pass the
     /// result to `show`.
     pub fn load(&self, location: &Path) -> Result<Collection, LoadError> {
-        if let Some(address) = location.to_str().filter(|location| is_web_location(location)) {
-            return Ok(Collection::from_page(self.web()?.load(address, false)?));
-        }
-        let folder = folder::location(location)?;
-        Ok(Collection::from_folder(folder::open(location, self.scan_options(folder.to_str()))?))
+        let folder = if is_address(location) { None } else { Some(folder::location(location)?) };
+        let options = self.scan_options(folder.as_deref().and_then(Path::to_str));
+        Ok(Collection::alone(self.load_source(location, options)?))
     }
 
-    /// Loads the open collection again. The item at `index` stays selected,
-    /// or the one that took its place if it is gone.
-    pub fn reload(&self, collection: &Collection, index: usize) -> Result<Collection, LoadError> {
-        match &collection.source {
-            Source::Folder(folder) => {
-                let options = self.scan_options(folder.location.to_str().ok());
-                Ok(Collection::from_folder(folder::refresh(folder, index, options)?))
-            }
-            Source::Web(page) => {
-                let fresh = Collection::from_page(self.web()?.load(&page.location, true)?);
-                Ok(fresh.select_as(collection, index))
+    fn load_source(&self, location: &Path, options: Options) -> Result<Source, LoadError> {
+        match location.to_str().filter(|_| is_address(location)) {
+            Some(address) => Ok(Source::from_page(self.web()?.load(address, false)?)),
+            None => Ok(Source::from_folder(folder::open(location, options)?)),
+        }
+    }
+
+    /// Loads a source again, or for the first time if it couldn't be before.
+    fn load_again(&self, source: &Source, options: Options) -> Result<Source, LoadError> {
+        match &source.content {
+            Content::Folder(folder) => Ok(Source::from_folder(folder::refresh(folder, 0, options)?)),
+            Content::Web(page) => Ok(Source::from_page(self.web()?.load(&page.location, true)?)),
+            Content::Nothing => self.load_source(source_path(source), options),
+        }
+    }
+
+    /// Loads the open collection again, or only the folders in it. The item at
+    /// `index` stays selected, or the one that took its place if it is gone.
+    pub fn reload(&self, collection: &Collection, index: usize, only_folders: bool) -> Result<Collection, LoadError> {
+        let folder = collection.folder().and_then(|folder| folder.location.to_str().ok());
+        let options = self.scan_options(folder);
+        let members = match collection.only() {
+            Some(source) => vec![self.load_again(source, options)?.into()],
+            None => self.load_members(&collection.members, options, only_folders)?,
+        };
+        Ok(Collection::new(members, collection.mix).select_as(collection, index))
+    }
+
+    /// Loads the sources of a mix again, all at the same time. One that fails
+    /// stays as it was, with its error. Fails if none that didn't has any
+    /// items.
+    fn load_members(&self, members: &[Member], options: Options, only_folders: bool) -> Result<Vec<Member>, LoadError> {
+        let load = |member: &Member| match only_folders && is_address(source_path(&member.source)) {
+            true => member.clone(),
+            false => match self.load_again(&member.source, options) {
+                Ok(source) => source.into(),
+                Err(error) => Member { source: member.source.clone(), error: Some(error) },
+            },
+        };
+        let mut loaded: Vec<_> = std::thread::scope(|scope| {
+            let threads: Vec<_> = members.iter().map(|member| scope.spawn(|| load(member))).collect();
+            threads.into_iter().map(|thread| thread.join().expect("loading doesn't panic")).collect()
+        });
+        if loaded.iter().any(|member: &Member| member.error.is_none() && member.source.count() > 0) {
+            return Ok(loaded);
+        }
+        let error = loaded.iter_mut().find_map(|member| member.error.take());
+        Err(error.unwrap_or_else(|| web::Error::new(web::ErrorKind::NoMedia, "no source has any media").into()))
+    }
+
+    /// Loads one more source into the open collection, which makes it a mix.
+    /// The item at `index` stays selected.
+    pub fn add(&self, collection: &Collection, index: usize, location: &Path) -> Result<Collection, LoadError> {
+        let known = if is_address(location) { location.to_path_buf() } else { folder::location(location)? };
+        let known = CString::new(known.as_os_str().as_bytes().trim_ascii()).unwrap_or_default();
+        if collection.is_member(&known) {
+            return Err(LoadError::AlreadyThere);
+        }
+        let options = self.scan_options(None);
+        let added = self.load_source(location, options)?;
+        if collection.is_member(&added.location) {
+            return Err(LoadError::AlreadyThere);
+        }
+        // A mix is in the app's order, which may not be the folder's.
+        let reordered = collection.folder().filter(|folder| {
+            let own = self.scan_options(folder.location.to_str().ok());
+            (own.order, own.reverse) != (options.order, options.reverse)
+        });
+        let mut members = match reordered.map(|folder| folder::refresh(folder, 0, options)) {
+            Some(Ok(folder)) => vec![Source::from_folder(folder).into()],
+            _ => collection.members.clone(),
+        };
+        members.push(added.into());
+        let mix = collection.mix.unwrap_or_else(new_id);
+        let mut mix = Collection::new(members, Some(mix)).select_as(collection, index);
+        mix.added = Some(mix.members.len() - 1);
+        mix.changed = true;
+        Ok(mix)
+    }
+
+    /// Opens a mix that was saved. A source that can't be loaded is there with
+    /// its error and no items.
+    pub fn load_mix(&self, id: u64) -> Result<Collection, LoadError> {
+        let sources = self.lock().recents.mix(id).map(|mix| mix.sources.clone());
+        let sources = sources.ok_or(LoadError::Folder(OpenError::NotFound))?;
+        let missing = |source: Recent| Member::from(Source::missing(source.location, source.title));
+        let missing: Vec<_> = sources.into_iter().map(missing).collect();
+        let mut members: Vec<Member> = Vec::new();
+        for member in self.load_members(&missing, self.scan_options(None), false)? {
+            // Two locations can turn out to be the same source.
+            if !members.iter().any(|other| other.source.location == member.source.location) {
+                members.push(member);
             }
         }
+        let mut mix = Collection::new(members, Some(id));
+        mix.changed = true;
+        Ok(mix)
     }
 
     /// The web, started if it wasn't yet.
@@ -333,26 +385,27 @@ impl Library {
         }
     }
 
-    /// Makes a collection the open one: its folder's settings take effect, and
-    /// it goes to the front of the recent sources unless it was already open.
+    /// Makes a collection the open one: its folder's settings take effect. A
+    /// source that was opened or added goes to the front of the recent ones,
+    /// and a mix that changed is saved.
     pub fn show(&self, collection: &Collection) {
         let mut state = self.lock();
         let folder = collection.folder().and_then(|folder| folder.location.to_str().ok()).map(str::to_string);
-        if folder.is_some() && folder == state.open {
-            return;
-        }
         // A source without a view mode of its own keeps the one showing.
         state.settings.view_mode = state.settings_for(state.open.as_deref()).view_mode;
-        let title = collection.title.to_str().ok().filter(|_| collection.folder().is_none());
-        let recent = Recent::new(collection.location.clone(), title);
-        // One whose path isn't UTF-8 can't be stored.
-        if recent.stored().is_some() && state.recent.first() != Some(&recent) {
-            state.recent.retain(|other| other.location != recent.location);
-            state.recent.insert(0, recent);
-            state.recent.truncate(MAX_RECENT);
+        state.open = folder;
+        let recent = |member: &Member| {
+            let Source { location, title, .. } = &*member.source;
+            Recent::new(location.clone(), title.to_str().ok().filter(|_| location.to_str().is_ok_and(is_web_location)))
+        };
+        if let Some(added) = collection.added {
+            state.changed |= state.recents.add(recent(&collection.members[added]));
+        }
+        // After the source that made it, so that it is the newer one.
+        if let Some(mix) = collection.mix.filter(|_| collection.changed) {
+            state.recents.save_mix(mix, collection.members.iter().map(recent).collect());
             state.changed = true;
         }
-        state.open = folder;
     }
 
     /// The settings in effect: the app's, with what the open folder
@@ -406,22 +459,16 @@ impl Library {
         state.changed = true;
     }
 
-    pub fn recent_count(&self) -> usize {
-        self.lock().recent.len()
+    /// Reads the recent sources and mixes.
+    pub fn recents<T>(&self, read: impl FnOnce(&Recents) -> T) -> T {
+        read(&self.lock().recents)
     }
 
-    /// Hands `read` a recent source, newest first. The text stays where it is
-    /// until the list changes, though the list around it may move.
-    pub fn recent<T>(&self, index: usize, read: impl FnOnce(&Recent) -> T) -> Option<T> {
-        self.lock().recent.get(index).map(read)
-    }
-
-    pub fn forget_recent(&self, index: usize) {
+    /// Changes them.
+    pub fn change_recents(&self, change: impl FnOnce(&mut Recents)) {
         let mut state = self.lock();
-        if index < state.recent.len() {
-            state.recent.remove(index);
-            state.changed = true;
-        }
+        change(&mut state.recents);
+        state.changed = true;
     }
 
     /// Writes what changed since the last save, if anything did. A failed
@@ -434,7 +481,7 @@ impl Library {
         if !state.changed {
             return Ok(());
         }
-        let recent: Vec<_> = state.recent.iter().filter_map(Recent::stored).collect();
+        let recent = state.recents.stored();
         let stored = serde_json::json!({ "settings": state.settings, "recent": recent, "folders": state.folders });
         // Through a temporary file, so a crash midway leaves the old one
         // whole. Its name is this process's own, as another may be saving.
@@ -449,6 +496,19 @@ impl Library {
         state.changed = false;
         Ok(())
     }
+}
+
+fn source_path(source: &Source) -> &Path {
+    Path::new(OsStr::from_bytes(source.location.as_bytes()))
+}
+
+fn is_address(location: &Path) -> bool {
+    location.to_str().is_some_and(is_web_location)
+}
+
+/// Names a new mix. Never 0.
+fn new_id() -> u64 {
+    RandomState::new().hash_one(0).max(1)
 }
 
 /// Reads what it can of a stored object: a field that is missing, or whose
@@ -468,6 +528,14 @@ fn lenient<T: DeserializeOwned + Default>(stored: Option<&Value>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recents::Entry;
+
+    fn title(entry: &Entry) -> &str {
+        match entry {
+            Entry::Source(source) => source.title.to_str().unwrap(),
+            Entry::Mix(mix) => mix.title.to_str().unwrap(),
+        }
+    }
 
     struct Fixture(PathBuf);
 
@@ -532,10 +600,10 @@ mod tests {
         library.save().unwrap();
         let library = fixture.library();
         let recent = |library: &Library| -> Vec<String> {
-            library.lock().recent.iter().map(|recent| recent.title.to_str().unwrap().to_string()).collect()
+            library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect())
         };
         assert_eq!(recent(&library), ["one", "two"]);
-        library.forget_recent(0);
+        library.change_recents(|recents| recents.forget(0));
         assert_eq!(recent(&library), ["two"]);
     }
 
@@ -549,9 +617,71 @@ mod tests {
         let library = fixture.library();
         let expected = Settings { video_loop: false, ..Settings::default() };
         assert_eq!(library.settings(), expected);
-        let recent = |index| library.recent(index, |recent| (recent.title.to_str().unwrap().to_string(), recent.web));
-        assert_eq!((recent(0), recent(1), recent(2)), (Some(("a".into(), false)), Some(("One".into(), true)), None));
+        let recents: Vec<_> = library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect());
+        assert_eq!(recents, ["a", "One"]);
         std::fs::write(config.join(FILE_NAME), "{").unwrap();
         assert_eq!(fixture.library().settings(), Settings::default());
+    }
+
+    /// A fixture whose folders have files named after them, "one-1" and so on.
+    fn with_files(name: &str, files: &[(&str, usize)]) -> Fixture {
+        let fixture = Fixture::new(name);
+        for (folder, count) in files {
+            for number in 1..=*count {
+                std::fs::write(fixture.0.join(folder).join(format!("{folder}-{number}.jpg")), "x").unwrap();
+            }
+        }
+        fixture
+    }
+
+    fn names(collection: &Collection) -> Vec<String> {
+        let name = |index| collection.name(index).unwrap().to_str().unwrap().replace(".jpg", "");
+        (0..collection.count()).map(name).collect()
+    }
+
+    #[test]
+    fn a_mix_is_saved_as_it_is_built_and_opens_again() {
+        let fixture = with_files("mix", &[("one", 2), ("two", 2)]);
+        let library = fixture.library();
+        let titles = |library: &Library| -> Vec<String> {
+            library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect())
+        };
+        fixture.show(&library, "one");
+        library.change_settings(Settings { reverse_file_order: true, ..library.settings() });
+        let one = library.load(&fixture.0.join("one")).unwrap();
+        // The app's order is another by the time the mix is made.
+        fixture.show(&library, "two");
+        library.change_settings(Settings { reverse_file_order: false, ..library.settings() });
+        library.show(&one);
+        assert_eq!(names(&one), ["one-2", "one-1"]);
+
+        assert!(matches!(library.add(&one, 0, &fixture.0.join("one/one-1.jpg")), Err(LoadError::AlreadyThere)));
+        let mix = library.add(&one, 0, &fixture.0.join("two")).unwrap();
+        library.show(&mix);
+        assert_eq!((names(&mix), mix.selected), (["one-1", "two-1", "one-2", "two-2"].map(String::from).to_vec(), 2));
+        assert_eq!(titles(&library), ["one + two", "two", "one"]);
+        assert!(!library.settings().reverse_file_order);
+        library.save().unwrap();
+
+        let library = fixture.library();
+        std::fs::remove_dir_all(fixture.0.join("one")).unwrap();
+        let mix = library.load_mix(mix.mix.unwrap()).unwrap();
+        library.show(&mix);
+        assert_eq!(names(&mix), ["two-1", "two-2"]);
+        assert_eq!((mix.members[0].source.title.as_c_str(), mix.members[0].error.is_some()), (c"one", true));
+        // It is tried again, and has its items once it works.
+        std::fs::create_dir_all(fixture.0.join("one")).unwrap();
+        std::fs::write(fixture.0.join("one/back.jpg"), "x").unwrap();
+        let mix = library.reload(&mix, 1, false).unwrap();
+        assert_eq!((names(&mix), mix.selected), (["back", "two-1", "two-2"].map(String::from).to_vec(), 2));
+        // One that goes missing keeps its items, until nothing else has any.
+        std::fs::remove_dir_all(fixture.0.join("one")).unwrap();
+        let mix = library.reload(&mix, 0, true).unwrap();
+        assert_eq!((mix.count(), mix.members[0].error.is_some()), (3, true));
+        std::fs::remove_dir_all(fixture.0.join("two")).unwrap();
+        assert!(library.reload(&mix, 0, false).is_err());
+
+        library.show(&mix.without(0, 0));
+        assert_eq!(titles(&library), ["two", "one"]);
     }
 }

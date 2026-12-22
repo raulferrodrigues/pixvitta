@@ -50,7 +50,7 @@ pub struct Options {
     pub include_hidden: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     NotFound,
     Io,
