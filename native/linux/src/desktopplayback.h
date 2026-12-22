@@ -13,7 +13,7 @@
 #include <QtQml/qqmlregistration.h>
 
 // Tells the desktop about the video that plays. While it does, the screen
-// stays on. From when it first plays until it is gone, media keys and the
+// stays on, unless the window is minimized. From when it first plays until it is gone, media keys and the
 // desktop's own player controls work on it, through MPRIS
 // (https://specifications.freedesktop.org/mpris-spec/latest/).
 //
@@ -23,6 +23,8 @@ class DesktopPlayback : public QObject
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(VideoItem *player READ player WRITE setPlayer NOTIFY playerChanged)
+    // Whether its window is.
+    Q_PROPERTY(bool minimized READ minimized WRITE setMinimized NOTIFY minimizedChanged)
 
 public:
     explicit DesktopPlayback(QObject *parent = nullptr);
@@ -30,11 +32,14 @@ public:
 
     VideoItem *player() const { return m_player; }
     void setPlayer(VideoItem *player);
+    bool minimized() const { return m_minimized; }
+    void setMinimized(bool minimized);
     // How many there have been, which tells one from the next.
     int videos() const { return m_videos; }
 
 signals:
     void playerChanged();
+    void minimizedChanged();
 
 private:
     void update();
@@ -44,6 +49,7 @@ private:
 
     QPointer<VideoItem> m_player;
     QDBusConnection m_bus;
+    bool m_minimized = false;
     bool m_awake = false;
     // Counts the times it changed; a late answer to an earlier one is undone.
     int m_awakeChanges = 0;

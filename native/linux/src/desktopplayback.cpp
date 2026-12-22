@@ -90,6 +90,15 @@ void DesktopPlayback::setPlayer(VideoItem *player)
     emit playerChanged();
 }
 
+void DesktopPlayback::setMinimized(bool minimized)
+{
+    if (minimized == m_minimized)
+        return;
+    m_minimized = minimized;
+    update();
+    emit minimizedChanged();
+}
+
 void DesktopPlayback::update()
 {
     if (!m_bus.isConnected())
@@ -97,7 +106,7 @@ void DesktopPlayback::update()
     const bool there = m_player && !m_player->source().isEmpty() && !m_player->failed();
     const double duration = there ? m_player->duration() : 0;
     const bool playing = there && !m_player->paused() && duration > 0;
-    setKeepingAwake(playing);
+    setKeepingAwake(playing && !m_minimized);
 
     const double position = there ? m_player->position() : 0;
     // The desktop counts along by itself while the status is "Playing".
