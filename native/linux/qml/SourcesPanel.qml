@@ -393,8 +393,6 @@ Rectangle {
             Accessible.description: recent.entry.detail
             onVisualFocusChanged: if (visualFocus) view.reveal(recent)
             onClicked: {
-                if (scroll.caught || menu.held)
-                    return
                 if (recent.isMix)
                     Viewer.openRecent(recent.modelData.index)
                 else
@@ -406,7 +404,6 @@ Rectangle {
 
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             MenuGesture {
-                id: menu
                 enabled: recent.isMix
                 onWanted: (position, spot) => Ui.mixMenuWanted(recent.entry, spot)
             }

@@ -140,10 +140,7 @@ Item {
                     anchors.fill: parent
                     visible: file.isVideo && file.itemIndex !== layout.current && Viewer.settings.videoControls
                         && picture.status === ImageItem.Ready
-                    onClicked: {
-                        if (!scroll.caught)
-                            view.play(file.itemIndex)
-                    }
+                    onClicked: view.play(file.itemIndex)
 
                     Rectangle {
                         anchors {

@@ -9,10 +9,6 @@ Item {
     // finger, and null for it to open at the pointer.
     signal wanted(point position, Item spot)
 
-    // Whether the finger that's down, or just lifted, has asked for the menu.
-    // Lifting it isn't a click then.
-    property bool held: false
-
     anchors.fill: parent
 
     Item { id: spot }
@@ -24,13 +20,8 @@ Item {
     }
     TapHandler {
         acceptedDevices: PointerDevice.TouchScreen
-        // The lift reaches a button after this handler.
-        onPressedChanged: {
-            if (!pressed)
-                Qt.callLater(() => gesture.held = false)
-        }
         onLongPressed: {
-            gesture.held = true
+            Ui.pointer.taps = false
             spot.x = point.position.x
             spot.y = point.position.y
             gesture.wanted(point.position, spot)

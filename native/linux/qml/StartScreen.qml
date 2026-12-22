@@ -228,10 +228,7 @@ Item {
         Accessible.description: modelData.detail
         onRenamingChanged: Qt.callLater(() => Ui.focusRenamed(row.modelData, row))
         Component.onCompleted: Ui.focusRenamed(modelData, row)
-        onClicked: {
-            if (!scroll.caught && !menu.held)
-                Viewer.openRecent(index)
-        }
+        onClicked: Viewer.openRecent(index)
         onVisualFocusChanged: {
             if (visualFocus)
                 ListView.view.positionViewAtIndex(index, ListView.Contain)
@@ -243,7 +240,6 @@ Item {
 
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         MenuGesture {
-            id: menu
             enabled: row.isMix
             onWanted: (position, spot) => Ui.mixMenuWanted(row.modelData, spot)
         }

@@ -119,6 +119,7 @@ Item {
     }
 
     VideoControls {
+        id: controls
         x: area.continuous ? area.videoRect.x : 0
         y: area.continuous ? area.videoRect.y : 0
         width: area.continuous ? area.videoRect.width : area.width
@@ -158,6 +159,8 @@ Item {
 
     MenuGesture {
         onWanted: (position, spot) => {
+            if (controls.sliding)
+                return
             if (!area.continuous) {
                 Ui.menuWanted(Viewer.currentId, Viewer.currentIsVideo, spot)
                 return

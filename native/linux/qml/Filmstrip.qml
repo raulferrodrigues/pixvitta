@@ -212,7 +212,7 @@ Item {
             onClicked: (event) => {
                 if (event.button === Qt.RightButton)
                     Ui.menuWanted(tile.mediaId, tile.isVideo, null)
-                else if (!scroll.caught)
+                else
                     Viewer.index = tile.index
             }
             // A finger held still has no other button. Only the press tells it

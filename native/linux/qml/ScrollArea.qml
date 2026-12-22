@@ -17,8 +17,6 @@ MouseArea {
     // The wheel or a touchpad with Ctrl held, which doesn't scroll.
     signal zoomed(real distance, bool touchpad)
 
-    // A finger just stopped what was gliding, so it doesn't click too.
-    property bool caught: false
     property real animated: 0
 
     // Scrolls by a distance, smoothly if asked to. Distances that arrive
@@ -85,6 +83,7 @@ MouseArea {
         onActiveChanged: {
             if (active) {
                 last = along
+                Ui.pointer.taps = true
                 return
             }
             // Lifted while moving, it goes on for a while.
@@ -99,14 +98,15 @@ MouseArea {
             lastTime = Date.now()
         }
     }
-    // Touching what glides holds it.
+    // Touching what glides holds it, and clicks nothing.
     Connections {
         target: Ui.pointer
-        function onTouched() {
-            area.caught = glide.running
+        function onTouched(position) {
+            if (!glide.running || !area.parent.contains(area.parent.mapFromItem(null, position)))
+                return
             glide.speed = 0
+            Ui.pointer.taps = false
         }
-        function onLifted() { Qt.callLater(() => area.caught = false) }
     }
     FrameAnimation {
         id: glide
