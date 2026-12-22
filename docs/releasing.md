@@ -131,4 +131,10 @@ Not published yet either. The **Native macOS Package** workflow
 keeps it with the run; `native/macos/package.sh` builds it by hand. It is ad-hoc
 signed, as the Electron app's is, so macOS warns about it when it is first
 opened. The app in it has the Electron app's name and bundle ID, and takes its
-place in Applications.
+place in Applications. GitHub offers to start a workflow by hand only once it is
+on `main`.
+
+It needs macOS 27, while the Electron app runs on macOS 13 and later, so decide
+first what people with an older macOS should get: one who replaces the Electron
+app with it is left with an app that doesn't open. Its DMG also has the same name
+as the Electron one, so a release can only have one of the two.
