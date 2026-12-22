@@ -31,8 +31,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         let strip = NSViewController()
         strip.view = Filmstrip(viewer: viewer, axis: .vertical)
         sidebar = NSSplitViewItem(sidebarWithViewController: strip)
-        inspector = NSSplitViewItem(inspectorWithViewController:
-            NSHostingController(rootView: SourcesPanel(viewer: viewer).followingInterfaceZoom(of: viewer)))
+        inspector = NSSplitViewItem(inspectorWithViewController: NSHostingController(rootView:
+            SourcesPanel(viewer: viewer).followingInterfaceZoom(of: viewer, needing: CGSize(width: 240, height: 1))))
         super.init(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
