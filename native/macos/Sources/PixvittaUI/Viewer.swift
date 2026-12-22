@@ -44,7 +44,8 @@ final class Viewer {
     @ObservationIgnored let thumbnailer: Thumbnailer
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loads = 0
-    /// What the latest load opens. Nil for a refresh or an added source.
+    /// What the latest load opens: a location, or "mix " and its ID. Nil for a
+    /// refresh or an added source.
     @ObservationIgnored private var opening: String?
     /// The settings for the order of the files changed while something loads.
     @ObservationIgnored private var listAgain = false
@@ -111,10 +112,13 @@ final class Viewer {
         replacing { [weak self] in
             guard let self else { return }
             guard recent.isMix else { return open(location: recent.location) }
+            let mix = "mix \(recent.mix)"
+            guard !loading || mix != opening else { return }
             load(Request(name: recent.title, isMix: true)) { library in
                 var out: OpaquePointer?
                 return (pv_library_load_mix(library.handle, recent.mix, &out), out)
             }
+            opening = mix
         }
     }
 

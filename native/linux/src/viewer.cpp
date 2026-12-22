@@ -297,10 +297,14 @@ void Viewer::open(const QByteArray &location)
 
 void Viewer::openMix(uint64_t mix, const QString &title)
 {
+    const QByteArray opening = "mix " + QByteArray::number(qulonglong(mix));
+    if (m_loading && opening == m_opening)
+        return;
     Request request;
     request.name = title;
     request.mix = true;
     load(request, [library = m_library, mix](pv_collection **out) { return pv_library_load_mix(library, mix, out); });
+    m_opening = opening;
 }
 
 void Viewer::replacing(std::function<void()> open)
