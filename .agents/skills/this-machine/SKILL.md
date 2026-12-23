@@ -18,14 +18,14 @@ This is the user's own desktop: Linux Mint, XFCE on X11, an NVIDIA RTX 4070 SUPE
 
 ```sh
 .agents/skills/this-machine/screen.sh                      # prints DISPLAY=:N XVFB_PID=<pid>
-DISPLAY=:N native/linux/build/pixvitta <folder> &
+DISPLAY=:N DBUS_SESSION_BUS_ADDRESS=disabled: native/linux/build/pixvitta <folder> &
 W=$(DISPLAY=:N xdotool search --sync --onlyvisible --class pixvitta | head -1)
 DISPLAY=:N xdotool windowfocus --sync $W key Right         # focus it once, then press keys
 DISPLAY=:N import -window root .tmp/screen.png             # screenshot, then read it
 kill <app pid> <xvfb pid>                                  # when done
 ```
 
-Set `DISPLAY=:N` from `screen.sh` explicitly on every command. Your shell's `DISPLAY` is the user's screen, so an app that inherits it opens there.
+Set `DISPLAY=:N` from `screen.sh` explicitly on every command. Your shell's `DISPLAY` is the user's screen, so an app that inherits it opens there. Without `DBUS_SESSION_BUS_ADDRESS=disabled:` the native app hands the folder to one that already runs, which may be the user's.
 
 Keys work: focus the window once with `windowfocus`, then send them. The hidden display has no window manager, so nothing focuses it for you. After that, plain `DISPLAY=:N xdotool key Right` reaches it. If `xdotool` is missing, ask the user to run `sudo apt install xdotool` once, and do not look for another way to send keys.
 

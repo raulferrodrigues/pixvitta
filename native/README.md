@@ -63,7 +63,7 @@ why. On Ubuntu 24.04 or Linux Mint 22:
 
 ```sh
 sudo apt install cmake g++ make nasm pkg-config meson ninja-build python3 hwdata \
-    libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev \
+    libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev libxcb1-dev \
     qt6-base-dev qt6-declarative-dev \
     qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
     qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs
@@ -99,8 +99,12 @@ pkg-config programs for the core's own build.
 Run it on a folder, a file or an address, or on nothing for the start screen:
 
 ```sh
-native/linux/build/pixvitta [path]
+native/linux/build/pixvitta [path...]
 ```
+
+Of several, it opens the first that opens. One Pixvitta runs at a time: when
+you start another, the one that runs opens what you gave it and comes to the
+front.
 
 Press `?` in the app for the keyboard shortcuts.
 

@@ -130,6 +130,9 @@ public:
     // an address. For what comes from the system: it replaces a mix without
     // asking.
     void open(const QByteArray &location);
+    // Opens the first of them that opens. When none does, the error is about
+    // the first.
+    void open(const QList<QByteArray> &locations);
 
     // These open something too. In place of a mix they ask first, with
     // replaceWanted(), and go on with replace().
