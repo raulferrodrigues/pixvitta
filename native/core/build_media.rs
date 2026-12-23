@@ -249,10 +249,9 @@ pub struct Media {
     pkg_config: PathBuf,
 }
 
-/// Builds everything under `out/media` and returns where it is.
-pub fn build(vendor: &Path, sources: &Path, out: &Path) -> Media {
-    let prefix = out.join("media");
-    let mut build = Build::new(vendor, sources, out, &prefix);
+/// Builds everything into `prefix`, working in `out`, and returns where it is.
+pub fn build(vendor: &Path, sources: &Path, out: &Path, prefix: &Path) -> Media {
+    let mut build = Build::new(vendor, sources, out, prefix);
 
     build.step(ZLIB, &[], |build, source, dir| {
         // zlib's own configure, which builds out of tree.
@@ -309,7 +308,7 @@ pub fn build(vendor: &Path, sources: &Path, out: &Path) -> Media {
 
     Media {
         pkg_config: build.pkg_config.clone(),
-        prefix,
+        prefix: prefix.to_path_buf(),
     }
 }
 

@@ -5,9 +5,9 @@ name: Validate
 # already committed the version. The native app is only built and tested for the
 # PRs that touch it.
 #
-# It also runs on every push to dev, the native jobs always included. PRs can
-# only restore caches saved on their own branch or their base branch, so this
-# is what lets the Cargo and apt caches carry over from one PR to the next.
+# It also runs on every push to dev, without the native job. PRs can only
+# restore caches saved on their own branch or their base branch, so this is what
+# lets the pnpm and apt caches carry over from one PR to the next.
 
 on:
   pull_request:
@@ -31,6 +31,7 @@ jobs:
   # as passed where a check is required, and one that never started as missing.
   native-changes:
     name: Look for native changes
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -49,7 +50,7 @@ jobs:
         id: changes
         run: |
           native=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+          if git diff --quiet HEAD^1 HEAD -- \
             .github/workflows/validate.yml .github/actions/apt-install \
             native/core native/corpus native/linux package.json assets/pixvitta-dev-icon.png; then
             native=false
@@ -127,16 +128,20 @@ jobs:
     name: Native Linux app and core tests
     needs: native-changes
     # Runs too if the job above failed, instead of passing as skipped.
-    if: ${{ !cancelled() && needs.native-changes.outputs.native != 'false' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.native-changes.outputs.native != 'false' }}
     # Its Qt, 6.4, is the oldest the app accepts. The package is built with a
     # new one (native-linux-package.yml).
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # The release profile spends minutes making the core faster than a check
-    # needs it to be.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
     env:
+      # The release profile spends minutes making the core faster than a check
+      # needs it to be.
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      PIXVITTA_BUNDLED_DIR: ${{ github.workspace }}/native/linux/build/bundled
 
     steps:
       - name: Checkout
@@ -153,35 +158,38 @@ jobs:
             qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript
             qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs
 
-      # What another compiler built is of no use, and a cache that matches the
-      # key exactly is never saved again, so the key has the compiler in it.
-      - name: Find the Rust version
-        id: rust
-        run: echo "version=$ImageOS-$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
-
-      # New crates can build on an older cache. New tarballs or build scripts
-      # can't: the scripts keep a bundled library that is already built, so a
-      # change that breaks its build could pass.
-      - name: Cache Cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            native/linux/build/cargo
-          key: native-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock') }}
-          restore-keys: native-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-
-
-      # Cargo goes by file times. A cache that another run saved since this
-      # job's checkout would make it take that run's core for this one.
-      - name: Mark the core as newer than the cache
-        run: git ls-files -z native/core | xargs -0 touch
+      # FFmpeg, mpv and the other bundled libraries take most of a clean build
+      # and rarely change. The first run with new ones builds them and keeps them
+      # as a package of this repository, which doesn't expire as a cache does.
+      - name: Get the bundled libraries
+        id: bundled
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/bundled-libraries:ubuntu-24.04-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          mkdir -p native/linux/build
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if docker pull --quiet "$IMAGE"; then
+            docker create --name bundled "$IMAGE" none
+            docker cp bundled:/bundled native/linux/build/
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build the app
         run: |
           cmake -S native/linux -B native/linux/build -DCMAKE_BUILD_TYPE=Release
           cmake --build native/linux/build -j "$(nproc)"
 
-      # In the app's build directory, to share its bundled libraries.
+      # A PR from a fork may not write packages. It builds them every time.
+      - name: Keep the bundled libraries
+        if: steps.bundled.outputs.found != 'true'
+        continue-on-error: true
+        env:
+          IMAGE: ${{ steps.bundled.outputs.image }}
+        run: |
+          tar -C native/linux/build --exclude='bundled/*/build' -c bundled | docker import - "$IMAGE"
+          docker push --quiet "$IMAGE"
+
       - name: Core tests and corpus check
         run: cargo test --release --manifest-path native/core/Cargo.toml --target-dir native/linux/build/cargo

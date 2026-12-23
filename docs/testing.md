@@ -148,8 +148,9 @@ E2E tests* runs both Playwright projects on Linux under `xvfb` and uploads
 *Native Linux app and core tests* runs only when a pull request touches what it
 reads (the paths are in `validate.yml`). It builds the Linux app on Ubuntu
 24.04, whose Qt 6.4 is the oldest the app accepts, and runs the core's unit tests
-and corpus check (`native/README.md`). Nothing in CI builds the macOS app on a
-pull request.
+and corpus check (`native/README.md`). The bundled video libraries come prebuilt
+from a package of the repository, and are only built when they change. Nothing in
+CI builds the macOS app on a pull request.
 
 ## Known limits
 
