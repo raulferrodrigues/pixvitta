@@ -157,8 +157,9 @@ jobs:
         id: rust
         run: echo "version=$ImageOS-$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
 
-      # The bundled libraries rebuild when their tarballs or build scripts
-      # change, so those are part of the key.
+      # New crates can build on an older cache. New tarballs or build scripts
+      # can't: the scripts keep a bundled library that is already built, so a
+      # change that breaks its build could pass.
       - name: Cache Cargo
         uses: actions/cache@v6
         with:
@@ -166,8 +167,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             native/core/target
-          key: native-core-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
-          restore-keys: native-core-${{ steps.rust.outputs.version }}-
+          key: native-core-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock') }}
+          restore-keys: native-core-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-
 
       # Cargo goes by file times. A cache that another run saved since this
       # job's checkout would make it take that run's core for this one.
@@ -213,8 +214,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             native/linux/build/cargo
-          key: native-linux-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
-          restore-keys: native-linux-${{ steps.rust.outputs.version }}-
+          key: native-linux-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock') }}
+          restore-keys: native-linux-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-
 
       - name: Mark the core as newer than the cache
         run: git ls-files -z native/core | xargs -0 touch
