@@ -250,7 +250,11 @@ private extension NSToolbarItem.Identifier {
 /// A window of its content's size, for the settings and the shortcuts.
 @MainActor
 final class SmallWindow: NSWindow {
-    init(title: String, content: some View) {
+    /// What closes it besides Escape.
+    private let closingKey: String?
+
+    init(title: String, content: some View, closingKey: String? = nil) {
+        self.closingKey = closingKey
         super.init(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         contentViewController = NSHostingController(rootView: content)
         self.title = title
@@ -264,6 +268,11 @@ final class SmallWindow: NSWindow {
             center()
         }
         makeKeyAndOrderFront(nil)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard closingKey != nil, event.characters == closingKey else { return super.keyDown(with: event) }
+        if !event.isARepeat { close() }
     }
 
     override func cancelOperation(_ sender: Any?) { performClose(sender) }

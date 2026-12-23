@@ -10,7 +10,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     /// Set by the app once there is a window.
     weak var window: MainWindow?
     private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer))
-    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView())
+    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView(), closingKey: "?")
 
     private var signInWindow: SignInWindow?
 
