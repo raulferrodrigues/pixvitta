@@ -2,26 +2,26 @@ import QtQuick
 import Pixvitta
 
 // Playback controls over a video, like the Electron app's: play or pause,
-// mute, volume, the time and a seek bar. Lay it over the area the video is
-// shown in; clicking there plays or pauses. The bar shows while the pointer
-// moves over the area and fades when it rests or leaves, but stays while the
-// video is paused, or the pointer is on the bar or holds a slider.
+// mute, volume, the time, fullscreen and a seek bar. Lay it over the area the
+// video is shown in; clicking there plays or pauses. The bar shows while the
+// pointer moves over the area and fades when it rests or leaves, but stays
+// while the video is paused, the pointer is on the bar or holds a slider, or
+// one of its controls has the keyboard focus.
 //
 // The volume and mute are settings, so the player follows those.
 Item {
     id: controls
 
     required property VideoItem player
-    // Without the bar, clicking still plays and pauses.
-    property bool showBar: true
 
     // Dragging the seek bar pauses the video, but it still shows as playing.
     property bool resumesAfterScrub: false
     readonly property bool showsPaused: player.paused && !resumesAfterScrub
     property bool awake: true
+    readonly property string time: formatTime(player.position) + " / " + formatTime(player.duration)
     readonly property bool hovered: Ui.pointerNear(controls, 0)
     readonly property bool revealed: awake || showsPaused || Ui.pointerNear(bar, 0)
-        || seekSlider.pressed || volumeSlider.pressed
+        || bar.activeFocus || seekSlider.pressed || volumeSlider.pressed
 
     onHoveredChanged: {
         if (!hovered)
@@ -72,7 +72,7 @@ Item {
 
     MouseArea {
         anchors.fill: parent
-        cursorShape: controls.revealed || !controls.showBar ? Qt.ArrowCursor : Qt.BlankCursor
+        cursorShape: controls.revealed ? Qt.ArrowCursor : Qt.BlankCursor
         onClicked: controls.togglePlayback()
     }
 
@@ -83,7 +83,6 @@ Item {
             bottom: parent.bottom
         }
         height: Math.min(parent.height, bar.height + 56)
-        visible: controls.showBar
         opacity: controls.revealed ? 1 : 0
         gradient: Gradient {
             GradientStop { position: 0; color: "transparent" }
@@ -94,7 +93,7 @@ Item {
             NumberAnimation { duration: 200 }
         }
 
-        Item {
+        FocusScope {
             id: bar
             anchors {
                 left: parent.left
@@ -104,14 +103,15 @@ Item {
                 rightMargin: 12
             }
             height: 62
-            enabled: controls.revealed
 
             // Keeps clicks between the controls from reaching the video.
             MouseArea { anchors.fill: parent }
 
             Row {
+                // Hidden, it could keep the keyboard focus.
+                enabled: controls.visible
                 height: 36
-                spacing: 4
+                spacing: 2
 
                 BarButton {
                     glyph: controls.showsPaused ? Icons.play : Icons.pause
@@ -120,6 +120,7 @@ Item {
                     onClicked: controls.togglePlayback()
                 }
                 BarButton {
+                    id: mute
                     glyph: volumeSlider.value === 0 ? Icons.volumeOff
                         : volumeSlider.value < 0.5 ? Icons.volumeLow : Icons.volumeHigh
                     text: volumeSlider.value === 0 ? qsTr("Unmute") : qsTr("Mute")
@@ -130,27 +131,55 @@ Item {
                         Viewer.settings.videoMuted = !silent
                     }
                 }
+                // Slides out from the button beside it.
                 Slider {
                     id: volumeSlider
-                    width: 72
+
+                    readonly property bool out: pressed || activeFocus || Ui.pointerNear(mute, 0)
+                        || (width > 0 && Ui.pointerNear(volumeSlider, 4))
+
+                    width: out ? 72 : 0
                     height: parent.height
+                    opacity: out ? 1 : 0
                     value: controls.player.muted ? 0 : controls.player.volume
+                    step: 0.05
+                    name: qsTr("Volume")
+                    valueText: Math.round(value * 100) + "%"
                     color: Theme.text
                     onMoved: (fraction) => {
                         Viewer.settings.videoVolume = fraction
                         Viewer.settings.videoMuted = fraction === 0
                     }
+
+                    Behavior on width {
+                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on opacity {
+                        NumberAnimation { duration: 120 }
+                    }
                 }
-                Text {
-                    leftPadding: 12
-                    height: parent.height
-                    verticalAlignment: Text.AlignVCenter
-                    text: controls.formatTime(controls.player.position) + " / "
-                        + controls.formatTime(controls.player.duration)
+                Item { width: 8; height: 1 }
+                DigitText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    // A small video in continuous scroll has no room for it.
+                    visible: bar.width > 260
+                    text: controls.time
                     color: Theme.text
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }
+            }
+            BarButton {
+                anchors {
+                    verticalCenter: undefined
+                    right: parent.right
+                }
+                y: 1
+                enabled: controls.visible
+                glyph: Ui.fullscreen ? Icons.exitFullscreen : Icons.fullscreen
+                iconSize: 17
+                text: Ui.fullscreen ? qsTr("Exit fullscreen") : qsTr("Fullscreen")
+                onClicked: Ui.fullscreen = !Ui.fullscreen
             }
 
             Slider {
@@ -167,6 +196,9 @@ Item {
                 height: 16
                 enabled: duration > 0
                 value: duration > 0 ? controls.player.position / duration : 0
+                step: duration > 0 ? 5 / duration : 0
+                name: qsTr("Seek")
+                valueText: controls.time
                 color: Theme.accent
                 onPressedChanged: {
                     if (pressed) {
@@ -189,7 +221,7 @@ Item {
                     radius: 6
                     color: "#f017191b"
 
-                    Text {
+                    DigitText {
                         id: preview
                         anchors.centerIn: parent
                         text: controls.formatTime(seekSlider.pointer * seekSlider.duration)

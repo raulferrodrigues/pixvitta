@@ -234,7 +234,7 @@ QtObject {
         onClicked: Ui.settingsWanted("settings")
     }
 
-    component Counter: Text {
+    component Counter: DigitText {
         text: (Viewer.index + 1) + "/" + Viewer.count
         color: Theme.muted
         font.pixelSize: 12

@@ -189,6 +189,14 @@ void ScrollLayout::goTo(int index)
     setY(topOf(index));
 }
 
+void ScrollLayout::lookAt(int index)
+{
+    if (index < 0 || index >= count())
+        return;
+    m_pinned = false;
+    setCurrent(index);
+}
+
 void ScrollLayout::scrollTo(qreal y)
 {
     const qreal before = m_y;
