@@ -468,7 +468,7 @@ final class Viewer {
     /// One from the web is copied once it has arrived, unless another is
     /// asked for by then.
     func copyImage(_ file: MediaItem) {
-        copied = Fetch(file, PV_PART_MEDIA) { [weak self] in self?.imageArrived(file) }
+        copied = Fetch(file, PV_PART_COPY) { [weak self] in self?.imageArrived(file) }
         imageArrived(file)
     }
 

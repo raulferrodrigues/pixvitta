@@ -8,6 +8,7 @@
 //! changed them.
 
 use crate::collection::{Collection, Content, Member, Source};
+use crate::downloads::Downloads;
 use crate::folder::{self, OpenError, Options, Order};
 use crate::recents::{Recent, Recents};
 use crate::view::MediaSize;
@@ -203,6 +204,7 @@ pub struct Library {
     state: Mutex<State>,
     web: WebAccess,
     pub account: Arc<Account>,
+    pub downloads: Arc<Downloads>,
     /// Tells the UI that something here changed on its own.
     pub notice: Arc<Notice>,
 }
@@ -230,7 +232,9 @@ impl Library {
         };
         let web = WebAccess { cache: web_cache.map(Path::to_path_buf), ..WebAccess::default() };
         let account = Account::open(directory.map(|directory| directory.join(ACCOUNT_FILE_NAME)));
-        Library { file, state: Mutex::new(state), web, account: Arc::new(account), notice: Arc::default() }
+        let notice = Arc::default();
+        let downloads = Downloads::new(Arc::clone(&notice));
+        Library { file, state: Mutex::new(state), web, account: Arc::new(account), downloads, notice }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -505,6 +509,14 @@ impl Library {
     }
 }
 
+impl Drop for Library {
+    fn drop(&mut self) {
+        self.downloads.end();
+        // A collection that is still held keeps the web going.
+        self.notice.set(None);
+    }
+}
+
 fn source_path(source: &Source) -> &Path {
     Path::new(OsStr::from_bytes(source.location.as_bytes()))
 }
@@ -513,8 +525,8 @@ fn is_address(location: &Path) -> bool {
     location.to_str().is_some_and(is_web_location)
 }
 
-/// Names a new mix. Never 0.
-fn new_id() -> u64 {
+/// A number no other has. Never 0.
+pub fn new_id() -> u64 {
     RandomState::new().hash_one(0).max(1)
 }
 

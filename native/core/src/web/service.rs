@@ -16,10 +16,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::Duration;
 use tokio::sync::{mpsc as jobs, oneshot};
 
 /// A function of the UI's that is told something has happened. It is called
-/// on the web thread, and must return quickly without calling into the core.
+/// on any thread, and must return quickly without calling into the core.
 #[derive(Clone, Copy)]
 pub struct Callback {
     pub call: unsafe extern "C" fn(ctx: *mut c_void),
@@ -147,7 +148,10 @@ impl Drop for Service {
         // The thread ends once nothing can send it jobs.
         lock(&self.jobs).take();
         if let Some(thread) = lock(&self.thread).take() {
-            let _ = thread.join();
+            // Dropped by its own work, it can't wait for that to end.
+            if tokio::runtime::Handle::try_current().is_err() {
+                let _ = thread.join();
+            }
         }
     }
 }
@@ -169,6 +173,17 @@ pub struct Page {
 pub enum Part {
     Media,
     Thumbnail,
+    /// The item's address on the web, instead of a file.
+    Link,
+    /// The file, for the user to give to another app.
+    Copy,
+}
+
+/// What a fetch brings.
+#[derive(Clone, Debug)]
+pub enum Fetched {
+    File(CachedFile),
+    Link(String),
 }
 
 impl Page {
@@ -204,12 +219,16 @@ impl Page {
             // viewing, which wants it too.
             let lease = match part {
                 Part::Media => Some(viewing.media(index, Priority::Low)),
+                Part::Copy => Some(viewing.media(index, Priority::Normal)),
                 Part::Thumbnail => viewing.thumbnail(index, Priority::Normal),
+                Part::Link => None,
             };
+            let viewing = viewing.clone();
             tokio::task::spawn_local(async move {
                 let fetching = async {
                     match lease {
-                        Some(lease) => lease.result().await,
+                        Some(lease) => lease.result().await.map(Fetched::File),
+                        None if part == Part::Link => viewing.link(index).await.map(Fetched::Link),
                         None => Err(Error::new(ErrorKind::NotFound, "the item has no thumbnail")),
                     }
                 };
@@ -224,6 +243,28 @@ impl Page {
             });
         });
         fetch
+    }
+
+    /// Gets an item's file for `act`, which runs on a thread where it can
+    /// take its time. It comes after what the viewer needs soon.
+    pub fn use_file(&self, index: usize, act: impl FnOnce(Result<CachedFile>) + Send + 'static) {
+        self.with_viewing(move |viewing| {
+            let lease = viewing.media(index, Priority::Low);
+            tokio::task::spawn_local(async move {
+                let file = lease.result().await;
+                let _ = tokio::task::spawn_blocking(move || act(file)).await;
+            });
+        });
+    }
+
+    /// Calls `act` on the web thread after some time.
+    pub fn later(&self, time: Duration, act: impl FnOnce() + Send + 'static) {
+        self.service.run(move |_| {
+            tokio::task::spawn_local(async move {
+                tokio::time::sleep(time).await;
+                act();
+            });
+        });
     }
 }
 
@@ -241,7 +282,7 @@ impl Drop for Page {
 
 #[derive(Default)]
 struct FetchState {
-    result: Mutex<Option<Result<CachedFile>>>,
+    result: Mutex<Option<Result<Fetched>>>,
     done: Notice,
 }
 
@@ -253,7 +294,7 @@ pub struct Fetch {
 
 impl Fetch {
     /// None while it is on its way.
-    pub fn result(&self) -> Option<Result<CachedFile>> {
+    pub fn result(&self) -> Option<Result<Fetched>> {
         lock(&self.state.result).clone()
     }
 }
@@ -271,7 +312,6 @@ impl Drop for Fetch {
 mod tests {
     use super::*;
     use crate::web::fake::{FakeWeb, Scratch};
-    use std::time::Duration;
 
     unsafe extern "C" fn tell(ctx: *mut c_void) {
         let _ = (*(ctx as *const mpsc::Sender<()>)).send(());
@@ -307,7 +347,10 @@ mod tests {
         let done = Callback { call: tell, ctx: &sender as *const _ as *mut c_void };
         let fetch = page.fetch(index, part, Some(done));
         receiver.recv_timeout(Duration::from_secs(20)).unwrap();
-        fetch.result().unwrap()
+        match fetch.result().unwrap()? {
+            Fetched::File(file) => Ok(file),
+            Fetched::Link(link) => panic!("{link} is not a file"),
+        }
     }
 
     #[test]

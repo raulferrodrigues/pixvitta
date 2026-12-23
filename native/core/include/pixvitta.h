@@ -162,7 +162,8 @@ int pv_library_load_mix(const pv_library *library, uint64_t mix, pv_collection *
  * as it is now. The library doesn't keep the pointer. */
 void pv_library_show(pv_library *library, const pv_collection *collection);
 
-/* Called when pv_library_rate_limited changes. NULL removes it. */
+/* Called when pv_library_rate_limited or the downloads change. NULL removes
+ * it. */
 void pv_library_set_wakeup_callback(pv_library *library, pv_wakeup_fn callback, void *ctx);
 /* Whether a site refused a request for coming too soon. No request is sent
  * any more until the app restarts: tell the user, and quit. */
@@ -303,6 +304,49 @@ uint64_t pv_collection_mix(const pv_collection *collection);
  * nothing. NULL if it has no other source. */
 pv_collection *pv_collection_without(const pv_collection *collection, size_t source, size_t index);
 
+/* Downloads -------------------------------------------------------------- */
+
+/* Items from the web can be saved on the user's disk. That goes on when their
+ * collection is released, but not when the library is closed. */
+
+/* Saves an item in a folder, which need not exist. If its name is taken, the
+ * file gets a number. An item that is on its way already isn't saved twice.
+ * False if it isn't from the web. */
+bool pv_library_download(pv_library *library, const pv_collection *collection, size_t index,
+                         const char *directory);
+/* Whether every item is from the web, of sites that are fine with fetching
+ * all there is. */
+bool pv_collection_can_download_all(const pv_collection *collection);
+/* Saves every item, one after another, in a folder inside `directory` called
+ * what the collection is. False if the collection can't be, or another one is
+ * still being saved. */
+bool pv_library_download_all(pv_library *library, const pv_collection *collection,
+                             const char *directory);
+/* Whether a whole collection is being saved. */
+bool pv_library_downloading_all(const pv_library *library);
+
+typedef enum pv_download_state {
+    PV_DOWNLOAD_QUEUED = 1,
+    PV_DOWNLOAD_ACTIVE = 2,
+    PV_DOWNLOAD_COMPLETE = 3,
+    PV_DOWNLOAD_FAILED = 4,
+} pv_download_state;
+
+/* The downloads as they are now, oldest first. One that ended goes from the
+ * list after a moment, just long enough to show how it went. */
+typedef struct pv_downloads pv_downloads;
+
+pv_downloads *pv_library_downloads(const pv_library *library);
+/* What is being saved, in the same order, for the names and thumbnails. An
+ * item can be there twice: pv_collection_find gives the newest. It belongs to
+ * the downloads. */
+const pv_collection *pv_downloads_items(const pv_downloads *downloads);
+/* Names a download while the app runs. 0 out of range. */
+uint64_t pv_downloads_id(const pv_downloads *downloads, size_t index);
+/* A pv_download_state, or 0 out of range. */
+int pv_downloads_state(const pv_downloads *downloads, size_t index);
+void pv_downloads_release(pv_downloads *downloads);
+
 /* Item files ------------------------------------------------------------- */
 
 /* Wants an item's file until it is released. The file of an item in a folder
@@ -313,17 +357,26 @@ typedef struct pv_fetch pv_fetch;
 typedef enum pv_part {
     PV_PART_MEDIA = 0,
     PV_PART_THUMBNAIL = 1, /* for pv_thumbnailer_load only */
+    PV_PART_LINK = 2,      /* the item's address on the web, not a file */
+    PV_PART_COPY = 3,      /* the item's file for another app, sooner than
+                            * what is only fetched ahead */
 } pv_part;
 
 /* `done` is called once, when pv_fetch_status is no longer PV_PENDING, unless
  * it wasn't to begin with. Not after pv_fetch_release returns. NULL out of
- * range. */
+ * range, and for the link of an item in a folder. */
 pv_fetch *pv_fetch_start(const pv_collection *collection, size_t index, int part,
                          pv_wakeup_fn done, void *ctx);
 /* PV_PENDING, PV_OK or an error. */
 int pv_fetch_status(const pv_fetch *fetch);
-/* The file, once the status is PV_OK. Valid until pv_fetch_release. */
+/* The file or the address, once the status is PV_OK. Valid until
+ * pv_fetch_release. */
 const char *pv_fetch_path(const pv_fetch *fetch);
+/* The file under the item's own name, to give to other apps, once a
+ * PV_PART_COPY fetch is PV_OK. For an item from the web the path is good
+ * until this is asked for another one, or the app starts again. NULL if there
+ * is none. */
+const char *pv_fetch_named_path(const pv_fetch *fetch);
 void pv_fetch_release(pv_fetch *fetch);
 
 /* Images ----------------------------------------------------------------- */
