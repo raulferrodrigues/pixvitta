@@ -29,9 +29,12 @@ final class Player {
     @ObservationIgnored private let handle: OpaquePointer?
     @ObservationIgnored private let picture: VideoPicture?
     @ObservationIgnored private var activity: NSObjectProtocol?
+    @ObservationIgnored private lazy var nowPlaying = NowPlaying(player: self)
     @ObservationIgnored private var fetch: Fetch?
     /// How to start the file once it is there. Nil when it has been.
     @ObservationIgnored private var startsPaused: Bool?
+    @ObservationIgnored private var volume = 0.0
+    @ObservationIgnored private var muted = false
 
     init() {
         var player: OpaquePointer?
@@ -55,6 +58,7 @@ final class Player {
     func shutDown() {
         guard let handle else { return }
         fetch = nil
+        nowPlaying.follow(nil, paused: true, audible: false)
         pv_player_set_wakeup_callback(handle, nil, nil)
         picture?.shutDown()
         pv_player_destroy(handle)
@@ -101,8 +105,14 @@ final class Player {
     }
 
     func setLooping(_ looping: Bool) { if let handle { pv_player_set_looping(handle, looping) } }
-    func setVolume(_ volume: Double) { if let handle { pv_player_set_volume(handle, volume) } }
-    func setMuted(_ muted: Bool) { if let handle { pv_player_set_muted(handle, muted) } }
+    func setVolume(_ volume: Double) {
+        self.volume = volume
+        if let handle { pv_player_set_volume(handle, volume) }
+    }
+    func setMuted(_ muted: Bool) {
+        self.muted = muted
+        if let handle { pv_player_set_muted(handle, muted) }
+    }
 
     /// Takes in where playback is.
     private func update() {
@@ -121,7 +131,8 @@ final class Player {
         let paused = startsPaused ?? (playback.paused || file == nil)
         if paused != self.paused { self.paused = paused }
         picture?.blank.value = file == nil || size.width == 0
-        keepDisplayAwake(!paused && size.width > 0)
+        keepDisplayAwake(!paused && size.width > 0 && view.window?.isMiniaturized != true)
+        nowPlaying.follow(file == nil || failed ? nil : playback, paused: paused, audible: !muted && volume > 0)
     }
 
     private func keepDisplayAwake(_ awake: Bool) {
