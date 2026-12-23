@@ -145,8 +145,12 @@ jobs:
       PIXVITTA_BUNDLED_DIR: ${{ github.workspace }}/native/linux/build/bundled
 
     steps:
+      # Without the token, which this job lets write packages: a build could read
+      # it from the checkout. Only the last step gets it.
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # What native/README.md lists.
       - name: Install build tools and system libraries
@@ -161,16 +165,15 @@ jobs:
 
       # FFmpeg, mpv and the other bundled libraries take most of a clean build
       # and rarely change. The first run with new ones builds them and keeps them
-      # as a package of this repository, which doesn't expire as a cache does.
+      # as a public package of this repository, which doesn't expire as a cache
+      # does.
       - name: Get the bundled libraries
         id: bundled
         env:
           IMAGE: ghcr.io/${{ github.repository }}/bundled-libraries:ubuntu-24.04-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
-          TOKEN: ${{ github.token }}
         run: |
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           mkdir -p native/linux/build
-          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           if docker pull --quiet "$IMAGE"; then
             docker create --name bundled "$IMAGE" none
             docker cp bundled:/bundled native/linux/build/
@@ -182,15 +185,20 @@ jobs:
           cmake -S native/linux -B native/linux/build -DCMAKE_BUILD_TYPE=Release
           cmake --build native/linux/build -j "$(nproc)"
 
-      # A PR from a fork may not write packages. It builds them every time.
+      - name: Core tests and corpus check
+        run: cargo test --release --manifest-path native/core/Cargo.toml --target-dir native/linux/build/cargo
+
+      # Only what passed is kept, with its licences. A PR from a fork can't write
+      # packages, and builds them every time.
       - name: Keep the bundled libraries
         if: steps.bundled.outputs.found != 'true'
         continue-on-error: true
         env:
           IMAGE: ${{ steps.bundled.outputs.image }}
+          TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
+          python3 native/licenses.py native/linux/build/bundled/copyright
           tar -C native/linux/build --exclude='bundled/*/build' -c bundled | docker import - "$IMAGE"
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push --quiet "$IMAGE"
-
-      - name: Core tests and corpus check
-        run: cargo test --release --manifest-path native/core/Cargo.toml --target-dir native/linux/build/cargo

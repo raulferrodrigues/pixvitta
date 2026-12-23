@@ -32,10 +32,11 @@ fn main() {
     // Where the bundled libraries go. CI keeps a copy of this directory, as
     // building them takes most of a clean build (.github/workflows/validate.yml).
     println!("cargo:rerun-if-env-changed=PIXVITTA_BUNDLED_DIR");
-    let bundled = std::env::var_os("PIXVITTA_BUNDLED_DIR").map_or_else(|| out.clone(), PathBuf::from);
+    let kept = std::env::var_os("PIXVITTA_BUNDLED_DIR").map(PathBuf::from);
+    let bundled = kept.as_ref().unwrap_or(&out);
     let de265 = bundled.join("de265");
     let heif = bundled.join("heif");
-    build_heif(&vendor, &sources, &de265, &heif);
+    build_heif(&vendor, &sources, &de265, &heif, kept.is_some());
     let de265_lib = library_dir(&de265);
     let heif_lib = library_dir(&heif);
 
@@ -75,9 +76,10 @@ fn main() {
     println!("cargo:rustc-link-lib={}", if apple { "c++" } else { "stdc++" });
 }
 
-/// Builds libde265 and libheif into the directories `de265` and `heif`,
-/// unless this same script built them there before from the same tarballs.
-fn build_heif(vendor: &Path, sources: &Path, de265: &Path, heif: &Path) {
+/// Builds libde265 and libheif into the directories `de265` and `heif`. With
+/// `kept`, not if this same script built them there before from the same
+/// tarballs.
+fn build_heif(vendor: &Path, sources: &Path, de265: &Path, heif: &Path, kept: bool) {
     let mut built = digest(Path::new("build.rs"));
     for name in [LIBDE265, LIBHEIF] {
         let tarball = tarball(vendor, name);
@@ -85,7 +87,7 @@ fn build_heif(vendor: &Path, sources: &Path, de265: &Path, heif: &Path) {
         built.push_str(&digest(&tarball));
     }
     let stamp = heif.join("built");
-    if std::fs::read_to_string(&stamp).is_ok_and(|before| before == built) {
+    if kept && std::fs::read_to_string(&stamp).is_ok_and(|before| before == built) {
         return;
     }
     let _ = std::fs::remove_file(&stamp);
