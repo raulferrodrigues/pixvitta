@@ -106,9 +106,23 @@ final class Viewer {
     /// comes from the system: it replaces a mix without asking.
     func open(_ url: URL) { open(location: url.path(percentEncoded: false)) }
 
+    /// Opens the first of these that can be opened.
+    func open(_ urls: [URL]) {
+        let locations = urls.map { $0.path(percentEncoded: false) }
+        let paths = locations.joined(separator: "\n")
+        guard let first = locations.first, !loading || paths != opening else { return }
+        load(request(for: first)) { library in
+            var out: OpaquePointer?
+            let status = pv_library_load(library.handle, first, &out)
+            for location in locations.dropFirst() where out == nil { pv_library_load(library.handle, location, &out) }
+            return (out == nil ? status : Int32(PV_OK), out)
+        }
+        opening = paths
+    }
+
     // These ask before they replace a mix.
 
-    func openChosen(_ url: URL) { replacing { [weak self] in self?.open(url) } }
+    func openChosen(_ urls: [URL]) { replacing { [weak self] in self?.open(urls) } }
 
     func open(_ recent: Recent) {
         replacing { [weak self] in

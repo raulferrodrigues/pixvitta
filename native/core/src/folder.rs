@@ -136,11 +136,26 @@ fn head(path: &Path) -> Option<Vec<u8>> {
     sniff::head(&mut File::open(path).ok()?).ok()
 }
 
+/// What a scan lists a regular file as, and what it is if that took reading
+/// it. None for one that isn't media.
+fn listing(path: &Path) -> Option<(Kind, OnceLock<Kind>)> {
+    if let Some(kind) = kind_by_extension(path) {
+        return Some((kind, OnceLock::new()));
+    }
+    let kind = sniff::listed_kind(&head(path)?)?;
+    Some((kind, OnceLock::from(kind)))
+}
+
 /// Opens a folder, or the folder a file is in with that file selected.
 pub fn open(path: &Path, options: Options) -> Result<Folder, OpenError> {
     let path = absolute(path)?;
-    if path.metadata()?.is_dir() {
+    let metadata = path.metadata()?;
+    if metadata.is_dir() {
         return read(&path, options, new_seed());
+    }
+    // Before its folder is read, which would be once for each of many.
+    if !metadata.is_file() || listing(&path).is_none() {
+        return Err(OpenError::Unsupported);
     }
     let hidden = path.file_name().is_some_and(is_hidden);
     let options = Options { include_hidden: options.include_hidden || hidden, ..options };
@@ -216,17 +231,10 @@ fn read(location: &Path, options: Options, seed: u64) -> Result<Folder, OpenErro
                 return None;
             }
             let path = location.join(&name);
-            let by_extension = kind_by_extension(&path);
             // fs::metadata follows symlinks; broken links and links to
             // directories drop out here.
             let metadata = std::fs::metadata(&path).ok().filter(Metadata::is_file)?;
-            let (listed, checked) = match by_extension {
-                Some(kind) => (kind, OnceLock::new()),
-                None => {
-                    let kind = sniff::listed_kind(&head(&path)?)?;
-                    (kind, OnceLock::from(kind))
-                }
-            };
+            let (listed, checked) = listing(&path)?;
             let path = CString::new(path.as_os_str().as_bytes()).ok()?;
             let stamp = hash((metadata.len(), metadata.mtime(), metadata.mtime_nsec()));
             Some(Found {
