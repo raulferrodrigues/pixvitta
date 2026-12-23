@@ -123,14 +123,6 @@ per decoder today and would have to return every frame.
 Proposed direction: jxl-oxide gives each frame with its duration and does
 the blending; feed them to the animation API.
 
-### Animated PNG shows only its first frame
-
-The Electron app plays APNG, so this is a regression. `Animation::open` in
-`core/src/image.rs` only plays GIF and WebP.
-
-Proposed direction: the image crate's PNG decoder gives APNG frames through
-`apng()`; play them through the same path as GIF and WebP.
-
 ### Variants of supported formats that no sample covers
 
 The corpus has one or two files each for JPEG, PNG, BMP and TIFF, so these
