@@ -1,8 +1,20 @@
 #!/bin/bash
-# Builds the core and the app, and makes `build/Pixvitta Native.app`. The app
-# is signed for this Mac only.
+# Builds the core and the app, and makes `build/Pixvitta Dev.app`. The app is
+# signed for this Mac only. These change what is built:
+#
+#   PIXVITTA_FLAVOR   dev, or stable for `build/Pixvitta.app`, which is the
+#                     same app to the system as the Electron one
+#   PIXVITTA_VERSION  the version, if not the one in package.json
 set -euo pipefail
 cd "$(dirname "$0")"
+
+flavor=${PIXVITTA_FLAVOR:-dev}
+version=${PIXVITTA_VERSION:-$(plutil -extract version raw -o - ../../package.json)}
+case $flavor in
+stable) name=Pixvitta id=com.raulrodrigues.pixvitta ;;
+dev) name="Pixvitta Dev" id=com.raulrodrigues.pixvitta.next ;;
+*) echo "PIXVITTA_FLAVOR is \"$flavor\", not stable or dev." >&2; exit 1 ;;
+esac
 
 # cargo reads the settings a Mac needs from .cargo/config.toml there.
 flags=$PWD/build/core-system-libs.txt
@@ -17,11 +29,27 @@ for flag in $(cat "$flags"); do link+=(-Xlinker "$flag"); done
 if [ ../core/target/release/libpixvitta_core.a -nt .build/release/Pixvitta ]; then rm -f .build/release/Pixvitta; fi
 swift build -c release --product Pixvitta "${link[@]}"
 
-app="build/Pixvitta Native.app"
+app="build/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
+set_info() { plutil -replace "$1" -string "$2" "$app/Contents/Info.plist"; }
+set_info CFBundleIdentifier "$id"
+set_info CFBundleName "$name"
+set_info CFBundleShortVersionString "$version"
+set_info CFBundleVersion "$version"
+set_info PixvittaFlavor "$flavor"
 cp .build/release/Pixvitta "$app/Contents/MacOS/"
-cp ../../build/icon.icns "$app/Contents/Resources/"
+if [ $flavor = stable ]; then
+    cp ../../build/icon.icns "$app/Contents/Resources/"
+else
+    icons=build/icon.iconset
+    rm -rf $icons && mkdir $icons
+    for size in 16 32 128 256 512; do
+        sips -z $size $size ../../assets/pixvitta-dev-icon.png --out $icons/icon_${size}x$size.png > /dev/null
+        sips -z $((size * 2)) $((size * 2)) ../../assets/pixvitta-dev-icon.png --out $icons/icon_${size}x$size@2x.png > /dev/null
+    done
+    iconutil -c icns $icons -o "$app/Contents/Resources/icon.icns"
+fi
 codesign --force --sign - "$app"
 echo "Built $PWD/$app"

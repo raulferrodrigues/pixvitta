@@ -22,11 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let manager = FileManager.default
-        func directory(_ place: FileManager.SearchPathDirectory) -> URL {
-            manager.urls(for: place, in: .userDomainMask)[0].appending(path: "Pixvitta Native", directoryHint: .isDirectory)
+        func directory(_ place: FileManager.SearchPathDirectory, _ name: String) -> URL {
+            manager.urls(for: place, in: .userDomainMask)[0].appending(path: name, directoryHint: .isDirectory)
         }
-        viewer = Viewer(configDirectory: directory(.applicationSupportDirectory),
-                        cacheDirectory: directory(.cachesDirectory))
+        viewer = Viewer(configDirectory: directory(.applicationSupportDirectory, Build.dataName),
+                        thumbnailCache: directory(.cachesDirectory, Build.dataName).appending(path: "thumbnails"),
+                        webCache: directory(.cachesDirectory, Build.webName).appending(path: "web"))
         commands = Commands(viewer: viewer, player: player)
         super.init()
     }
