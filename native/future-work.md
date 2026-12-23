@@ -4,7 +4,7 @@ What is known to be missing or wrong in the native app as built so far. Each
 entry records the problem and the proposed direction, so it can be picked up
 without repeating the investigation. Steps of
 [the plan](../docs/native-app-plan.md#order) that have not been started
-(packaging, updates) are not repeated here.
+(such as the macOS app's packaging and updates) are not repeated here.
 
 Remove an entry when it is done.
 
@@ -35,9 +35,10 @@ because the brands can't tell them apart.
 - Blur behind menus and dialogs. Qt's blur needs a newer version than 6.4,
   so they are more opaque instead.
 
-### Touchscreens can't scroll or zoom
+### A pinch doesn't zoom continuous scroll
 
-The gestures are for a mouse or a touchpad.
+Two fingers on a touchscreen zoom a single picture. In continuous scroll they
+should change the width of the column, as the wheel with Ctrl does.
 
 ## macOS interface
 
@@ -95,7 +96,9 @@ real KDE desktop.
   keyring's passwords were made up for the test, after what Firefox and
   Chromium are known to write.
 - The Linux interface on Qt 6.4, the oldest version it accepts, and under
-  Wayland. It has only run on Qt 6.10 under X11.
+  Wayland. It has only run on Qt 6.10 and 6.12 under X11.
+- The Linux interface on a real touchscreen. It has only been driven by made-up
+  touch events.
 - VA-API decoding of any kind, zero-copy (Wayland) or `vaapi-copy` (X11).
   Only NVDEC has been seen working, on an NVIDIA card. Under EGL the render
   node reaches libva, which found no VA-API driver on that machine.

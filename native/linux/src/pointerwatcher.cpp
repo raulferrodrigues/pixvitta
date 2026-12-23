@@ -1,5 +1,6 @@
 #include "pointerwatcher.h"
 
+#include <QCoreApplication>
 #include <QMouseEvent>
 
 void PointerWatcher::setWindow(QQuickWindow *window)
@@ -26,6 +27,18 @@ bool PointerWatcher::eventFilter(QObject *, QEvent *event)
         setInside(true);
         if (changed)
             emit moved();
+    } else if (event->type() == QEvent::TouchBegin) {
+        m_taps = true;
+        emit touched(static_cast<QTouchEvent *>(event)->points().constFirst().scenePosition());
+    } else if (event->type() == QEvent::TouchEnd) {
+        emit lifted();
+        if (!m_taps) {
+            // Whatever was pressed lets go without a click.
+            QTouchEvent cancel(QEvent::TouchCancel, static_cast<QTouchEvent *>(event)->pointingDevice());
+            QCoreApplication::sendEvent(m_window, &cancel);
+            event->accept();
+            return true;
+        }
     }
     return false;
 }

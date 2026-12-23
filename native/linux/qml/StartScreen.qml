@@ -239,10 +239,9 @@ Item {
         Keys.onPressed: (event) => event.accepted = isMix && Ui.pressMixKey(event, modelData, row)
 
         HoverHandler { cursorShape: Qt.PointingHandCursor }
-        TapHandler {
-            acceptedButtons: Qt.RightButton
+        MenuGesture {
             enabled: row.isMix
-            onTapped: Ui.mixMenuWanted(row.modelData, null)
+            onWanted: (position, spot) => Ui.mixMenuWanted(row.modelData, spot)
         }
 
         background: Rectangle {

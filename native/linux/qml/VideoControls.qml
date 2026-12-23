@@ -20,8 +20,10 @@ Item {
     property bool awake: true
     readonly property string time: formatTime(player.position) + " / " + formatTime(player.duration)
     readonly property bool hovered: Ui.pointerNear(controls, 0)
+    // One of the sliders is held.
+    readonly property bool sliding: seekSlider.pressed || volumeSlider.pressed
     readonly property bool revealed: awake || showsPaused || Ui.pointerNear(bar, 0)
-        || bar.activeFocus || seekSlider.pressed || volumeSlider.pressed
+        || bar.activeFocus || sliding
 
     onHoveredChanged: {
         if (!hovered)

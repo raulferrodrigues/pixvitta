@@ -392,16 +392,20 @@ Rectangle {
             Accessible.name: (recent.isMix ? qsTr("Open %1") : qsTr("Add %1")).arg(text)
             Accessible.description: recent.entry.detail
             onVisualFocusChanged: if (visualFocus) view.reveal(recent)
-            onClicked: recent.isMix ? Viewer.openRecent(recent.modelData.index) : Viewer.addRecent(recent.modelData.index)
+            onClicked: {
+                if (recent.isMix)
+                    Viewer.openRecent(recent.modelData.index)
+                else
+                    Viewer.addRecent(recent.modelData.index)
+            }
             Keys.onReturnPressed: click()
             Keys.onEnterPressed: click()
             Keys.onPressed: (event) => event.accepted = recent.isMix && Ui.pressMixKey(event, recent.entry, row)
 
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler {
-                acceptedButtons: Qt.RightButton
+            MenuGesture {
                 enabled: recent.isMix
-                onTapped: Ui.mixMenuWanted(recent.entry, null)
+                onWanted: (position, spot) => Ui.mixMenuWanted(recent.entry, spot)
             }
 
             background: Rectangle {

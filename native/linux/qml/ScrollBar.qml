@@ -41,6 +41,8 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
+        // Dragging it with a finger isn't dragging the content.
+        preventStealing: true
         onPressed: (event) => {
             const onThumb = event.y >= thumb.y && event.y <= thumb.y + thumb.height
             held = onThumb ? event.y - thumb.y : thumb.height / 2
