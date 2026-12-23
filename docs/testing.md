@@ -145,13 +145,11 @@ build* runs `pnpm validate`, the same command the release builds run. *Stage and
 E2E tests* runs both Playwright projects on Linux under `xvfb` and uploads
 `test-results/` when something fails.
 
-Two more jobs check the native app, only when a pull request touches what they
-read. *Native corpus check* runs the core's unit tests and its corpus check
-(`native/README.md`), through the libmpv and FFmpeg the core builds from
-`native/core/vendor/`. *Native Linux build* compiles the Linux app on Ubuntu
-24.04, whose Qt 6.4 is the oldest the app accepts. *Look for native changes*
-decides whether they run; the paths are in `validate.yml`. A skipped job counts
-as passed. Nothing in CI builds the macOS app on a pull request.
+*Native Linux app and core tests* runs only when a pull request touches what it
+reads (the paths are in `validate.yml`). It builds the Linux app on Ubuntu
+24.04, whose Qt 6.4 is the oldest the app accepts, and runs the core's unit tests
+and corpus check (`native/README.md`). Nothing in CI builds the macOS app on a
+pull request.
 
 ## Known limits
 

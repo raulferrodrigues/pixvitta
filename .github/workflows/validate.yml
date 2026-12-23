@@ -26,17 +26,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides whether the native jobs below run. They are skipped by a condition
-  # rather than by `paths` on the workflow, because GitHub counts a job skipped
-  # that way as passed where a check is required, and one that never started as
-  # missing. Add a path here when a native job starts to read it.
+  # Decides whether the native job runs. It is skipped by a condition rather
+  # than by `paths` on the workflow, because GitHub counts a job skipped that way
+  # as passed where a check is required, and one that never started as missing.
   native-changes:
     name: Look for native changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      core: ${{ steps.changes.outputs.core }}
-      linux: ${{ steps.changes.outputs.linux }}
+      native: ${{ steps.changes.outputs.native }}
 
     steps:
       # A PR is checked out as its merge into the base branch. With the merge's
@@ -46,21 +44,17 @@ jobs:
         with:
           fetch-depth: 2
 
+      # The paths are what the native job reads.
       - name: Compare with the base branch
         id: changes
         run: |
-          changed() {
-            if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- "$@"; then
-              echo false
-            else
-              echo true
-            fi
-          }
-          ci=".github/workflows/validate.yml .github/actions/apt-install"
-          {
-            echo "core=$(changed $ci native/core native/corpus)"
-            echo "linux=$(changed $ci native/core native/linux package.json assets/pixvitta-dev-icon.png)"
-          } | tee -a "$GITHUB_OUTPUT"
+          native=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/validate.yml .github/actions/apt-install \
+            native/core native/corpus native/linux package.json assets/pixvitta-dev-icon.png; then
+            native=false
+          fi
+          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
 
   validate:
     name: Test, typecheck, and build
@@ -129,63 +123,20 @@ jobs:
           path: test-results/
           retention-days: 7
 
-  native-corpus:
-    name: Native corpus check
+  native:
+    name: Native Linux app and core tests
     needs: native-changes
     # Runs too if the job above failed, instead of passing as skipped.
-    if: ${{ !cancelled() && needs.native-changes.outputs.core != 'false' }}
-    runs-on: ubuntu-latest
-    # A clean build of the bundled video libraries takes several minutes on
-    # the runner; the cache makes later runs fast.
-    timeout-minutes: 30
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      # What native/README.md lists, without Qt and XCB, which only the app uses.
-      - name: Install build tools and system libraries
-        uses: ./.github/actions/apt-install
-        with:
-          packages: >-
-            cmake g++ make nasm pkg-config meson ninja-build python3 hwdata
-            libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev
-
-      # What another compiler built is of no use, and a cache that matches the
-      # key exactly is never saved again, so the key has the compiler in it.
-      - name: Find the Rust version
-        id: rust
-        run: echo "version=$ImageOS-$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
-
-      # New crates can build on an older cache. New tarballs or build scripts
-      # can't: the scripts keep a bundled library that is already built, so a
-      # change that breaks its build could pass.
-      - name: Cache Cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            native/core/target
-          key: native-core-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock') }}
-          restore-keys: native-core-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-
-
-      # Cargo goes by file times. A cache that another run saved since this
-      # job's checkout would make it take that run's core for this one.
-      - name: Mark the core as newer than the cache
-        run: git ls-files -z native/core | xargs -0 touch
-
-      - name: Core tests and corpus check
-        run: cargo test --release --manifest-path native/core/Cargo.toml
-
-  native-linux:
-    name: Native Linux build
-    needs: native-changes
-    if: ${{ !cancelled() && needs.native-changes.outputs.linux != 'false' }}
+    if: ${{ !cancelled() && needs.native-changes.outputs.native != 'false' }}
     # Its Qt, 6.4, is the oldest the app accepts. The package is built with a
     # new one (native-linux-package.yml).
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    # The release profile spends minutes making the core faster than a check
+    # needs it to be.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
 
     steps:
       - name: Checkout
@@ -202,11 +153,15 @@ jobs:
             qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript
             qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs
 
-      # The key is made like the corpus check's, for the same reasons.
+      # What another compiler built is of no use, and a cache that matches the
+      # key exactly is never saved again, so the key has the compiler in it.
       - name: Find the Rust version
         id: rust
         run: echo "version=$ImageOS-$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
 
+      # New crates can build on an older cache. New tarballs or build scripts
+      # can't: the scripts keep a bundled library that is already built, so a
+      # change that breaks its build could pass.
       - name: Cache Cargo
         uses: actions/cache@v6
         with:
@@ -214,13 +169,19 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             native/linux/build/cargo
-          key: native-linux-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock') }}
-          restore-keys: native-linux-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-
+          key: native-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock') }}
+          restore-keys: native-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}-
 
+      # Cargo goes by file times. A cache that another run saved since this
+      # job's checkout would make it take that run's core for this one.
       - name: Mark the core as newer than the cache
         run: git ls-files -z native/core | xargs -0 touch
 
-      - name: Build
+      - name: Build the app
         run: |
           cmake -S native/linux -B native/linux/build -DCMAKE_BUILD_TYPE=Release
           cmake --build native/linux/build -j "$(nproc)"
+
+      # In the app's build directory, to share its bundled libraries.
+      - name: Core tests and corpus check
+        run: cargo test --release --manifest-path native/core/Cargo.toml --target-dir native/linux/build/cargo
