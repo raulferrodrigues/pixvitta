@@ -56,13 +56,35 @@ Window {
     Shortcut { sequence: "Ctrl+W"; context: Qt.ApplicationShortcut; onActivated: window.close() }
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+M"; context: Qt.ApplicationShortcut; onActivated: Viewer.minimize(window) }
+    // As keys they would depend on what Shift makes of them on the user's
+    // keyboard.
+    Shortcut {
+        // The second is where "+" needs no Shift.
+        sequences: ["Ctrl+Shift+=", "Ctrl+Shift++"]
+        context: Qt.ApplicationShortcut
+        onActivated: ++Viewer.settings.interfaceZoom
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+-"
+        context: Qt.ApplicationShortcut
+        onActivated: --Viewer.settings.interfaceZoom
+    }
+    Shortcut {
+        // The second is where "0" needs Shift.
+        sequences: ["Ctrl+Shift+0", "Ctrl+0"]
+        context: Qt.ApplicationShortcut
+        onActivated: Viewer.settings.interfaceZoom = 0
+    }
 
     // Keys come here from whatever has the focus, unless that used them.
     // Popups keep theirs. The arrows, F, Escape and Space work with any
     // modifier held, as in the Electron app.
     Item {
         id: root
-        anchors.fill: parent
+        width: window.width / Ui.scale
+        height: window.height / Ui.scale
+        scale: Ui.scale
+        transformOrigin: Item.TopLeft
         focus: true
 
         Keys.onPressed: (event) => {

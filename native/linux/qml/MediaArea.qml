@@ -88,8 +88,12 @@ Item {
         id: player
         x: area.videoRect.x
         y: area.videoRect.y
-        width: area.videoRect.width
-        height: area.videoRect.height
+        // It draws as many pixels as its size, so a larger interface must not
+        // stretch it.
+        width: area.videoRect.width * Ui.scale
+        height: area.videoRect.height * Ui.scale
+        scale: 1 / Ui.scale
+        transformOrigin: Item.TopLeft
         // Hides after the player has stopped, not before: hiding ends a drag
         // on the seek bar, which would set the video playing again.
         visible: source !== "" && !failed

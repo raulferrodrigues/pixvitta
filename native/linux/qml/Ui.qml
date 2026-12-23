@@ -5,6 +5,9 @@ import Pixvitta
 // What the window looks like right now, shared by the controls and Main. None
 // of it is remembered.
 QtObject {
+    // How many times its normal size the interface is. Main scales the window's
+    // content by it, and popups, which are not part of that, scale themselves.
+    readonly property real scale: Math.pow(1.2, Viewer.settings.interfaceZoom / 2)
     property bool filmstripVisible: true
     property real filmstripWidth: 168
     // The panel of what the collection is made of, and the room it takes.

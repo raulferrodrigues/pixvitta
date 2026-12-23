@@ -8,6 +8,10 @@ T.Menu {
 
     readonly property FocusMemory memory: FocusMemory { target: menu }
 
+    scale: Ui.scale
+    // It would grow away from what it is for.
+    onScaleChanged: close()
+    transformOrigin: T.Popup.TopLeft
     margins: 8
     padding: 4
     overlap: 0

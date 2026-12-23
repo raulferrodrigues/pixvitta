@@ -1,9 +1,9 @@
 import QtQuick
 import Pixvitta
 
-// Every keyboard shortcut, in two columns. Each combination is one way to do
+// Every keyboard shortcut, in two columns where they fit. Each combination is one way to do
 // the action; a row lists the alternatives.
-Row {
+Grid {
     id: list
 
     readonly property var sections: [
@@ -49,20 +49,24 @@ Row {
                 { label: qsTr("Download current media"), combos: [[qsTr("Numpad 0")]] },
                 { label: qsTr("Menu for the file"), combos: [["Menu"], ["Shift", "F10"]] },
                 { label: qsTr("Settings"), combos: [["Ctrl", ","]] },
+                { label: qsTr("Interface size"), combos: [["Ctrl", "Shift", "="], ["Ctrl", "Shift", "-"]] },
+                { label: qsTr("Normal interface size"), combos: [["Ctrl", "Shift", "0"]] },
                 { label: qsTr("Show keyboard shortcuts"), combos: [["?"]] },
                 { label: qsTr("Close window"), combos: [["Ctrl", "W"]] }
             ]
         }
     ]
 
-    spacing: 32
+    columns: width < 560 ? 1 : 2
+    columnSpacing: 32
+    rowSpacing: 20
 
     Repeater {
         model: [list.sections.slice(0, 3), list.sections.slice(3)]
         delegate: Column {
             required property var modelData
 
-            width: (list.width - list.spacing) / 2
+            width: (list.width - (list.columns - 1) * list.columnSpacing) / list.columns
             spacing: 20
 
             Repeater {

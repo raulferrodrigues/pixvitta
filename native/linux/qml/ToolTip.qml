@@ -5,6 +5,8 @@ import Pixvitta
 T.ToolTip {
     id: tip
 
+    scale: Ui.scale
+    transformOrigin: T.Popup.TopLeft
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? parent.height + 7 : 0
     implicitWidth: Math.min(260, contentItem.implicitWidth + leftPadding + rightPadding)
