@@ -217,11 +217,17 @@ T.Popup {
                     onChosen: (value) => Viewer.settings.layout = value
                 }
                 SwitchRow {
-                    last: true
                     title: qsTr("Unobtrusive controls")
                     description: qsTr("Fade the controls until the pointer comes near them.")
                     checked: Viewer.settings.autoHideControls
                     onToggled: (checked) => Viewer.settings.autoHideControls = checked
+                }
+                SwitchRow {
+                    last: true
+                    title: qsTr("Glow effects")
+                    description: qsTr("Add a soft accent glow to highlights and the start screen.")
+                    checked: Viewer.settings.glowEffects
+                    onToggled: (checked) => Viewer.settings.glowEffects = checked
                 }
             }
             Section {

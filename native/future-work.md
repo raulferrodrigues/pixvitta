@@ -24,8 +24,7 @@ because the brands can't tell them apart.
 
 ### Parts of the Electron app's interface that are missing
 
-- Interface zoom (Shift+Ctrl+= and Shift+Ctrl+- on Linux).
-- The glow around the media.
+- Interface zoom and the glow effects on macOS.
 - Translations. On Linux the text is wrapped in `qsTr`, but there are no
   translation files.
 

@@ -70,6 +70,7 @@ pub struct Settings {
     #[serde(skip)]
     pub view_mode: ViewMode,
     pub auto_hide_controls: bool,
+    pub glow_effects: bool,
     pub video_controls: bool,
     pub video_autoplay: bool,
     pub video_loop: bool,
@@ -103,6 +104,7 @@ impl Default for Settings {
             media_size: MediaSize::NativeOrSmaller,
             view_mode: ViewMode::Single,
             auto_hide_controls: false,
+            glow_effects: false,
             video_controls: true,
             video_autoplay: false,
             video_loop: true,

@@ -183,6 +183,15 @@ Item {
         }
         Rectangle {
             anchors.fill: parent
+            anchors.margins: -border.width
+            visible: tile.current && Viewer.settings.glowEffects
+            radius: 17
+            color: "transparent"
+            border.width: 9
+            border.color: Theme.glow
+        }
+        Rectangle {
+            anchors.fill: parent
             anchors.margins: -4
             visible: tile.current
             radius: 12

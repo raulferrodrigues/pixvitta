@@ -6,6 +6,30 @@ import Pixvitta
 Item {
     id: screen
 
+    // A light from above and a fainter one from below.
+    Canvas {
+        function light(context, y, across, down, inner, outer) {
+            context.save()
+            context.translate(width / 2, y)
+            context.scale(across * width, down * height)
+            const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 0.7)
+            gradient.addColorStop(0, inner)
+            gradient.addColorStop(1, outer)
+            context.fillStyle = gradient
+            context.fillRect(-1, -1, 2, 2)
+            context.restore()
+        }
+
+        anchors.fill: parent
+        visible: Viewer.settings.glowEffects
+        onPaint: {
+            const context = getContext("2d")
+            context.reset()
+            light(context, height, 0.6, 0.5, "rgba(124, 58, 237, 0.05)", "rgba(124, 58, 237, 0)")
+            light(context, 0, 0.7, 0.55, "rgba(140, 215, 255, 0.07)", "rgba(140, 215, 255, 0)")
+        }
+    }
+
     Column {
         anchors.centerIn: parent
         width: Math.min(720, parent.width - 48)
@@ -46,6 +70,24 @@ Item {
                     iconSize: 18
                     text: qsTr("Open Folder")
                     onClicked: Ui.folderWanted()
+
+                    // The shadow of a smaller button a little below this one.
+                    Canvas {
+                        z: -1
+                        anchors.fill: parent
+                        anchors.margins: -30
+                        visible: Viewer.settings.glowEffects
+                        onPaint: {
+                            const context = getContext("2d")
+                            context.reset()
+                            context.shadowColor = Theme.glowStrong
+                            context.shadowBlur = 20
+                            context.shadowOffsetY = 6
+                            context.fillStyle = Theme.panel
+                            context.roundedRect(36, 36, width - 72, height - 72, 3, 3)
+                            context.fill()
+                        }
+                    }
                 }
                 ControlButtons.OpenSettings {
                     width: 44
