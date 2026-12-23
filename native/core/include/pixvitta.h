@@ -171,7 +171,8 @@ void pv_library_set_wakeup_callback(pv_library *library, pv_wakeup_fn callback, 
  * any more until the app restarts: tell the user, and quit. */
 bool pv_library_rate_limited(const pv_library *library);
 /* Ends every request, now and later. Loads that are waiting for a site
- * return. Call it before quitting. */
+ * return, and a download that is being written is finished. Call it before
+ * quitting. */
 void pv_library_halt(pv_library *library);
 
 /* ExHentai is only for people with an account at the E-Hentai forums. Signing

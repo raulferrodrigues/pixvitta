@@ -125,11 +125,21 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     @objc func copyImage(_ sender: Any?) { file(sender).map(viewer.copyImage) }
     @objc func copyFile(_ sender: Any?) { file(sender).map(viewer.copyFile) }
     @objc func copyPath(_ sender: Any?) { file(sender).map(viewer.copyPath) }
+    @objc func copyLink(_ sender: Any?) { file(sender).map(viewer.copyLink) }
+    @objc func download(_ sender: Any?) {
+        // Each repeat of a held Cmd+S would save another copy.
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
+        file(sender).map(viewer.download)
+    }
+    @objc func downloadAll() { viewer.downloadAll() }
+    @objc func showDownloads() { window?.showDownloads() }
     @objc func showInFinder(_ sender: Any?) { file(sender).map(viewer.showInFinder) }
 
     // MARK: What can be done now
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // A file's own menu only has what it can do.
+        if item.representedObject is MediaItem { return true }
         let settings = viewer.settings
         let checked: Bool? = switch item.action {
         case #selector(setOrder): item.tag == Int(settings.order.rawValue)
@@ -164,15 +174,22 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         case #selector(clearRecent): !viewer.recents.isEmpty
         case #selector(openOrigin): viewer.collection?.origin != nil
         case #selector(setOrder), #selector(toggleReverse): viewer.collection?.canSort != false
-        case #selector(copy(_:)): hasFiles && !(viewer.currentIsVideo && viewer.current?.isFromWeb == true)
         case #selector(zoomIn), #selector(zoomOut), #selector(resetZoom):
             hasFiles && (viewer.settings.continuous || !viewer.currentIsVideo)
         case #selector(togglePlayback), #selector(seekBack), #selector(seekForward):
             hasFiles && viewer.currentIsVideo && !player.failed
-        case #selector(toggleFilmstrip), #selector(copyImage): hasFiles
-        case #selector(copyFile), #selector(copyPath), #selector(showInFinder): viewer.current?.isFromWeb == false
+        case #selector(toggleFilmstrip), #selector(copy(_:)), #selector(copyImage), #selector(copyFile): hasFiles
+        case #selector(download): canDownload
+        case #selector(downloadAll): viewer.collection?.canDownloadAll == true && !viewer.downloads.wholeCollection
+        case #selector(copyPath), #selector(showInFinder): viewer.current?.isFromWeb == false
         default: true
         }
+    }
+
+    private var canDownload: Bool {
+        guard viewer.current?.isFromWeb == true else { return false }
+        let state = viewer.downloads.state(of: viewer.current)
+        return state != .queued && state != .active
     }
 
     // MARK: Menus
@@ -223,13 +240,16 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
 
     /// The menu of a file, for a click on it.
     func fileMenu(for file: MediaItem, isVideo: Bool) -> NSMenu {
-        var items: [NSMenuItem] = file.isFromWeb ? [] : [
-            item("Copy File", #selector(copyFile), symbol: "doc.on.doc"),
-            item("Copy Path", #selector(copyPath), symbol: "link"),
-            .separator(),
-            item("Show in Finder", #selector(showInFinder), symbol: "folder"),
-        ]
-        if !isVideo { items.insert(item("Copy Image", #selector(copyImage), symbol: "photo.on.rectangle"), at: 0) }
+        let copy = (isVideo ? [] : [item("Copy Image", #selector(copyImage), symbol: "photo.on.rectangle")])
+            + [item("Copy File", #selector(copyFile), symbol: "doc.on.doc")]
+        let items = file.isFromWeb
+            ? [item("Download File", #selector(download), symbol: "arrow.down.circle"), .separator()] + copy
+                + [item("Copy Media URL", #selector(copyLink), symbol: "link")]
+            : copy + [
+                item("Copy Path", #selector(copyPath), symbol: "link"),
+                .separator(),
+                item("Show in Finder", #selector(showInFinder), symbol: "folder"),
+            ]
         for item in items { item.representedObject = file }
         return menu(file.name, items)
     }
@@ -297,6 +317,9 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
                 item("Refresh", #selector(refresh), "r", symbol: "arrow.clockwise"),
                 item("Open in Browser", #selector(openOrigin), symbol: "safari"),
                 item("Show in Finder", #selector(showInFinder), "r", [.command, .shift], symbol: "finder"),
+                .separator(),
+                item("Download", #selector(download), "s", symbol: "arrow.down.circle"),
+                item("Download All", #selector(downloadAll), symbol: "square.and.arrow.down.on.square"),
                 .separator(),
                 item("Close", #selector(NSWindow.performClose), "w"),
             ]),

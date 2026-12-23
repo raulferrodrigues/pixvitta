@@ -16,7 +16,7 @@ use crate::web::service::Notice;
 use crate::web::source::name_for_type;
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 const SHOWN_AFTER: Duration = Duration::from_millis(900);
@@ -63,18 +63,22 @@ struct Jobs {
     list: Vec<Job>,
     last: u64,
     over: bool,
+    /// How many files are being written.
+    writing: usize,
 }
 
 /// Calls may come from any thread.
 pub struct Downloads {
     jobs: Mutex<Jobs>,
+    /// A file was written, or couldn't be.
+    written: Condvar,
     /// Tells the UI that the list changed.
     notice: Arc<Notice>,
 }
 
 impl Downloads {
     pub fn new(notice: Arc<Notice>) -> Arc<Downloads> {
-        Arc::new(Downloads { jobs: Mutex::default(), notice })
+        Arc::new(Downloads { jobs: Mutex::default(), written: Condvar::new(), notice })
     }
 
     fn lock(&self) -> MutexGuard<'_, Jobs> {
@@ -129,6 +133,29 @@ impl Downloads {
         self.lock().whole_collection()
     }
 
+    /// Starts no more, and waits for the files that are being written, which
+    /// would be left half done. For when the app quits.
+    pub fn finish(&self) {
+        let mut jobs = self.lock();
+        jobs.over = true;
+        let done = self.written.wait_while(jobs, |jobs| jobs.writing > 0);
+        drop(done);
+    }
+
+    /// Runs what writes a file, unless the app is quitting.
+    fn write(&self, save: impl FnOnce() -> Result<PathBuf>) -> Result<PathBuf> {
+        let mut jobs = self.lock();
+        if jobs.over {
+            return Err(ErrorKind::Interrupted.into());
+        }
+        jobs.writing += 1;
+        drop(jobs);
+        let saved = save();
+        self.lock().writing -= 1;
+        self.written.notify_all();
+        saved
+    }
+
     /// Forgets every download, and starts no more. For when the app quits.
     pub fn end(&self) {
         let mut jobs = self.lock();
@@ -153,11 +180,12 @@ impl Downloads {
             // The site would refuse the others too.
             let refused = matches!(&file, Err(error) if matches!(error.kind, RateLimited | SignInRequired));
             let saved = file.map_err(Error::other).and_then(|file| {
-                save(&file.path, &directory, &file_name(&name_for_type(&name, &file.content_type)))
+                let name = file_name(&name_for_type(&name, &file.content_type));
+                downloads.write(|| save(&file.path, &directory, &name))
             });
             match &saved {
                 // Not a surprise: the app is quitting, or was rate limited.
-                Err(error) if !stopped => eprintln!("Pixvitta: could not download a file: {error}"),
+                Err(error) if !stopped && error.kind() != ErrorKind::Interrupted => eprintln!("Pixvitta: could not download a file: {error}"),
                 _ => {}
             }
             downloads.ended(id, if saved.is_ok() { State::Complete } else { State::Failed }, refused);

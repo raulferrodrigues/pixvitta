@@ -33,6 +33,7 @@ final class Viewer {
     private(set) var rateLimited = false
     /// Pinned mixes first, then the newest.
     private(set) var recents: [Recent] = []
+    private(set) var downloads = Downloads()
     /// For this run only.
     var filmstripVisible = true
     var sourcesVisible = false
@@ -56,7 +57,7 @@ final class Viewer {
     /// Asks whether a mix of some sources may be replaced, and calls back if
     /// so. It can be opened again if it is saved.
     @ObservationIgnored var askToReplace: ((_ title: String, _ count: Int, _ saved: Bool, _ go: @escaping () -> Void) -> Void)?
-    /// The file of an image to copy, until it arrives.
+    /// What is to be copied, until it arrives.
     @ObservationIgnored private var copied: Fetch?
 
     /// Keeps the library, and the thumbnails and files from the web, in these
@@ -71,6 +72,7 @@ final class Viewer {
         library.onWakeup = { [weak self] in
             guard let self else { return }
             rateLimited = pv_library_rate_limited(library.handle)
+            downloads = Downloads(of: library.handle)
         }
     }
 
@@ -463,36 +465,59 @@ final class Viewer {
         }
     }
 
-    // MARK: Sharing
+    // MARK: Downloads
 
-    /// One from the web is copied once it has arrived, unless another is
-    /// asked for by then.
-    func copyImage(_ file: MediaItem) {
-        copied = Fetch(file, PV_PART_COPY) { [weak self] in self?.imageArrived(file) }
-        imageArrived(file)
+    private var downloadsFolder: String {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path(percentEncoded: false)
     }
 
-    private func imageArrived(_ file: MediaItem) {
-        guard let fetch = copied, !fetch.pending else { return }
-        copied = nil
-        Task {
-            guard let picture = await Picture.still(from: fetch) else {
-                error = "“\(file.name)” could not be copied."
-                return
+    /// Saves an item from the web in the Downloads folder.
+    func download(_ item: MediaItem) {
+        pv_library_download(library.handle, item.collection.handle, item.index, downloadsFolder)
+    }
+
+    /// Saves all of the open collection, in a folder of its own there.
+    func downloadAll() {
+        if let collection { pv_library_download_all(library.handle, collection.handle, downloadsFolder) }
+    }
+
+    // MARK: Sharing
+
+    /// Copies what `use` makes of a part of an item. One from the web is copied
+    /// once it has arrived, unless another is asked for by then.
+    private func copy(_ item: MediaItem, _ part: pv_part,
+                      _ use: @escaping @MainActor (Fetch) async -> (any NSPasteboardWriting)?) {
+        let arrived: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self, let fetch = copied, !fetch.pending else { return }
+            copied = nil
+            Task {
+                guard fetch.ready, let copy = await use(fetch) else {
+                    self.error = "“\(item.name)” could not be copied."
+                    return
+                }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([copy])
             }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([NSImage(cgImage: picture.image, size: picture.size)])
+        }
+        copied = Fetch(item, part, done: arrived)
+        arrived()
+    }
+
+    func copyImage(_ item: MediaItem) {
+        copy(item, PV_PART_COPY) { file in
+            await Picture.still(from: file).map { NSImage(cgImage: $0.image, size: $0.size) }
         }
     }
 
-    // These three are for files in a folder.
-
     /// Pastes as a file in the Finder and in chat apps.
-    func copyFile(_ file: MediaItem) {
-        guard let path = file.path else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([URL(fileURLWithPath: path) as NSURL])
+    func copyFile(_ item: MediaItem) {
+        copy(item, PV_PART_COPY) { file in file.namedPath.map { NSURL(fileURLWithPath: $0) } }
     }
+
+    /// The address of the item's own file on the web.
+    func copyLink(_ item: MediaItem) { copy(item, PV_PART_LINK) { $0.path as NSString } }
+
+    // These two are for files in a folder.
 
     func copyPath(_ file: MediaItem) {
         guard let path = file.path else { return }
@@ -543,7 +568,7 @@ struct Recent: Hashable {
 /// the viewer's.
 private final class Library: @unchecked Sendable {
     let handle: OpaquePointer
-    /// Called when `pv_library_rate_limited` has changed.
+    /// Called when `pv_library_rate_limited` or the downloads have changed.
     @MainActor var onWakeup: (() -> Void)?
 
     init(directory: URL, webCache: URL) {

@@ -4,7 +4,7 @@ import SwiftUI
 /// The viewer's window: the filmstrip in a sidebar, or not, the stage under a
 /// toolbar, and the sources in an inspector.
 @MainActor
-final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
+final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate {
     let stage: Stage
 
     private let viewer: Viewer
@@ -13,6 +13,9 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     private let sidebar: NSSplitViewItem
     private let inspector: NSSplitViewItem
     private var controlsShown = true
+    private var downloadsPopover: NSPopover?
+    /// What the stage asked for last.
+    private var controlsWanted = true
 
     init(viewer: Viewer, player: Player, commands: Commands) {
         self.viewer = viewer
@@ -85,24 +88,60 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         if sidebar.isCollapsed != collapsed { sidebar.isCollapsed = collapsed }
         let withoutSources = !(viewer.sourcesVisible && viewer.collection != nil)
         if inspector.isCollapsed != withoutSources { inspector.isCollapsed = withoutSources }
-        if let item = toolbar?.items.first(where: { $0.itemIdentifier == .sources }) {
+        if let item = toolbarItem(.sources) {
             let sources = viewer.collection?.sources ?? []
             let failed = sources.filter(\.failed).count
             item.badge = failed > 0 ? .text("!") : sources.count > 1 ? .count(sources.count) : nil
             item.toolTip = "Sources" + (sources.count > 1 ? " (\(sources.count))" : "") + (failed > 0 ? ", \(failed) failed" : "")
         }
         let continuous = viewer.settings.continuous
-        if let item = toolbar?.items.first(where: { $0.itemIdentifier == .continuous }) {
+        if let item = toolbarItem(.continuous) {
             item.image = NSImage(systemSymbolName: continuous ? "rectangle.grid.1x2.fill" : "rectangle.grid.1x2",
                                  accessibilityDescription: "Continuous Scroll")
         }
+        followDownloads()
         toolbar?.validateVisibleItems()
     }
 
-    /// Fades the title bar and the toolbar with it. In full screen the system
-    /// hides them.
+    private func followDownloads() {
+        let (collection, downloads) = (viewer.collection, viewer.downloads)
+        if let item = toolbarItem(.download) {
+            // Not in a mix that has a folder too, as it would come and go with
+            // the items.
+            item.isHidden = collection?.canSort != false
+            let state = downloads.state(of: viewer.current)
+            item.toolTip = state?.title ?? "Download"
+            item.image = NSImage(systemSymbolName: state == .complete ? "checkmark.circle"
+                : state == .failed ? "exclamationmark.circle" : "arrow.down.circle", accessibilityDescription: "Download")
+        }
+        toolbarItem(.downloadAll)?.isHidden = collection?.canDownloadAll != true
+        toolbarItem(.downloads)?.isHidden = downloads.entries.isEmpty
+        if downloads.entries.isEmpty { downloadsPopover?.close() }
+    }
+
+    /// Lists the downloads under their button, or closes the list.
+    func showDownloads() {
+        if let popover = downloadsPopover, popover.isShown { return popover.close() }
+        guard let item = toolbarItem(.downloads), !item.isHidden else { return }
+        let popover = NSPopover()
+        popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer))
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.show(relativeTo: item)
+        downloadsPopover = popover
+    }
+
+    private func toolbarItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem? {
+        toolbar?.items.first { $0.itemIdentifier == identifier }
+    }
+
+    func popoverDidClose(_ notification: Notification) { showControls(controlsWanted) }
+
+    /// Fades the title bar and the toolbar with it, once no list hangs from
+    /// it. In full screen the system hides them.
     private func showControls(_ shown: Bool) {
-        let shown = shown || styleMask.contains(.fullScreen)
+        controlsWanted = shown
+        let shown = shown || styleMask.contains(.fullScreen) || downloadsPopover?.isShown == true
         guard shown != controlsShown, let bar = standardWindowButton(.closeButton)?.superview?.superview else { return }
         controlsShown = shown
         bar.fade(to: shown ? 1 : 0)
@@ -119,7 +158,9 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.filmstrip, .sidebarTrackingSeparator, .step, .flexibleSpace, .open, .order, .continuous, .view, .sources]
+        // The list of downloads comes and goes, so it is where it moves no
+        // other button from under the pointer.
+        [.filmstrip, .sidebarTrackingSeparator, .step, .downloads, .flexibleSpace, .download, .downloadAll, .open, .order, .continuous, .view, .sources]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -140,6 +181,13 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
             group.label = "Previous and Next"
             group.isNavigational = true
             return group
+        case .download: return button(identifier, "Download", "arrow.down.circle", #selector(Commands.download))
+        case .downloadAll:
+            return button(identifier, "Download All", "square.and.arrow.down.on.square", #selector(Commands.downloadAll))
+        case .downloads:
+            let item = button(identifier, "Downloads", "list.bullet.circle", #selector(Commands.showDownloads))
+            item.isNavigational = true
+            return item
         case .open: return menu(identifier, "Open", "folder", commands.recentMenu(withOpen: true))
         case .order: return menu(identifier, "Sort", "arrow.up.arrow.down", commands.orderMenu())
         case .continuous:
@@ -183,6 +231,9 @@ private extension NSToolbarItem.Identifier {
     static let step = Self("step")
     static let previous = Self("previous")
     static let next = Self("next")
+    static let download = Self("download")
+    static let downloadAll = Self("downloadAll")
+    static let downloads = Self("downloads")
     static let open = Self("open")
     static let order = Self("order")
     static let continuous = Self("continuous")

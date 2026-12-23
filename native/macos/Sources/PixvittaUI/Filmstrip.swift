@@ -1,5 +1,6 @@
 import AppKit
 import CPixvitta
+import SwiftUI
 
 /// The thumbnails of the open collection in a row or a column. Clicking one shows
 /// that file, and the one being shown scrolls into view.
@@ -40,6 +41,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         addSubview(scroll)
         setAccessibilityLabel("Filmstrip")
         autoupdate(self) { $0.update() }
+        autoupdate(self) { $0.showDownloads() }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -70,6 +72,11 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         }
     }
 
+    private func showDownloads() {
+        let downloads = viewer.downloads
+        for item in grid.visibleItems() { (item as? StripItem)?.showDownload(downloads) }
+    }
+
     /// Brings a thumbnail to the middle, unless it is all in view with the
     /// ones next to it.
     private func reveal(_ index: Int, animated: Bool) {
@@ -97,6 +104,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         let item = collectionView.makeItem(withIdentifier: StripItem.identifier, for: indexPath)
         if let item = item as? StripItem, let collection, let file = collection.item(at: indexPath.item) {
             item.show(file, isVideo: collection.isListedVideo(at: indexPath.item), from: viewer.thumbnailer)
+            item.showDownload(viewer.downloads)
             item.isCurrent = indexPath.item == selected
         }
         return item
@@ -125,13 +133,11 @@ private final class StripCollectionView: NSCollectionView {
 private final class StripItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("file")
 
-    private let picture = CALayer()
+    private let tile = ThumbnailView()
     private let badge = NSImageView()
-    /// Stands in for a picture that can't be made.
-    private let placeholder = NSImageView()
     private var file: MediaItem?
-    private var fetch: Fetch?
-    private var job: Operation?
+    private var downloadBadge: NSView?
+    private var downloadState: Downloads.State?
 
     var isCurrent = false {
         didSet {
@@ -141,22 +147,9 @@ private final class StripItem: NSCollectionViewItem {
     }
 
     override func loadView() {
-        let tile = TileView()
-        tile.wantsLayer = true
         tile.layer?.cornerRadius = 10
         tile.layer?.cornerCurve = .continuous
-        tile.layer?.masksToBounds = true
-        tile.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.07).cgColor
         tile.layer?.borderColor = NSColor.controlAccentColor.cgColor
-        picture.contentsGravity = .resizeAspectFill
-        picture.minificationFilter = .trilinear
-        picture.zPosition = -1
-        tile.picture = picture
-        tile.layer?.addSublayer(picture)
-        placeholder.symbolConfiguration = .init(pointSize: 20, weight: .regular)
-        placeholder.contentTintColor = .tertiaryLabelColor
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-        tile.addSubview(placeholder)
         badge.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Video")
         badge.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         badge.contentTintColor = .white
@@ -167,8 +160,6 @@ private final class StripItem: NSCollectionViewItem {
         badge.translatesAutoresizingMaskIntoConstraints = false
         tile.addSubview(badge)
         NSLayoutConstraint.activate([
-            placeholder.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-            placeholder.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
             badge.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: -8),
             badge.bottomAnchor.constraint(equalTo: tile.bottomAnchor, constant: -8),
         ])
@@ -180,42 +171,105 @@ private final class StripItem: NSCollectionViewItem {
     func show(_ file: MediaItem, isVideo: Bool, from thumbnailer: Thumbnailer) {
         guard file != self.file else { return }
         self.file = file
-        job?.cancel()
         badge.isHidden = !isVideo
-        placeholder.isHidden = true
-        placeholder.image = NSImage(systemSymbolName: isVideo ? "film" : "photo", accessibilityDescription: nil)
         view.toolTip = file.longName
         view.setAccessibilityLabel(file.longName)
+        tile.show(file, isVideo: isVideo, from: thumbnailer)
+    }
+
+    /// Follows the download of its file. Made for the few tiles that have one.
+    func showDownload(_ downloads: Downloads) {
+        let state = downloads.state(of: file)
+        // Made again, a spinner would start over.
+        guard state != downloadState else { return }
+        downloadState = state
+        downloadBadge?.removeFromSuperview()
+        downloadBadge = nil
+        guard let state, state.started else { return }
+        let badge = NSHostingView(rootView: DownloadBadge(state: state))
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(badge)
+        NSLayoutConstraint.activate([
+            badge.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -7),
+            badge.topAnchor.constraint(equalTo: view.topAnchor, constant: 7),
+        ])
+        downloadBadge = badge
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        file = nil
+        tile.clear()
+    }
+}
+
+/// An item's thumbnail, filling the view, or an icon if there can't be one.
+@MainActor
+final class ThumbnailView: NSView {
+    private let picture = CALayer()
+    /// Stands in for a picture that can't be made.
+    private let placeholder = NSImageView()
+    private var item: MediaItem?
+    private var fetch: Fetch?
+    private var job: Operation?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.07).cgColor
+        picture.contentsGravity = .resizeAspectFill
+        picture.minificationFilter = .trilinear
+        picture.zPosition = -1
+        layer?.addSublayer(picture)
+        placeholder.symbolConfiguration = .init(pointSize: 20, weight: .regular)
+        placeholder.contentTintColor = .tertiaryLabelColor
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        placeholder.isHidden = true
+        addSubview(placeholder)
+        NSLayoutConstraint.activate([
+            placeholder.centerXAnchor.constraint(equalTo: centerXAnchor),
+            placeholder.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ item: MediaItem, isVideo: Bool, from thumbnailer: Thumbnailer) {
+        guard item != self.item else { return }
+        clear()
+        self.item = item
+        placeholder.image = NSImage(systemSymbolName: isVideo ? "film" : "photo", accessibilityDescription: nil)
+        fetch = Fetch(item, PV_PART_THUMBNAIL) { [weak self] in self?.read(item, from: thumbnailer) }
+        read(item, from: thumbnailer)
+    }
+
+    /// Shows nothing, and stops what was on its way.
+    func clear() {
+        job?.cancel()
+        fetch = nil
+        item = nil
+        placeholder.isHidden = true
         setPicture(nil)
-        fetch = Fetch(file, PV_PART_THUMBNAIL) { [weak self] in self?.read(file, from: thumbnailer) }
-        read(file, from: thumbnailer)
     }
 
     /// Reads the thumbnail's file if it has arrived.
-    private func read(_ file: MediaItem, from thumbnailer: Thumbnailer) {
-        guard file == self.file, let fetch, !fetch.pending else { return }
+    private func read(_ item: MediaItem, from thumbnailer: Thumbnailer) {
+        guard item == self.item, let fetch, !fetch.pending else { return }
         self.fetch = nil
-        guard fetch.ready else { return loaded(nil, for: file) }
+        guard fetch.ready else { return loaded(nil, for: item) }
         let job = BlockOperation()
         job.addExecutionBlock { [weak self, weak job] in
             guard job?.isCancelled == false else { return }
             let thumbnail = fetch.thumbnail(from: thumbnailer, onlyCached: false)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.loaded(thumbnail, for: file) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.loaded(thumbnail, for: item) } }
         }
         self.job = job
         Decoders.thumbnails.addOperation(job)
     }
 
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        job?.cancel()
-        fetch = nil
-        file = nil
-        setPicture(nil)
-    }
-
-    private func loaded(_ thumbnail: Picture?, for file: MediaItem) {
-        guard file == self.file else { return }
+    private func loaded(_ thumbnail: Picture?, for item: MediaItem) {
+        guard item == self.item else { return }
         placeholder.isHidden = thumbnail != nil
         setPicture(thumbnail?.image)
     }
@@ -226,16 +280,12 @@ private final class StripItem: NSCollectionViewItem {
         picture.contents = image
         CATransaction.commit()
     }
-}
-
-private final class TileView: NSView {
-    var picture: CALayer?
 
     override func layout() {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        picture?.frame = bounds
+        picture.frame = bounds
         CATransaction.commit()
     }
 }

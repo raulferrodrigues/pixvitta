@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The keys the stage knows that aren't in the menus.
 enum Key {
-    case left, right, up, down, pageUp, pageDown, home, end, space, escape
+    case left, right, up, down, pageUp, pageDown, home, end, space, escape, keypad0
     case character(String)
 
     init?(_ event: NSEvent) {
@@ -19,7 +19,7 @@ enum Key {
         case .end: self = .end
         default:
             guard let text = event.charactersIgnoringModifiers else { return nil }
-            self = text == " " ? .space : text == "\u{1b}" ? .escape : .character(text.lowercased())
+            self = text == "0" && event.modifierFlags.contains(.numericPad) ? .keypad0 : text == " " ? .space : text == "\u{1b}" ? .escape : .character(text.lowercased())
         }
     }
 }
@@ -45,6 +45,7 @@ final class Stage: NSView {
     private let previousButton: Overlay
     private let nextButton: Overlay
     private let tray: Overlay
+    private let download: Overlay
     private let flash: Overlay
     private let notice: Overlay
     private let message: Overlay
@@ -78,6 +79,7 @@ final class Stage: NSView {
         previousButton = Overlay(StepButton(viewer: viewer, by: -1))
         nextButton = Overlay(StepButton(viewer: viewer, by: 1))
         tray = Overlay(glass: Filmstrip(viewer: viewer, axis: .horizontal), cornerRadius: 24)
+        download = Overlay(CurrentDownload(viewer: viewer), takesMouse: false)
         flash = Overlay(FilenameFlash(state: flashed), takesMouse: false)
         notice = Overlay(ErrorNotice(viewer: viewer))
         message = Overlay(StageMessage(viewer: viewer))
@@ -87,7 +89,7 @@ final class Stage: NSView {
         spinner.style = .spinning
         spinner.controlSize = .regular
         spinner.isDisplayedWhenStopped = false
-        for view in [picture, column, player.view, shade, message, previousButton, nextButton, tray, videoBar, flash, spinner,
+        for view in [picture, column, player.view, shade, message, previousButton, nextButton, tray, videoBar, download, flash, spinner,
                      start, notice] {
             addSubview(view)
         }
@@ -138,7 +140,7 @@ final class Stage: NSView {
             flashName()
         }
         updateWaiting()
-        _ = (viewer.loading, viewer.error, viewer.notice, viewer.sourcesVisible)
+        _ = (viewer.loading, viewer.downloads.entries, viewer.error, viewer.notice, viewer.sourcesVisible)
         needsLayout = true
         updateOverlays()
     }
@@ -220,6 +222,7 @@ final class Stage: NSView {
         tray.setShown(trayShown && (!hides || near(convertToWindow(tray.frame), within: 40)))
         videoBar.setShown(videoBarShown)
         player.positionShown = videoBarShown
+        download.setShown(viewer.downloads.state(of: viewer.current)?.started == true)
         // The panel says it itself.
         notice.setShown((viewer.error ?? viewer.notice) != nil && !(viewer.sourcesVisible && opened))
         shade.setShown(hasFiles && mediaArea.minY == 0 && toolbarShown)
@@ -301,6 +304,8 @@ final class Stage: NSView {
                              height: line)
         notice.frame = CGRect(x: 40, y: bounds.height - above - 64 - Self.margin, width: max(0, bounds.width - 80),
                               height: 64)
+        let mark = 36.0
+        download.frame = CGRect(x: bounds.width - mark - 18, y: bounds.height - above - mark - 18, width: mark, height: mark)
         placeVideoBar()
         updateOverlays()
     }
@@ -385,9 +390,7 @@ final class Stage: NSView {
         let point = column.convert(event.locationInWindow, from: nil)
         guard let index = continuous ? column.file(at: point) : viewer.index, let file = collection.item(at: index)
         else { return nil }
-        let isVideo = collection.isVideo(at: index)
-        // There is nothing to do yet with a video from the web.
-        return file.isFromWeb && isVideo ? nil : fileMenu?(file, isVideo)
+        return fileMenu?(file, collection.isVideo(at: index))
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -458,6 +461,8 @@ final class Stage: NSView {
             if !isRepeat { togglePlayback() }
         case .character("j") where viewer.currentIsVideo: seek(by: -5)
         case .character("l") where viewer.currentIsVideo: seek(by: 5)
+        // Not in a mix that has a folder too, as the toolbar's button.
+        case .keypad0 where viewer.collection?.canSort == false: if !isRepeat { NSApp.sendAction(#selector(Commands.download), to: nil, from: nil) }
         default: return false
         }
         return true

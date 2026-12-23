@@ -36,6 +36,10 @@ final class Fetch: @unchecked Sendable {
     /// The file, once it is `ready`.
     var path: String { pv_fetch_path(handle).map { String(cString: $0) } ?? "" }
 
+    /// The item's file under its own name, to give to other apps, once a fetch
+    /// of `PV_PART_COPY` is `ready`.
+    var namedPath: String? { pv_fetch_named_path(handle).map { String(cString: $0) } }
+
     /// A small picture of the item, once a fetch of its thumbnail is `ready`.
     /// With `onlyCached`, nil if there is none yet instead of making it. Slow,
     /// so not for the main thread.
