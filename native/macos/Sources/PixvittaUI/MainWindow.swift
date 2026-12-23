@@ -14,6 +14,9 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
     private let sidebar: NSSplitViewItem
     private let inspector: NSSplitViewItem
     private var controlsShown = true
+    /// What the widths of the filmstrip and the sources are for.
+    private var stripScale: Double
+    private var sourcesScale: Double
     private var downloadsPopover: NSPopover?
     /// What the stage asked for last.
     private var controlsWanted = true
@@ -22,12 +25,14 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         self.viewer = viewer
         self.commands = commands
         self.updates = updates
+        stripScale = max(1, viewer.interfaceScale)
+        sourcesScale = viewer.interfaceScale
         stage = Stage(viewer: viewer, player: player, updates: updates)
         let strip = NSViewController()
         strip.view = Filmstrip(viewer: viewer, axis: .vertical)
         sidebar = NSSplitViewItem(sidebarWithViewController: strip)
-        inspector = NSSplitViewItem(inspectorWithViewController:
-            NSHostingController(rootView: SourcesPanel(viewer: viewer)))
+        inspector = NSSplitViewItem(inspectorWithViewController: NSHostingController(rootView:
+            SourcesPanel(viewer: viewer).followingInterfaceZoom(of: viewer, needing: CGSize(width: 240, height: 1))))
         super.init(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
@@ -35,13 +40,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         tabbingMode = .disallowed
         backgroundColor = NSColor(srgbRed: 0x10 / 255, green: 0x12 / 255, blue: 0x14 / 255, alpha: 1)
 
-        // Room for the window's buttons and the filmstrip's.
-        sidebar.minimumThickness = 168
-        sidebar.maximumThickness = 320
         // The filmstrip command does it, so the menus always know.
         sidebar.canCollapse = false
-        inspector.minimumThickness = 240
-        inspector.maximumThickness = 380
         // As for the filmstrip.
         inspector.canCollapse = false
         inspector.isCollapsed = true
@@ -49,7 +49,10 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         let content = NSViewController()
         content.view = stage
         split.addSplitViewItem(sidebar)
-        split.addSplitViewItem(NSSplitViewItem(viewController: content))
+        let middle = NSSplitViewItem(viewController: content)
+        // What the sides leave of the smallest window.
+        middle.minimumThickness = 80
+        split.addSplitViewItem(middle)
         split.addSplitViewItem(inspector)
         contentViewController = split
         setContentSize(CGSize(width: 1180, height: 760))
@@ -75,6 +78,28 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         autoupdate(self) { $0.followViewer() }
     }
 
+    /// The sides grow and shrink with what is in them, once they are open. They
+    /// never need more than the smallest window has.
+    private func followInterfaceZoom() {
+        let scale = viewer.interfaceScale
+        // Room for the window's buttons and the filmstrip's, at any size.
+        let stripScale = max(1, scale)
+        let strip = sidebar.viewController.view.frame.width * stripScale / self.stripScale
+        let sources = inspector.viewController.view.frame.width * scale / sourcesScale
+        sidebar.minimumThickness = min(168 * stripScale, 250)
+        sidebar.maximumThickness = 320 * stripScale
+        inspector.minimumThickness = min(240 * scale, 300)
+        inspector.maximumThickness = 380 * scale
+        if stripScale != self.stripScale, !sidebar.isCollapsed {
+            split.splitView.setPosition(strip, ofDividerAt: 0)
+            self.stripScale = stripScale
+        }
+        if scale != sourcesScale, !inspector.isCollapsed {
+            split.splitView.setPosition(split.splitView.bounds.width - sources, ofDividerAt: 1)
+            sourcesScale = scale
+        }
+    }
+
     private func followViewer() {
         let hasFiles = viewer.count > 0
         title = viewer.current?.name ?? viewer.collection?.title ?? "Pixvitta"
@@ -90,6 +115,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         if sidebar.isCollapsed != collapsed { sidebar.isCollapsed = collapsed }
         let withoutSources = !(viewer.sourcesVisible && viewer.collection != nil)
         if inspector.isCollapsed != withoutSources { inspector.isCollapsed = withoutSources }
+        followInterfaceZoom()
         if let item = toolbarItem(.sources) {
             let sources = viewer.collection?.sources ?? []
             let failed = sources.filter(\.failed).count
@@ -128,7 +154,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         if let popover = downloadsPopover, popover.isShown { return popover.close() }
         guard let item = toolbarItem(.downloads), !item.isHidden else { return }
         let popover = NSPopover()
-        popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer))
+        popover.contentViewController = NSHostingController(rootView: DownloadsList(viewer: viewer).followingInterfaceZoom(ofWindowFor: viewer))
         popover.behavior = .transient
         popover.delegate = self
         popover.show(relativeTo: item)
@@ -256,7 +282,7 @@ private extension NSToolbarItem.Identifier {
 
 /// A window of its content's size, for the settings and the shortcuts.
 @MainActor
-final class SmallWindow: NSWindow {
+final class SmallWindow: NSWindow, NSWindowDelegate {
     /// What closes it besides Escape.
     private let closingKey: String?
 
@@ -267,6 +293,14 @@ final class SmallWindow: NSWindow {
         self.title = title
         isReleasedWhenClosed = false
         tabbingMode = .disallowed
+        delegate = self
+    }
+
+    /// Stays on the screen when what is in it grows.
+    func windowDidResize(_ notification: Notification) {
+        guard sheetParent == nil, let room = screen?.visibleFrame, !room.contains(frame) else { return }
+        setFrameOrigin(CGPoint(x: max(room.minX, min(frame.minX, room.maxX - frame.width)),
+                               y: max(room.minY, min(frame.minY, room.maxY - frame.height))))
     }
 
     func show() {

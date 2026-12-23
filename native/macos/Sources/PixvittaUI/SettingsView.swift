@@ -50,7 +50,12 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 500)
-        .fixedSize(horizontal: false, vertical: true)
+        .scrolling(over: tallest)
+    }
+
+    /// What fits on the screen under the window's title. The rest scrolls.
+    private var tallest: Double {
+        ((NSScreen.main?.visibleFrame.height ?? 800) - 40) / viewer.windowScale
     }
 
     private func picker<Value: Hashable & CaseIterable>(
@@ -80,6 +85,24 @@ struct SettingsView: View {
     }
 }
 
+private extension View {
+    /// Gives something that can scroll all the height it needs, up to a limit.
+    func scrolling(over limit: Double) -> some View { LimitedHeight(limit: limit) { self } }
+}
+
+private struct LimitedHeight: SwiftUI.Layout {
+    let limit: Double
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: size.width, height: min(size.height, limit))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// The window that lists what the keyboard and the trackpad do.
 struct ShortcutsView: View {
     private struct Group: Identifiable {
@@ -105,7 +128,7 @@ struct ShortcutsView: View {
                 ("Column width", "⌘+  ⌘−, Pinch, ⌘ Scroll"),
             ]),
             Group(title: "App", rows: [("Show or hide filmstrip", "⌃⌘S"), ("Show or hide sources", "⌘B"), ("Add folder", "⇧⌘O"),
-                                       ("Settings", "⌘,"),
+                                       ("Settings", "⌘,"), ("Interface size", "⇧⌘+  ⇧⌘−"), ("Normal interface size", "⇧⌘0"),
                                        ("Keyboard shortcuts", "?")]),
         ],
     ]
