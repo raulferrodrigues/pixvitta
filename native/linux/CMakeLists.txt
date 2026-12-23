@@ -144,6 +144,7 @@ qt_add_qml_module(pixvitta
         qml/Select.qml
         qml/SettingsDialog.qml
         qml/ShortcutsList.qml
+        qml/SignInDialog.qml
         qml/Slider.qml
         qml/Spinner.qml
         qml/StartScreen.qml

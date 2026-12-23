@@ -1,6 +1,7 @@
 //! The web thread, and what the rest of the app asks of it. Everything here
 //! can be used from any thread.
 
+use super::account::Account;
 use super::broker::{Broker, Priority};
 use super::cache::{Cache, CachedFile};
 use super::source::{Item, Loaded, Web};
@@ -69,6 +70,7 @@ impl Service {
     /// `transport` is made on the thread.
     pub fn start<Sent: Transport + 'static>(
         cache: PathBuf,
+        account: Arc<Account>,
         transport: impl FnOnce() -> Result<Sent> + Send + 'static,
         limited: Arc<AtomicBool>,
         notice: Arc<Notice>,
@@ -87,7 +89,7 @@ impl Service {
                     limited.store(true, Ordering::SeqCst);
                     notice.give();
                 };
-                Ok((runtime, Web::new(Broker::new(transport, on_rate_limit), cache)))
+                Ok((runtime, Web::new(Broker::new(transport, on_rate_limit), cache, account)))
             };
             let (runtime, web) = match set_up() {
                 Ok(ready) => ready,
@@ -289,7 +291,7 @@ mod tests {
             change(&fake, &media);
             Ok(fake)
         };
-        let service = Service::start(scratch.0.clone(), transport, limited.clone(), Arc::default()).unwrap();
+        let service = Service::start(scratch.0.clone(), Arc::default(), transport, limited.clone(), Arc::default()).unwrap();
         let location = "https://boards.4chan.org/g/thread/1100".into();
         Trial { service: Arc::new(service), limited, location, scratch }
     }
@@ -336,7 +338,7 @@ mod tests {
     #[test]
     fn only_one_app_uses_the_web_at_a_time() {
         let trial = start("busy", |_, _| {});
-        let second = Service::start(trial.scratch.0.clone(), || Ok(FakeWeb::new()), Arc::default(), Arc::default());
+        let second = Service::start(trial.scratch.0.clone(), Arc::default(), || Ok(FakeWeb::new()), Arc::default(), Arc::default());
         assert_eq!(second.err().unwrap().kind, ErrorKind::Busy);
     }
 }

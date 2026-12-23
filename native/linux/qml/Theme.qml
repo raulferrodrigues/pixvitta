@@ -13,6 +13,7 @@ QtObject {
     readonly property color empty: "#8f9ba1"
     readonly property color state: "#c8d0d4"
     readonly property color accent: "#8cd7ff"
+    readonly property color alert: "#fca5a5"
 
     readonly property color border: "#1affffff"
     readonly property color borderSubtle: "#12ffffff"

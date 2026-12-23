@@ -236,6 +236,31 @@ void Viewer::openOrigin() const
         QDesktopServices::openUrl(QUrl(QString::fromUtf8(pv_collection_location(m_collection.get()))));
 }
 
+void Viewer::openForums() const
+{
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://forums.e-hentai.org/")));
+}
+
+bool Viewer::signIn(const QString &memberId, const QString &passHash)
+{
+    const int status = pv_library_sign_in(m_library, memberId.toUtf8().constData(), passHash.toUtf8().constData());
+    if (status != PV_OK)
+        return false;
+    emit signedInChanged();
+    if (m_signInNeeded && m_refused.isEmpty())
+        refresh();
+    else if (m_signInNeeded)
+        open(m_refused);
+    dismissError();
+    return true;
+}
+
+void Viewer::signOut()
+{
+    pv_library_sign_out(m_library);
+    emit signedInChanged();
+}
+
 void Viewer::refresh()
 {
     // One request after another would go out while Ctrl+R is held.
@@ -253,6 +278,7 @@ QString Viewer::webError(int status)
     case PV_ERROR_UNSUPPORTED_LOCATION: return tr("Pixvitta can’t open addresses of that site.");
     case PV_ERROR_NOT_FOUND: return tr("There is nothing at that address.");
     case PV_ERROR_RATE_LIMITED: return tr("The site asked Pixvitta to slow down. Try again shortly.");
+    case PV_ERROR_SIGN_IN_REQUIRED: return tr("Sign in to open this source.");
     case PV_ERROR_INVALID_RESPONSE: return tr("The site returned an unexpected response.");
     case PV_ERROR_NO_MEDIA: return tr("There are no supported images or videos at that address.");
     case PV_ERROR_BUSY: return tr("Another Pixvitta window is using the web. Close it first.");
@@ -266,8 +292,10 @@ void Viewer::loaded(const CollectionHandle &collection, int status, const QByteA
     setLoading(false);
     if (!collection && (location.isEmpty() ? web() : isAddress(QString::fromUtf8(location)))) {
         // After a halt, the rate limit's own message says it all.
-        if (status != PV_ERROR_HALTED)
-            setError(webError(status));
+        if (status == PV_ERROR_HALTED)
+            return;
+        m_refused = location;
+        setError(webError(status), status == PV_ERROR_SIGN_IN_REQUIRED);
         return;
     }
     if (!collection) {
@@ -295,6 +323,15 @@ void Viewer::loaded(const CollectionHandle &collection, int status, const QByteA
     emit recentsChanged();
 }
 
+void Viewer::askToSignIn()
+{
+    // It may have been asked already, for something else to open.
+    if (m_signInNeeded)
+        return;
+    m_refused.clear();
+    setError(webError(PV_ERROR_SIGN_IN_REQUIRED), true);
+}
+
 void Viewer::setLoading(bool loading)
 {
     if (loading == m_loading)
@@ -303,11 +340,12 @@ void Viewer::setLoading(bool loading)
     emit loadingChanged();
 }
 
-void Viewer::setError(const QString &error)
+void Viewer::setError(const QString &error, bool signInNeeded)
 {
     if (error == m_error)
         return;
     m_error = error;
+    m_signInNeeded = signInNeeded;
     emit errorChanged();
 }
 

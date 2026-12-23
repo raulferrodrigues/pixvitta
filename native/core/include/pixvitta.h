@@ -41,6 +41,9 @@ enum {
     PV_ERROR_CANCELLED = -13,
     PV_ERROR_HALTED = -14, /* see pv_library_rate_limited and pv_library_halt */
     PV_ERROR_BUSY = -15,   /* another running copy of the app uses the web */
+    /* Nobody is signed in, or the site didn't take the account: see
+     * pv_library_sign_in. */
+    PV_ERROR_SIGN_IN_REQUIRED = -16,
 };
 
 /* What a call that doesn't wait returns while there is no answer yet. */
@@ -154,6 +157,18 @@ bool pv_library_rate_limited(const pv_library *library);
 /* Ends every request, now and later. Loads that are waiting for a site
  * return. Call it before quitting. */
 void pv_library_halt(pv_library *library);
+
+/* ExHentai is only for people with an account at the E-Hentai forums. Signing
+ * in takes the values of two cookies the forums set, `ipb_member_id` and
+ * `ipb_pass_hash`. PV_ERROR_INVALID_ARGUMENT if they can't be that. The site
+ * isn't asked: an account it doesn't take fails with
+ * PV_ERROR_SIGN_IN_REQUIRED when a gallery is opened. The account is stored in
+ * the configuration folder at once, in a file only the user can read. What
+ * was opened with an earlier account gets nothing more. */
+bool pv_library_signed_in(const pv_library *library);
+int pv_library_sign_in(pv_library *library, const char *member_id, const char *pass_hash);
+/* Forgets the account on this computer. */
+void pv_library_sign_out(pv_library *library);
 
 /* A source opened before. */
 typedef struct pv_recent {

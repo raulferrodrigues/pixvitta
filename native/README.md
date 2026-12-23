@@ -1,11 +1,11 @@
 # Pixvitta native
 
 The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-plan.md).
-The Linux and macOS apps view local folders, 4chan threads, and E-Hentai and
-nhentai galleries, with what the Electron app's interface has for them: the
+The Linux and macOS apps view local folders, 4chan threads, and E-Hentai,
+ExHentai and nhentai galleries, with what the Electron app's interface has for them: the
 start screen with recent sources, the classic and immersive layouts, the
 filmstrip, continuous scroll, file orders, video controls and settings. They
-have no accounts, mixes or downloads yet. What is known to be missing or wrong
+have no mixes or downloads yet. What is known to be missing or wrong
 is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
@@ -34,7 +34,7 @@ is listed in [`future-work.md`](future-work.md).
   file declares for it (a damaged file, or a layered AV1 image showing a
   smaller layer) is refused; and an image cropped (`clap`) at an odd offset
   in 4:2:0 or 4:2:2 shows wrong colours.
-  Web sources (4chan, E-Hentai and nhentai) are in
+  Web sources (4chan, E-Hentai, ExHentai and nhentai) are in
   [`core/src/web/`](core/src/web/mod.rs), with the request limits, cache and
   prefetching of the Electron app. Its tests answer from memory, and never
   send a request to a real site.
@@ -105,7 +105,8 @@ Press `?` in the app for the keyboard shortcuts.
 The library is `~/.config/pixvitta-native/library.json`, and thumbnails are
 cached in `~/.cache/pixvitta-native/thumbnails`. Files from the web are in
 `~/.cache/pixvitta-native/web`, which is emptied each time the app starts
-using it. None of them is shared with the Electron app.
+using it. The account for ExHentai is in `exhentai.json` next to the library,
+which only the user can read. None of them is shared with the Electron app.
 
 ## macOS
 
@@ -129,8 +130,8 @@ the system's own modules. The app is signed for the Mac it was built on only.
 It opens folders, images and videos from the Finder too (Open With), and
 `Contents/MacOS/Pixvitta <path>` opens one from a terminal.
 
-The library is in `~/Library/Application Support/Pixvitta Native`, and the
-thumbnails in `~/Library/Caches/Pixvitta Native`.
+The library and the account for ExHentai are in
+`~/Library/Application Support/Pixvitta Native`, and the thumbnails in `~/Library/Caches/Pixvitta Native`.
 
 The core's tests need the settings in `core/.cargo/config.toml`, which cargo
 only reads there:
@@ -142,12 +143,15 @@ cd native/core && cargo test --release
 ## The web
 
 Never try the apps against the real sites: they limit requests. This answers
-for them, with a thread and two galleries, and prints what to open and the
+for them, with a thread and three galleries, and prints what to open and the
 variable that sends the app there:
 
 ```sh
 node native/fake-web.mts
 ```
+
+The gallery on ExHentai needs an account: 42 as `ipb_member_id`, and anything as
+`ipb_pass_hash`.
 
 ## Corpus
 

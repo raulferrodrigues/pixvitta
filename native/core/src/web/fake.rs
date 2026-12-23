@@ -4,6 +4,7 @@
 //! Tests run on tokio's paused clock: when everything waits, time jumps to
 //! the next thing due. Pauses between requests are exact and take no time.
 
+use super::account::Account;
 use super::broker::Broker;
 use super::cache::Cache;
 use super::source::Web;
@@ -17,6 +18,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
@@ -233,7 +235,12 @@ impl FakeWeb {
 
     /// Everything, over this web. The name must not be used by another test.
     pub fn web(&self, name: &str) -> Web {
-        Web::new(self.broker(), self.cache(name))
+        self.web_for(name, Arc::default())
+    }
+
+    /// `web`, for someone who may have an account.
+    pub fn web_for(&self, name: &str, account: Arc<Account>) -> Web {
+        Web::new(self.broker(), self.cache(name), account)
     }
 
     /// A 4chan thread with a PNG in every post. Gives its address and those
@@ -336,6 +343,39 @@ impl FakeWeb {
             };
             Answer::new(200, "text/html", json!({ "gmetadata": [gallery] }).to_string())
         });
+        location
+    }
+
+    /// An ExHentai gallery with index pages of 40, for the account 42 with
+    /// the hash "abcdef". Everyone else gets empty pages. Gives its address.
+    pub fn add_ex_hentai_gallery(&self, id: u64, pages: usize) -> String {
+        let location = format!("https://exhentai.org/g/{id}/abcdef1234/");
+        let only_for_42 = |url: &str, body: String| {
+            self.answer(url, move |request| {
+                let cookie = request.headers.iter().find(|header| header.0 == "cookie");
+                let known = cookie.is_some_and(|cookie| cookie.1.starts_with("ipb_member_id=42; ipb_pass_hash=abcdef"));
+                let mut answer = Answer::new(200, "text/html", if known { body.clone() } else { String::new() });
+                let igneous = if known { "0123ab" } else { "mystery" };
+                answer.headers.push(("set-cookie".into(), format!("igneous={igneous}; path=/")));
+                answer
+            });
+        };
+        for (index, first) in (1..=pages).step_by(40).enumerate() {
+            let links = (first..=pages.min(first + 39)).map(|page| {
+                let thumbnail = format!("https://s.exhentai.org/t/{id}/{page}.jpg");
+                let image = format!("https://images.hath.network/{id}/{page}.png");
+                self.image(&thumbnail);
+                self.image(&image);
+                let html = format!(r#"<img id="img" src="{image}">"#);
+                only_for_42(&format!("https://exhentai.org/s/abcdef/{id}-{page}"), html);
+                format!(r#"<a href="/s/abcdef/{id}-{page}"><div style="background:url({thumbnail})"></div></a>"#)
+            });
+            let html = format!(r#"<div id="gdt">{}</div>"#, links.collect::<String>());
+            let query = if index == 0 { String::new() } else { format!("?p={index}") };
+            only_for_42(&format!("{location}{query}"), html);
+        }
+        let gallery = json!({"title": format!("Sample gallery {id}"), "filecount": pages.to_string()});
+        only_for_42("https://s.exhentai.org/api.php", json!({ "gmetadata": [gallery] }).to_string());
         location
     }
 }

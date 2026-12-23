@@ -160,6 +160,7 @@ struct ErrorNotice: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             Text(viewer.error ?? last.wrappedValue).lineLimit(2)
+            if viewer.signInNeeded { SignInButton().buttonStyle(.glass).controlSize(.small) }
             Button {
                 viewer.dismissError()
             } label: {
@@ -186,10 +187,16 @@ struct ErrorNotice: View {
 struct StageMessage: View {
     let viewer: Viewer
 
+    private var problem: String {
+        guard let file = viewer.current else { return "" }
+        return file.isFromWeb ? "“\(file.name)” could not be loaded. Refresh the source to try again."
+            : "“\(file.name)” may be damaged, or in a format Pixvitta doesn’t know."
+    }
+
     var body: some View {
         if viewer.count > 0 {
             ContentUnavailableView("Can’t Show This File", systemImage: "exclamationmark.triangle",
-                                   description: Text("“\(viewer.current?.name ?? "")” may be damaged, or in a format Pixvitta doesn’t know."))
+                                   description: Text(problem))
         } else {
             ContentUnavailableView {
                 Label("No Images or Videos", systemImage: "photo.on.rectangle.angled")

@@ -341,6 +341,7 @@ private final class Reader {
     private func read() {
         if let last = source.thumbnailOnly ? thumbnail : media, !last.pending, !last.ready {
             NSLog("Could not get %@: %s", source.file.name, pv_error_string(last.status))
+            if last.status == PV_ERROR_SIGN_IN_REQUIRED, !preload { source.file.collection.signInNeeded?() }
             tell?(.failure)
             return
         }

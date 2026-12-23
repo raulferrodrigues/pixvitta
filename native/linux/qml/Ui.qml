@@ -22,6 +22,8 @@ QtObject {
     signal folderWanted
     // The dialog to open an address with.
     signal webWanted
+    // The dialog to sign in to ExHentai with.
+    signal signInWanted
     // `page` is "settings" or "shortcuts".
     signal settingsWanted(string page)
     // The context menu for a file, at the pointer or on `item`.

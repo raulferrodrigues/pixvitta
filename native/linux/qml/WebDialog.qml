@@ -15,14 +15,34 @@ Dialog {
         id: form
         width: parent.width
     }
-    Text {
+    Item {
         width: parent.width
+        height: Math.max(message.height, signIn.visible ? signIn.height : 0)
         visible: Viewer.error !== ""
-        text: Viewer.error
-        textFormat: Text.PlainText
-        color: "#fca5a5"
-        font.pixelSize: 14
-        wrapMode: Text.Wrap
+
+        Text {
+            id: message
+            anchors {
+                left: parent.left
+                right: signIn.visible ? signIn.left : parent.right
+                rightMargin: signIn.visible ? 12 : 0
+                verticalCenter: parent.verticalCenter
+            }
+            text: Viewer.error
+            textFormat: Text.PlainText
+            color: Theme.alert
+            font.pixelSize: 14
+            wrapMode: Text.Wrap
+        }
+        PrimaryButton {
+            id: signIn
+            anchors.right: parent.right
+            visible: Viewer.signInNeeded
+            implicitHeight: 34
+            font.pixelSize: 14
+            text: qsTr("Sign in")
+            onClicked: Ui.signInWanted()
+        }
     }
 
     Connections {

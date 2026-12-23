@@ -17,12 +17,18 @@ struct AddressField: View {
                 Button("Open Source", action: open).buttonStyle(.glass).disabled(viewer.loading)
             }
             .controlSize(.large)
-            Text("Supports 4chan thread, E-Hentai, and nhentai gallery URLs.")
+            Text("Supports 4chan thread, E-Hentai, ExHentai, and nhentai gallery URLs.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private func open() { viewer.openAddress(address.wrappedValue) }
+}
+
+struct SignInButton: View {
+    var body: some View {
+        Button("Sign In…") { NSApp.sendAction(#selector(Commands.signIn), to: nil, from: nil) }
+    }
 }
 
 /// Opens an address while a collection is open. It stays until that worked.
@@ -35,9 +41,12 @@ struct AddressSheet: View {
             Text("Open from the Web").font(.headline)
             AddressField(viewer: viewer)
             if let error = viewer.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .symbolRenderingMode(.multicolor)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if viewer.signInNeeded { Spacer(); SignInButton() }
+                }
             }
             HStack {
                 if viewer.loading { ProgressView().controlSize(.small) }

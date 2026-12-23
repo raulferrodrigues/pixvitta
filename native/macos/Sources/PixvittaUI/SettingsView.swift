@@ -28,6 +28,14 @@ struct SettingsView: View {
                 Text("Each folder remembers its own layout, media size and order.")
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
+            Section("Accounts") {
+                LabeledContent {
+                    if viewer.signedIn { Button("Sign Out", action: viewer.signOut) } else { SignInButton() }
+                } label: {
+                    label(viewer.signedIn ? "ExHentai (signed in)" : "ExHentai",
+                          "Opens ExHentai galleries with your E-Hentai forums account.")
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 500)

@@ -52,6 +52,7 @@ pub const PV_ERROR_NO_MEDIA: c_int = -12;
 pub const PV_ERROR_CANCELLED: c_int = -13;
 pub const PV_ERROR_HALTED: c_int = -14;
 pub const PV_ERROR_BUSY: c_int = -15;
+pub const PV_ERROR_SIGN_IN_REQUIRED: c_int = -16;
 pub const PV_PENDING: c_int = 1;
 
 #[no_mangle]
@@ -73,6 +74,7 @@ pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
         PV_ERROR_CANCELLED => c"no longer needed",
         PV_ERROR_HALTED => c"requests are halted until the app restarts",
         PV_ERROR_BUSY => c"another running app uses the web",
+        PV_ERROR_SIGN_IN_REQUIRED => c"the site needs an account",
         PV_PENDING => c"not there yet",
         _ => c"unknown error",
     };
@@ -99,6 +101,7 @@ fn web_error(error: web::Error) -> c_int {
         Cancelled => PV_ERROR_CANCELLED,
         Halted => PV_ERROR_HALTED,
         Busy => PV_ERROR_BUSY,
+        SignInRequired => PV_ERROR_SIGN_IN_REQUIRED,
     }
 }
 
@@ -301,6 +304,34 @@ pub unsafe extern "C" fn pv_library_rate_limited(library: *const PvLibrary) -> b
 pub unsafe extern "C" fn pv_library_halt(library: *mut PvLibrary) {
     if let Some(library) = library.as_ref() {
         library.0.halt();
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_signed_in(library: *const PvLibrary) -> bool {
+    library.as_ref().is_some_and(|library| library.0.account.signed_in())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_sign_in(
+    library: *mut PvLibrary,
+    member_id: *const c_char,
+    pass_hash: *const c_char,
+) -> c_int {
+    if member_id.is_null() || pass_hash.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    let text = |text| CStr::from_ptr(text).to_str().unwrap_or_default();
+    match library.as_ref() {
+        Some(library) if library.0.account.sign_in(text(member_id), text(pass_hash)).is_ok() => PV_OK,
+        _ => PV_ERROR_INVALID_ARGUMENT,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_sign_out(library: *mut PvLibrary) {
+    if let Some(library) = library.as_ref() {
+        library.0.account.sign_out();
     }
 }
 
