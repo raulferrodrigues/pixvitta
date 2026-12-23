@@ -101,7 +101,7 @@ struct ShortcutsView: View {
             Group(title: "Video", rows: [("Play or pause", "Space, K"), ("Back or forward 5 seconds", "J  L")]),
             Group(title: "Continuous Scroll", rows: [
                 ("Scroll", "↑  ↓"), ("Scroll a page", "Space, ⇧Space"), ("Start or end", "↖  ↘"),
-                ("Column width", "⌘+  ⌘−"),
+                ("Column width", "⌘+  ⌘−, Pinch, ⌘ Scroll"),
             ]),
             Group(title: "App", rows: [("Show or hide filmstrip", "⌃⌘S"), ("Show or hide sources", "⌘B"), ("Add folder", "⇧⌘O"),
                                        ("Settings", "⌘,"),

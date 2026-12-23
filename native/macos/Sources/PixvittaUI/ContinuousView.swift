@@ -61,6 +61,8 @@ final class ContinuousView: NSScrollView {
     /// The view is being moved by the layout, not by the user.
     private var adjusting = false
     private var settling = false
+    /// The scroll that is under way changes the width.
+    private var scrollWidens = false
 
     init(thumbnailer: Thumbnailer) {
         self.thumbnailer = thumbnailer
@@ -130,7 +132,33 @@ final class ContinuousView: NSScrollView {
     func pin() { pinned = true }
 
     /// Makes the column wider by keyboard steps, or narrower.
-    func widen(_ steps: Int32) { keepingPlace { part = pv_scroll_step_column(part, steps) } }
+    func widen(_ steps: Int32) { widen(to: pv_scroll_step_column(part, steps)) }
+
+    private func widen(to part: Double) {
+        guard part != self.part else { return }
+        keepingPlace { self.part = part }
+    }
+
+    /// Pinching, or scrolling with Command or Control held, changes the width
+    /// of the column, as either zooms an image by itself.
+    override func magnify(with event: NSEvent) {
+        widen(to: pv_scroll_zoom_column(part, 1 + event.magnification))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        // A trackpad's scroll stays what it was when it began, or letting go
+        // of the key while it glides on would scroll the column away. A wheel
+        // has no beginning.
+        if !event.phase.isDisjoint(with: [.mayBegin, .began]) || event.phase.isEmpty && event.momentumPhase.isEmpty {
+            scrollWidens = event.isZoom
+        }
+        guard scrollWidens else { return super.scrollWheel(with: event) }
+        if event.momentumPhase.isEmpty { widen(to: pv_scroll_zoom_column(part, event.zoomFactor)) }
+    }
+
+    /// Taking the scroll events would otherwise turn off the system's
+    /// smoothest scrolling.
+    override class var isCompatibleWithResponsiveScrolling: Bool { true }
 
     /// Where the current file is in this view.
     var currentRect: CGRect { convert(rect(of: current), from: column) }
@@ -174,19 +202,16 @@ final class ContinuousView: NSScrollView {
         keepingPlace { super.setFrameSize(newSize) }
     }
 
-    /// Makes a change to the layout, and scrolls so that what is on screen
-    /// stays there.
+    /// Makes a change to the layout, and scrolls so that the current file
+    /// stays on screen.
     private func keepingPlace(_ change: () -> Void) {
-        let held = pv_scroll_item_at(places, y + Self.gap)
-        let before = rect(of: held)
-        let heldPart = before.height > 0 ? (y + Self.gap - before.minY) / before.height : 0
+        let held = pv_scroll_hold(places, y, visibleHeight, current)
         adjusting = true
         change()
         pv_scroll_set_view(places, bounds.width, part, mediaSize.rawValue)
         column.setFrameSize(CGSize(width: bounds.width, height: max(pv_scroll_height(places), visibleHeight)))
         adjusting = false
-        let after = rect(of: held)
-        scroll(toY: pinned ? rect(of: current).minY - Self.gap : after.minY - Self.gap + heldPart * after.height)
+        scroll(toY: pinned ? rect(of: current).minY - Self.gap : pv_scroll_held(places, held))
         updateRows()
         onMove?()
     }

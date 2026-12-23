@@ -424,9 +424,8 @@ final class Stage: NSView {
         guard !continuous, !viewer.currentIsVideo else { return }
         let point = picture.convert(event.locationInWindow, from: nil)
         let precise = event.hasPreciseScrollingDeltas
-        if !event.modifierFlags.isDisjoint(with: [.command, .control]) {
-            picture.zoom(by: precise ? pv_view_touchpad_zoom_factor(event.scrollingDeltaY)
-                             : pv_view_wheel_zoom_factor(event.scrollingDeltaY), at: point)
+        if event.isZoom {
+            picture.zoom(by: event.zoomFactor, at: point)
         } else if picture.zoomed {
             // A wheel notch pans 120 points, as in the other apps.
             let unit = precise ? 1.0 : 120
@@ -435,7 +434,9 @@ final class Stage: NSView {
     }
 
     override func magnify(with event: NSEvent) {
-        guard !continuous, !viewer.currentIsVideo else { return }
+        // The column takes its own; this one was over a control on top of it.
+        if continuous { return column.magnify(with: event) }
+        guard !viewer.currentIsVideo else { return }
         picture.zoom(by: 1 + event.magnification, at: picture.convert(event.locationInWindow, from: nil))
     }
 
@@ -590,6 +591,16 @@ final class Overlay: NSView {
             // Out of the way of the keyboard and VoiceOver too.
             if let self, !self.shown { isHidden = true }
         }
+    }
+}
+
+extension NSEvent {
+    /// Whether a scroll zooms.
+    var isZoom: Bool { !modifierFlags.isDisjoint(with: [.command, .control]) }
+    /// How much such a scroll zooms.
+    var zoomFactor: Double {
+        hasPreciseScrollingDeltas ? pv_view_touchpad_zoom_factor(scrollingDeltaY)
+            : pv_view_wheel_zoom_factor(scrollingDeltaY)
     }
 }
 

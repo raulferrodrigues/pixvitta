@@ -515,8 +515,9 @@ double pv_view_touchpad_zoom_factor(double pixels);
 
 /* Lays a collection's items out in one column, one under another, for a view
  * that scrolls through them. An item's height is a guess until its size is
- * known, from the collection or by being set, so setting one moves the items below it: keep the item on screen in
- * place by moving the scroll position along. One thread at a time. */
+ * known, from the collection or by being set, so setting one moves the items
+ * below it: pv_scroll_hold and pv_scroll_held keep what is on screen in place.
+ * One thread at a time. */
 typedef struct pv_scroll pv_scroll;
 
 /* Doesn't keep the collection. NULL makes an empty one. */
@@ -532,6 +533,19 @@ double pv_scroll_height(const pv_scroll *scroll);
 pv_rect pv_scroll_item(const pv_scroll *scroll, size_t index);
 /* The item at a height, or the nearest one. */
 size_t pv_scroll_item_at(const pv_scroll *scroll, double y);
+/* What stays where it is on screen when the layout changes: a line of an item,
+ * `part` of the way down it and `offset` below the top of the view. */
+typedef struct pv_scroll_place {
+    size_t index;
+    double part;
+    double offset;
+} pv_scroll_place;
+/* The place to hold in a view of that height, scrolled to `y`, before the
+ * layout changes. It is in the current item, if any of it shows, so that stays
+ * on screen. */
+pv_scroll_place pv_scroll_hold(const pv_scroll *scroll, double y, double height, size_t current);
+/* Where to scroll to after that. It can be past either end. */
+double pv_scroll_held(const pv_scroll *scroll, pv_scroll_place place);
 /* The column made wider by `steps` keyboard steps (narrower if negative). */
 double pv_scroll_step_column(double column, int steps);
 /* The column made `factor` times wider, such as by a wheel or touchpad zoom
