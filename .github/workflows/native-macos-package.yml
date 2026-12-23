@@ -1,0 +1,65 @@
+name: Native macOS Package
+
+# Builds the DMG of the native macOS app and keeps it with the run, to try it
+# out. Nothing publishes it: the app in it has the name of the Electron app and
+# would replace it. When it should, the macOS Release workflow calls this one
+# and adds its file to the release (docs/releasing.md).
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      sha:
+        description: Commit to build.
+        required: true
+        type: string
+      version:
+        description: The version, if not the one in package.json.
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build the DMG
+    # The image with macOS 27, the oldest the app runs on.
+    runs-on: xcode-27
+    # A clean build of the bundled video libraries takes most of it.
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+
+      # Homebrew's CMake can be too new for the image's system.
+      - name: Install build tools
+        run: |
+          python3 -m venv ~/venv
+          ~/venv/bin/pip install --quiet cmake meson ninja
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      # The bundled libraries rebuild when their tarballs or build scripts
+      # change, so those are part of the key.
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            native/core/target
+          key: native-macos-${{ hashFiles('native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
+
+      - name: Build
+        env:
+          PIXVITTA_VERSION: ${{ inputs.version }}
+        run: native/macos/package.sh
+
+      - name: Keep the file
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-macos
+          path: native/macos/build/*.dmg
+          if-no-files-found: error

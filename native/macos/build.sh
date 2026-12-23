@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the core and the app, and makes `build/Pixvitta Dev.app`. The app is
-# signed for this Mac only. These change what is built:
+# ad-hoc signed, so another Mac warns about it. These change what is built:
 #
 #   PIXVITTA_FLAVOR   dev, or stable for `build/Pixvitta.app`, which is the
 #                     same app to the system as the Electron one
@@ -42,6 +42,8 @@ set_info PixvittaFlavor "$flavor"
 cp .build/release/Pixvitta "$app/Contents/MacOS/"
 if [ $flavor = stable ]; then
     cp ../../build/icon.icns "$app/Contents/Resources/"
+    # Only this one is given to others, and it has to carry them.
+    python3 ../licenses.py "$app/Contents/Resources/Licenses.txt" aarch64-apple-darwin
 else
     icons=build/icon.iconset
     rm -rf $icons && mkdir $icons

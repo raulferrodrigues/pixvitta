@@ -173,8 +173,10 @@ and can be used next to a stable one (`PIXVITTA_FLAVOR=stable`), though not on
 the web at the same time. There is no Nightly for macOS. The version is the one in `package.json`, or
 `PIXVITTA_VERSION`.
 
+`native/macos/package.sh` puts the stable app in a DMG.
+
 The first build takes about 10 minutes on an M2, half of it Swift preparing
-the system's own modules. The app is signed for the Mac it was built on only.
+the system's own modules. The app is ad-hoc signed, so another Mac warns about it.
 It opens folders, images and videos from the Finder too (Open With), and
 `Contents/MacOS/Pixvitta <path>` opens one from a terminal.
 
