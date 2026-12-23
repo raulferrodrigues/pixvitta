@@ -596,7 +596,7 @@ extension NSView {
     /// The view has the new opacity at once, and is seen to fade to it.
     func fade(to alpha: Double, then: @escaping @MainActor () -> Void = {}) {
         NSAnimationContext.runAnimationGroup { animation in
-            animation.duration = 0.2
+            animation.duration = Motion.duration(0.2)
             animation.allowsImplicitAnimation = true
             alphaValue = alpha
         } completionHandler: {

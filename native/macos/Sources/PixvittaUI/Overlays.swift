@@ -5,6 +5,14 @@ extension Glass {
     static let overMedia = Glass.regular.tint(.black.opacity(0.4))
 }
 
+/// Whether the user has asked the system for less motion. Fades then take no
+/// time, and scrolling jumps.
+@MainActor
+enum Motion {
+    static var isReduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static func duration(_ seconds: Double) -> Double { isReduced ? 0 : seconds }
+}
+
 /// What a video's controls and the stage tell each other.
 @MainActor @Observable
 final class VideoControlsState {
@@ -124,7 +132,7 @@ struct VideoControls: View {
         }
         .contentShape(.rect)
         .onHover { volumeHovered.wrappedValue = $0 }
-        .animation(.easeOut(duration: 0.16), value: out)
+        .animation(.easeOut(duration: Motion.duration(0.16)), value: out)
     }
 
     private func setVolume(_ volume: Double) {

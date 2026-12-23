@@ -88,7 +88,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
             : frame.insetBy(dx: -frame.width * 0.6, dy: 0)
         guard !grid.visibleRect.contains(near.intersection(grid.bounds)) else { return }
         let paths: Set = [IndexPath(item: index, section: 0)]
-        guard animated else { return grid.scrollToItems(at: paths, scrollPosition: position) }
+        guard animated, !Motion.isReduced else { return grid.scrollToItems(at: paths, scrollPosition: position) }
         NSAnimationContext.runAnimationGroup { animation in
             animation.duration = 0.2
             grid.animator().scrollToItems(at: paths, scrollPosition: position)
