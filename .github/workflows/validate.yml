@@ -137,8 +137,9 @@ jobs:
       contents: read
       packages: write
     env:
-      # The release profile spends minutes making the core faster than a check
-      # needs it to be.
+      # The release profile spends minutes making the core fast, which a check
+      # doesn't need.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: 0
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
       PIXVITTA_BUNDLED_DIR: ${{ github.workspace }}/native/linux/build/bundled
