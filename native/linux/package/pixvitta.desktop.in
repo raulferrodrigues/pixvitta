@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=@PIXVITTA_PRODUCT_NAME@
+Comment=A lightweight desktop image and video viewer.
+Exec=@CPACK_PACKAGING_INSTALL_PREFIX@/bin/@PIXVITTA_ID@ %U
+Icon=@PIXVITTA_ID@
+Terminal=false
+StartupNotify=true
+StartupWMClass=@PIXVITTA_ID@
+Categories=Graphics;AudioVideo;Video;
+MimeType=image/jpeg;image/png;image/apng;image/gif;image/webp;image/bmp;image/tiff;image/avif;image/heif;image/heic;image/jxl;image/svg+xml;image/svg+xml-compressed;image/vnd.microsoft.icon;image/x-icon;video/mp4;video/x-m4v;video/quicktime;video/webm;video/ogg;video/x-theora+ogg;video/x-matroska;video/vnd.avi;video/x-msvideo;

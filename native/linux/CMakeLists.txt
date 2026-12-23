@@ -103,10 +103,12 @@ find_program(RUSTC rustc HINTS "${PIXVITTA_CARGO_DIR}" REQUIRED)
 # The core's build writes the system libraries its bundled libmpv needs
 # (libva, EGL, PulseAudio and so on) here, as linker flags. It gets the
 # system's pkg-config, found above, for the bundled libraries' builds.
+# cpack builds too, with DESTDIR set for the app's files; the bundled
+# libraries would end up in the package.
 set(PIXVITTA_CORE_SYSTEM_LIBS "${CMAKE_CURRENT_BINARY_DIR}/core-system-libs.txt")
 
 add_custom_target(pixvitta_core_build
-    COMMAND "${CMAKE_COMMAND}" -E env
+    COMMAND "${CMAKE_COMMAND}" -E env --unset=DESTDIR
         "RUSTC=${RUSTC}"
         "PIXVITTA_CORE_SYSTEM_LIBS=${PIXVITTA_CORE_SYSTEM_LIBS}"
         "PKG_CONFIG=${PKG_CONFIG_EXECUTABLE}"
@@ -238,3 +240,5 @@ target_link_libraries(pixvitta PRIVATE
     PkgConfig::XCB
     pixvitta_core
 )
+
+include(package/package.cmake)

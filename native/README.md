@@ -121,6 +121,32 @@ at a time can: two would send a site more requests than it allows. The account f
 `exhentai.json` next to the library, which only the user can read. None of
 them is shared with the Electron app.
 
+### The .deb
+
+The package brings its own Qt, so build it with Qt's own release (6.10.1
+or newer; tried with 6.12), not the system's.
+[aqtinstall](https://github.com/miurahr/aqtinstall) downloads one:
+
+```sh
+aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O qt --archives qtbase qtdeclarative qtsvg qtwayland icu
+cmake -S native/linux -B build-deb -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH=$PWD/qt/6.12.1/gcc_64 -DPIXVITTA_FLAVOR=stable
+cmake --build build-deb -j
+(cd build-deb && cpack)
+```
+
+The other libraries it needs come from the system it is installed on, which
+has to be at least as new as the one it was built on. It needs `dpkg-dev` and
+`file` to find out which those are. Debian 12, with meson from pip, is the
+oldest it builds on; a package made there also installs on Ubuntu 24.04 and
+newer.
+
+A nightly's program is called `pixvitta-nightly`, in the build directory too.
+
+The package has the name of the Electron app's, `pixvitta` or
+`pixvitta-nightly`, so installing it replaces that app. It leaves that app's
+settings alone.
+
 ## macOS
 
 Needs macOS 27 or newer on Apple Silicon, Xcode or its command line tools
