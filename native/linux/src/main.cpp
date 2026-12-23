@@ -1,3 +1,4 @@
+#include "buildinfo.h"
 #include "runningapp.h"
 #include "viewer.h"
 
@@ -23,11 +24,15 @@ int main(int argc, char *argv[])
 
     // Qt takes them out of the environment.
     const Launch launch = {qgetenv("XDG_ACTIVATION_TOKEN"), qgetenv("DESKTOP_STARTUP_ID")};
+    // Desktops on X11 look for the window's desktop entry by this name first,
+    // and every build's file is called "pixvitta".
+    static char id[] = PIXVITTA_ID;
+    argv[0] = id;
     QGuiApplication app(argc, argv);
-    // Names the settings and cache folders. The Electron app has its own
-    // under "pixvitta" while both exist.
-    QGuiApplication::setApplicationName(QStringLiteral("pixvitta-native"));
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("Pixvitta"));
+    QGuiApplication::setApplicationName(QStringLiteral(PIXVITTA_DATA_NAME));
+    QGuiApplication::setApplicationVersion(QStringLiteral(PIXVITTA_VERSION));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral(PIXVITTA_PRODUCT_NAME));
+    QGuiApplication::setDesktopFileName(QStringLiteral(PIXVITTA_ID));
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Pixvitta/icon.png")));
     // QGuiApplication applies the user's locale; libmpv refuses to start
     // unless numbers are formatted the C way.
@@ -39,9 +44,13 @@ int main(int argc, char *argv[])
     if (running.handOver(locations, launch))
         return 0;
 
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    // The core lets one app at a time use a web folder. A stable, a nightly and
+    // a development build share it, or together they would send a site more
+    // requests than it allows.
+    const QString web = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+        + QStringLiteral("/pixvitta-native/web");
     Viewer viewer(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation),
-                  cache + QStringLiteral("/thumbnails"), cache + QStringLiteral("/web"));
+                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/thumbnails"), web);
     viewer.open(locations);
 
     QQmlApplicationEngine engine;

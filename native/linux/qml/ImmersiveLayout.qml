@@ -59,11 +59,17 @@ Item {
             anchors.centerIn: parent
             spacing: 8
 
+            FlavorBadge {
+                id: badge
+                visible: !Build.stable && !layout.tight
+                anchors.verticalCenter: parent.verticalCenter
+            }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !layout.tight
                 width: Math.min(implicitWidth, layout.width - (layout.narrow ? 0 : actionsZone.width) - titleTools.width - counter.width
-                                               - (origin.visible ? origin.width + 8 : 0) - 80)
+                                               - (origin.visible ? origin.width + 8 : 0)
+                                               - (badge.visible ? badge.width + 8 : 0) - 80)
                 text: Viewer.title
                 textFormat: Text.PlainText
                 color: Theme.text

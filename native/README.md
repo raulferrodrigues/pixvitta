@@ -108,11 +108,18 @@ front.
 
 Press `?` in the app for the keyboard shortcuts.
 
-The library is `~/.config/pixvitta-native/library.json`, and thumbnails are
-cached in `~/.cache/pixvitta-native/thumbnails`. Files from the web are in
-`~/.cache/pixvitta-native/web`, which is emptied each time the app starts
-using it. The account for ExHentai is in `exhentai.json` next to the library,
-which only the user can read. None of them is shared with the Electron app.
+A build is "Pixvitta Dev" unless you pass `-DPIXVITTA_FLAVOR=stable` or
+`nightly` to the first command. Each flavor has its own name, icon, settings
+and cache, so they run side by side. The version is the one in `package.json`,
+or what `-DPIXVITTA_VERSION=` says.
+
+The library is `~/.config/pixvitta-native-dev/library.json`, and thumbnails
+are cached in `~/.cache/pixvitta-native-dev/thumbnails` (without `-dev` in a
+stable build). Files from the web are in `~/.cache/pixvitta-native/web` for
+every flavor, which is emptied each time the app starts using it. Only one app
+at a time can: two would send a site more requests than it allows. The account for ExHentai is in
+`exhentai.json` next to the library, which only the user can read. None of
+them is shared with the Electron app.
 
 ## macOS
 

@@ -47,18 +47,44 @@ Item {
                 sourceSize: Qt.size(112, 112)
                 mipmap: true
             }
-            Text {
+            Column {
+                id: heading
                 anchors {
                     left: icon.right
                     leftMargin: 16
+                    right: buttons.left
+                    rightMargin: 16
                     verticalCenter: parent.verticalCenter
                 }
-                text: "Pixvitta"
-                color: Theme.heading
-                font.pixelSize: 30
-                font.weight: Font.Bold
+                spacing: 4
+
+                Row {
+                    spacing: 12
+
+                    Text {
+                        id: name
+                        width: Math.min(implicitWidth, heading.width)
+                        elide: Text.ElideRight
+                        text: Build.name
+                        color: Theme.heading
+                        font.pixelSize: 30
+                        font.weight: Font.Bold
+                        lineHeight: 33
+                        lineHeightMode: Text.FixedHeight
+                    }
+                    FlavorBadge {
+                        visible: !Build.stable && name.implicitWidth + parent.spacing + width <= heading.width
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+                Text {
+                    text: "v" + Build.version
+                    color: Theme.recentPath
+                    font.pixelSize: 12
+                }
             }
             Row {
+                id: buttons
                 anchors {
                     right: parent.right
                     verticalCenter: parent.verticalCenter

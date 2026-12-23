@@ -1,0 +1,14 @@
+#pragma once
+
+// What this build is, filled in by CMakeLists.txt.
+#define PIXVITTA_VERSION "@PIXVITTA_VERSION@"
+#define PIXVITTA_FLAVOR "@PIXVITTA_FLAVOR@"
+#define PIXVITTA_PRODUCT_NAME "@PIXVITTA_PRODUCT_NAME@"
+// "pixvitta", with the flavor behind it unless it is stable. Names the command,
+// the package, the desktop entry and the icon.
+#define PIXVITTA_ID "@PIXVITTA_ID@"
+// Names the settings and cache folders. The Electron app has its own while
+// both exist.
+#define PIXVITTA_DATA_NAME "@PIXVITTA_DATA_NAME@"
+// The name on the session bus of the app that runs.
+#define PIXVITTA_BUS_NAME "@PIXVITTA_BUS_NAME@"
