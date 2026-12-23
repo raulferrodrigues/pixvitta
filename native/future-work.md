@@ -35,8 +35,6 @@ because the brands can't tell them apart.
 
 - Blur behind menus and dialogs. Qt's blur needs a newer version than 6.4,
   so they are more opaque instead.
-- Ctrl and the wheel to change the column width in continuous scroll.
-  Ctrl+= and Ctrl+- do it.
 
 ### Touchscreens can't scroll or zoom
 

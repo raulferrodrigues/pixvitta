@@ -502,10 +502,10 @@ pv_zoom pv_view_pan_by(pv_size content, pv_view view, pv_zoom zoom, double dx, d
  * centre. */
 pv_zoom pv_view_step_zoom(pv_size content, pv_view view, pv_zoom zoom, int steps);
 
-/* The zoom factors for pv_view_zoom_by from a wheel turn of `notches` (Qt's
- * angle delta divided by 120) and from a touchpad scroll of `pixels`,
- * positive to zoom in. Fractions count, so a turn zooms the same however
- * the device splits it into events. */
+/* The zoom factors for pv_view_zoom_by and pv_scroll_zoom_column from a wheel
+ * turn of `notches` (Qt's angle delta divided by 120) and from a touchpad
+ * scroll of `pixels`, positive to zoom in. Fractions count, so a turn zooms
+ * the same however the device splits it into events. */
 double pv_view_wheel_zoom_factor(double notches);
 double pv_view_touchpad_zoom_factor(double pixels);
 
@@ -532,6 +532,9 @@ pv_rect pv_scroll_item(const pv_scroll *scroll, size_t index);
 size_t pv_scroll_item_at(const pv_scroll *scroll, double y);
 /* The column made wider by `steps` keyboard steps (narrower if negative). */
 double pv_scroll_step_column(double column, int steps);
+/* The column made `factor` times wider, such as by a wheel or touchpad zoom
+ * factor. */
+double pv_scroll_zoom_column(double column, double factor);
 
 /* Video ------------------------------------------------------------------ */
 

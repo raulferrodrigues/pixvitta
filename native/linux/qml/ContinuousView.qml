@@ -12,6 +12,8 @@ Item {
                                                 layout.currentRect.width, layout.currentRect.height)
 
     function widen(steps) {
+        // Where it was going is not there at another width.
+        scroll.stop()
         layout.widen(steps)
     }
 
@@ -88,6 +90,13 @@ Item {
         position: layout.y
         maximum: layout.maxY
         onMoved: (position) => layout.scrollTo(position)
+        onZoomed: (distance, touchpad) => {
+            stop()
+            if (touchpad)
+                layout.touchpadZoom(distance)
+            else
+                layout.wheelZoom(distance / 120)
+        }
     }
 
     Item {

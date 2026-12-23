@@ -107,7 +107,12 @@ impl Scroll {
 /// The column width after `steps` keyboard steps wider (narrower if
 /// negative).
 pub fn step_column(column: f64, steps: i32) -> f64 {
-    clamp_column(clamp_column(column) * crate::view::ZOOM_STEP.powi(steps))
+    zoom_column(column, crate::view::ZOOM_STEP.powi(steps))
+}
+
+/// The column width made `factor` times wider.
+pub fn zoom_column(column: f64, factor: f64) -> f64 {
+    clamp_column(clamp_column(column) * factor)
 }
 
 fn clamp_column(column: f64) -> f64 {

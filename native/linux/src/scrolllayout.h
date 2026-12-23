@@ -55,6 +55,9 @@ public:
     Q_INVOKABLE void scrollTo(qreal y);
     // Makes the column wider by keyboard steps, or narrower.
     Q_INVOKABLE void widen(int steps);
+    // The same by a wheel turn, or by a scroll on a touchpad.
+    Q_INVOKABLE void wheelZoom(qreal notches);
+    Q_INVOKABLE void touchpadZoom(qreal pixels);
     // The size of a file's own picture.
     Q_INVOKABLE void setItemSize(int index, const QSizeF &size);
 
@@ -73,6 +76,7 @@ signals:
 private:
     void readCollection();
     void readView();
+    void setColumn(qreal column);
     // Every change to the layout goes between these two.
     void holdPlace();
     void restorePlace();

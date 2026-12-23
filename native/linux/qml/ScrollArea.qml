@@ -13,6 +13,8 @@ MouseArea {
     // A plain wheel scrolls sideways.
     property bool horizontal: false
     signal moved(real position)
+    // The wheel or a touchpad with Ctrl held, which doesn't scroll.
+    signal zoomed(real distance, bool touchpad)
 
     property real animated: 0
 
@@ -50,12 +52,12 @@ MouseArea {
             moved(animated)
     }
     onWheel: (wheel) => {
-        if (wheel.modifiers & Qt.ControlModifier) {
-            wheel.accepted = false
-            return
-        }
         const touchpad = wheel.phase !== Qt.NoScrollPhase || wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
         const delta = touchpad ? wheel.pixelDelta : wheel.angleDelta
+        if (wheel.modifiers & Qt.ControlModifier) {
+            zoomed(delta.y, touchpad)
+            return
+        }
         const distance = horizontal && Math.abs(delta.x) > Math.abs(delta.y) ? delta.x : delta.y
         scrollBy(-distance, !touchpad)
     }
