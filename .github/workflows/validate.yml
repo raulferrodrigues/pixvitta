@@ -169,6 +169,11 @@ jobs:
           key: native-core-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
           restore-keys: native-core-${{ steps.rust.outputs.version }}-
 
+      # Cargo goes by file times. A cache that another run saved since this
+      # job's checkout would make it take that run's core for this one.
+      - name: Mark the core as newer than the cache
+        run: git ls-files -z native/core | xargs -0 touch
+
       - name: Core tests and corpus check
         run: cargo test --release --manifest-path native/core/Cargo.toml
 
@@ -210,6 +215,9 @@ jobs:
             native/linux/build/cargo
           key: native-linux-${{ steps.rust.outputs.version }}-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
           restore-keys: native-linux-${{ steps.rust.outputs.version }}-
+
+      - name: Mark the core as newer than the cache
+        run: git ls-files -z native/core | xargs -0 touch
 
       - name: Build
         run: |
