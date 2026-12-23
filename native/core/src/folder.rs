@@ -16,8 +16,12 @@
 //! `.gif` plays as a video. HEIF sequences keep the kind from the extension.
 
 use crate::sniff::{self, Format, Kind};
+use icu_collator::options::{CollatorOptions, Strength};
+use icu_collator::preferences::CollationNumericOrdering;
+use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
+use icu_locale_core::Locale;
 use serde::{Deserialize, Serialize};
-use std::cmp::{Ordering, Reverse};
+use std::cmp::Reverse;
 use std::ffi::{CString, OsStr};
 use std::fs::{File, Metadata};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -246,7 +250,8 @@ fn read(location: &Path, options: Options, seed: u64) -> Result<Folder, OpenErro
 }
 
 fn sort(found: &mut [Found], order: Order, seed: u64) {
-    found.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+    let names = name_order();
+    found.sort_by(|a, b| names.compare(&a.name, &b.name).then_with(|| a.name.cmp(&b.name)));
     // The sorts below are stable, so names break ties.
     match order {
         Order::Name => {}
@@ -267,47 +272,39 @@ fn sort(found: &mut [Found], order: Order, seed: u64) {
     }
 }
 
-/// Case-insensitive natural order, like Intl.Collator with numeric: true, so
-/// "2.jpg" sorts before "10.jpg".
-fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let mut left = a.chars().peekable();
-    let mut right = b.chars().peekable();
-    loop {
-        match (left.peek().copied(), right.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let mut x_digits = String::new();
-                while let Some(digit) = left.peek().copied().filter(char::is_ascii_digit) {
-                    x_digits.push(digit);
-                    left.next();
-                }
-                let mut y_digits = String::new();
-                while let Some(digit) = right.peek().copied().filter(char::is_ascii_digit) {
-                    y_digits.push(digit);
-                    right.next();
-                }
-                let x_trimmed = x_digits.trim_start_matches('0');
-                let y_trimmed = y_digits.trim_start_matches('0');
-                let order = x_trimmed
-                    .len()
-                    .cmp(&y_trimmed.len())
-                    .then_with(|| x_trimmed.cmp(y_trimmed));
-                if order != Ordering::Equal {
-                    return order;
-                }
-            }
-            (Some(x), Some(y)) => {
-                let order = x.to_lowercase().cmp(y.to_lowercase());
-                if order != Ordering::Equal {
-                    return order;
-                }
-                left.next();
-                right.next();
-            }
-        }
-    }
+/// Orders names as the user's language does. Upper and lower case and accents
+/// don't count, and numbers are in the order of their value, so "2.jpg" sorts
+/// before "10.jpg". The Electron app's Intl.Collator does the same.
+fn name_order() -> &'static CollatorBorrowed<'static> {
+    static ORDER: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
+    ORDER.get_or_init(|| name_order_in(&language()))
+}
+
+/// Such as "pt-BR". It is the locale's, as in the Electron app: `sys_locale`
+/// would prefer LANGUAGE, which is about translations.
+#[cfg(target_os = "linux")]
+fn language() -> String {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .unwrap_or_default();
+    // Without what follows it in "pt_BR.UTF-8" or "ca_ES@valencia".
+    locale.split(['.', '@']).next().unwrap_or_default().replace('_', "-")
+}
+
+#[cfg(not(target_os = "linux"))]
+fn language() -> String {
+    sys_locale::get_locale().unwrap_or_default()
+}
+
+/// For a language such as "pt-BR"; for one that is unknown, an order that suits
+/// most.
+fn name_order_in(language: &str) -> CollatorBorrowed<'static> {
+    let mut preferences = CollatorPreferences::from(Locale::try_from_str(language).unwrap_or(Locale::UNKNOWN));
+    preferences.numeric_ordering = Some(CollationNumericOrdering::True);
+    let mut options = CollatorOptions::default();
+    options.strength = Some(Strength::Primary);
+    Collator::try_new(preferences, options).expect("the data is built in")
 }
 
 #[cfg(test)]
@@ -360,6 +357,20 @@ mod tests {
 
     const FILES: &[(&str, usize, u64)] =
         &[("10.jpg", 5, 1), ("2.JPG", 30, 3), ("b.mp4", 20, 2), ("a.png", 5, 4), (".hidden.jpg", 1, 0), ("notes.txt", 9, 0)];
+
+    #[test]
+    fn names_are_in_the_order_of_the_language() {
+        let sorted = |language: &str, names: &[&'static str]| {
+            let order = name_order_in(language);
+            let mut names = names.to_vec();
+            names.sort_by(|a, b| order.compare(a, b));
+            names
+        };
+        assert_eq!(sorted("de-DE", &["Zebra", "öl", "orange", "Ofen"]), ["Ofen", "öl", "orange", "Zebra"]);
+        assert_eq!(sorted("sv-SE", &["Zebra", "öl", "orange", "Ofen"]), ["Ofen", "orange", "Zebra", "öl"]);
+        assert_eq!(sorted("pt-BR", &["foto 10", "Foto 9", "água", "ameixa", "Abacate"]), ["Abacate", "água", "ameixa", "Foto 9", "foto 10"]);
+        assert_eq!(sorted("no such language", &["b", "Á", "10", "9"]), ["9", "10", "Á", "b"]);
+    }
 
     #[test]
     fn orders_files() {
