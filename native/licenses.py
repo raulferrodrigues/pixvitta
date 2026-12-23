@@ -2,10 +2,11 @@
 """Writes the licences of everything in the native app to one file, which its
 packages have to include.
 
-usage: licenses.py <output> [target] [--qt <directory>]
+usage: licenses.py <output> [target] [--qt <directory>] [--also <name> <file>]
 
 `target` is the Rust target the package is for, the machine's own if left out.
-`--qt` is the Qt release a package brings, such as qt/6.12.1/gcc_64.
+`--qt` is the Qt release a package brings, such as qt/6.12.1/gcc_64. `--also` is
+anything else it brings, with the file its licence is in.
 Needs cargo on PATH, with the core's crates downloaded.
 
 licenses/ has the standard texts, by their SPDX names, for parts that only name
@@ -166,6 +167,7 @@ def main():
     parser.add_argument("output")
     parser.add_argument("target", nargs="?")
     parser.add_argument("--qt")
+    parser.add_argument("--also", nargs=2, action="append", default=[])
     options = parser.parse_args()
     target = options.target or re.search(
         r"^host: (.*)$", subprocess.check_output(["rustc", "-vV"], text=True), re.M
@@ -173,7 +175,8 @@ def main():
 
     # Many share a text, which is written once.
     names, order = {}, []
-    parts = [*vendored(), *(qt(options.qt) if options.qt else []), *crates(target)]
+    also = [(name, "", [read(file) or sys.exit(f"No licence in {file}")]) for name, file in options.also]
+    parts = [*vendored(), *also, *(qt(options.qt) if options.qt else []), *crates(target)]
     for name, _, texts in parts:
         for text in filter(None, texts):
             if text not in names:

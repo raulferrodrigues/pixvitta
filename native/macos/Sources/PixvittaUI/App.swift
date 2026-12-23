@@ -17,6 +17,7 @@ public enum PixvittaApp {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let viewer: Viewer
     let player = Player()
+    let updates = Updates()
     let commands: Commands
     private(set) var window: MainWindow?
 
@@ -28,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewer = Viewer(configDirectory: directory(.applicationSupportDirectory, Build.dataName),
                         thumbnailCache: directory(.cachesDirectory, Build.dataName).appending(path: "thumbnails"),
                         webCache: directory(.cachesDirectory, Build.webName).appending(path: "web"))
-        commands = Commands(viewer: viewer, player: player)
+        commands = Commands(viewer: viewer, player: player, updates: updates)
         super.init()
     }
 
@@ -36,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Photos are looked at against the dark, whatever the system's look.
         NSApp.appearance = NSAppearance(named: .darkAqua)
         NSApp.mainMenu = commands.mainMenu()
-        let window = MainWindow(viewer: viewer, player: player, commands: commands)
+        let window = MainWindow(viewer: viewer, player: player, commands: commands, updates: updates)
         commands.window = window
         viewer.askToReplace = { [commands] in commands.askToReplace(mix: $0, count: $1, saved: $2, go: $3) }
         self.window = window
@@ -46,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
         autoupdate(self) { $0.tellRateLimit() }
+        updates.start()
         // As `Pixvitta <paths or an address>` from a terminal.
         let places = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let first = places.first, viewer.collection == nil {

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the stable app and puts it in `build/Pixvitta-<version>-arm64.dmg`.
-# PIXVITTA_VERSION works as in build.sh.
+# PIXVITTA_VERSION, PIXVITTA_FEED and PIXVITTA_KEY work as in build.sh.
+# appcast.sh then tells installed apps of it.
 set -euo pipefail
 cd "$(dirname "$0")"
 

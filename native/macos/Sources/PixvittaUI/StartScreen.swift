@@ -4,6 +4,7 @@ import SwiftUI
 /// or an address, and what was opened before.
 struct StartScreen: View {
     let viewer: Viewer
+    let updates: Updates
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -36,8 +37,11 @@ struct StartScreen: View {
                 }
                 .buttonStyle(.glass)
                 .controlSize(.large)
-                .help("Settings")
-                .accessibilityLabel("Settings")
+                .overlay(alignment: .topTrailing) {
+                    if updates.found != nil { Circle().fill(.red).frame(width: 9, height: 9).accessibilityHidden(true) }
+                }
+                .help(updates.found == nil ? "Settings" : "Settings (an update is available)")
+                .accessibilityLabel(updates.found == nil ? "Settings" : "Settings, an update is available")
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("From the Web").font(.headline).foregroundStyle(.secondary)

@@ -9,6 +9,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
 
     private let viewer: Viewer
     private let commands: Commands
+    private let updates: Updates
     private let split = NSSplitViewController()
     private let sidebar: NSSplitViewItem
     private let inspector: NSSplitViewItem
@@ -17,10 +18,11 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
     /// What the stage asked for last.
     private var controlsWanted = true
 
-    init(viewer: Viewer, player: Player, commands: Commands) {
+    init(viewer: Viewer, player: Player, commands: Commands, updates: Updates) {
         self.viewer = viewer
         self.commands = commands
-        stage = Stage(viewer: viewer, player: player)
+        self.updates = updates
+        stage = Stage(viewer: viewer, player: player, updates: updates)
         let strip = NSViewController()
         strip.view = Filmstrip(viewer: viewer, axis: .vertical)
         sidebar = NSSplitViewItem(sidebarWithViewController: strip)
@@ -99,6 +101,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
             item.image = NSImage(systemSymbolName: continuous ? "rectangle.grid.1x2.fill" : "rectangle.grid.1x2",
                                  accessibilityDescription: "Continuous Scroll")
         }
+        // The settings are in this menu.
+        toolbarItem(.view)?.badge = updates.found == nil ? nil : .count(1)
         followDownloads()
         toolbar?.validateVisibleItems()
     }
