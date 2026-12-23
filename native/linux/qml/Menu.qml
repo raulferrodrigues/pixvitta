@@ -34,6 +34,6 @@ T.Menu {
         border.color: "#1cffffff"
     }
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 100 }
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Ui.duration(100) }
     }
 }

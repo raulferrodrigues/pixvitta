@@ -27,7 +27,7 @@ MouseArea {
     function scrollTo(to, smooth) {
         const target = Math.max(minimum, Math.min(maximum, to))
         animation.stop()
-        if (smooth && target !== position) {
+        if (smooth && !Ui.desktop.lessMotion && target !== position) {
             animation.from = position
             animation.to = target
             animation.start()

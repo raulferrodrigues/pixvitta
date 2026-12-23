@@ -35,10 +35,13 @@ Rectangle {
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Downloads")
 
+        // Off rather than instant, which would leave a removed row in the list.
         remove: Transition {
+            enabled: !Ui.desktop.lessMotion
             NumberAnimation { property: "opacity"; to: 0; duration: 180 }
         }
         removeDisplaced: Transition {
+            enabled: !Ui.desktop.lessMotion
             NumberAnimation { property: "y"; duration: 180; easing.type: Easing.OutCubic }
         }
 

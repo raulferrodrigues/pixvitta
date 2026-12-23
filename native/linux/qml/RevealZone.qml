@@ -21,7 +21,7 @@ FocusScope {
     opacity: !revealed ? 0 : autoHide ? revealedOpacity : 1
 
     Behavior on opacity {
-        NumberAnimation { duration: Theme.fadeTime; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Ui.duration(Theme.fadeTime); easing.type: Easing.OutCubic }
     }
 
     Timer {

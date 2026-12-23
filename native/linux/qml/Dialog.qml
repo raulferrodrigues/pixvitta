@@ -29,13 +29,13 @@ T.Popup {
 
     T.Overlay.modal: Rectangle {
         color: "#b3000000"
-        Behavior on opacity { NumberAnimation { duration: 120 } }
+        Behavior on opacity { NumberAnimation { duration: Ui.duration(120) } }
     }
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 }
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Ui.duration(120) }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 90 }
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Ui.duration(90) }
     }
     background: Rectangle {
         radius: 12

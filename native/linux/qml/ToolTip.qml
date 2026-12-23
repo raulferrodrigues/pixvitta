@@ -30,6 +30,6 @@ T.ToolTip {
         border.color: Theme.border
     }
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 100 }
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Ui.duration(100) }
     }
 }

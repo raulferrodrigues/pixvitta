@@ -18,7 +18,7 @@ T.Switch {
         radius: height / 2
         color: control.checked ? Theme.accent : Theme.controlBorder
 
-        Behavior on color { ColorAnimation { duration: 150 } }
+        Behavior on color { ColorAnimation { duration: Ui.duration(150) } }
 
         Rectangle {
             x: control.checked ? 18 : 2
@@ -28,7 +28,7 @@ T.Switch {
             radius: 8
             color: control.checked ? Theme.background : Theme.text
 
-            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on x { NumberAnimation { duration: Ui.duration(150); easing.type: Easing.OutCubic } }
         }
 
         FocusRing { visible: control.visualFocus; radius: height / 2 }
