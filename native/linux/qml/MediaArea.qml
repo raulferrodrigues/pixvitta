@@ -102,6 +102,11 @@ Item {
         muted: Viewer.settings.videoMuted
     }
 
+    DesktopPlayback {
+        player: player
+        minimized: area.Window.visibility === Window.Minimized
+    }
+
     LoadingOverlay {
         anchors.fill: parent
         mediaId: Viewer.currentId

@@ -49,6 +49,8 @@ pub struct Playback {
     pub ended: bool,
     /// The file can't be played.
     pub failed: bool,
+    /// It has sound, muted or not. False until it starts.
+    pub has_sound: bool,
 }
 
 /// What mpv has reported.
@@ -202,7 +204,7 @@ impl Player {
 
     /// Where playback is now. Call it after a wake-up: it takes in what mpv
     /// has reported since the last call. It asks mpv itself only for a new
-    /// video's size, when that video starts.
+    /// video's size and whether it has sound, when that video starts.
     pub fn playback(&self) -> Playback {
         let mut reported = self.lock_reported();
         loop {
@@ -232,6 +234,8 @@ impl Player {
                 mpv::EVENT_PLAYBACK_RESTART if reported.opened && !reported.started => {
                     reported.started = true;
                     self.read_size(&mut reported.playback);
+                    // The number of the track that plays.
+                    reported.playback.has_sound = self.number(c"aid") > 0;
                 }
                 mpv::EVENT_VIDEO_RECONFIG if reported.started => self.read_size(&mut reported.playback),
                 mpv::EVENT_PROPERTY_CHANGE => {
@@ -596,6 +600,17 @@ mod tests {
         let Playback { width, height, .. } = player.playback();
         let frame = crate::video_frame::decode(std::path::Path::new(SAMPLE)).ok().unwrap();
         assert_eq!((width, height), (frame.width, frame.height));
+    }
+
+    #[test]
+    fn reports_whether_a_video_has_sound() {
+        let (sender, wakeups) = channel();
+        let player = silent_player(&sender);
+        load_sample(&player, &wakeups);
+        assert!(player.playback().has_sound);
+        let silent = concat!(env!("CARGO_MANIFEST_DIR"), "/../corpus/samples/video/h264.m4v");
+        assert!(player.load(&CString::new(silent).unwrap(), true));
+        wait_for(&player, &wakeups, |playback| playback.width > 0 && !playback.has_sound);
     }
 
     #[test]

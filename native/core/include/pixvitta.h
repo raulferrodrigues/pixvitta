@@ -569,6 +569,8 @@ typedef struct pv_playback {
     bool paused;
     bool ended;  /* paused at its end */
     bool failed; /* the file can't be played */
+    /* It has sound, muted or not. False until it starts. */
+    bool has_sound;
 } pv_playback;
 
 /* The state as of the last wake-up. */
