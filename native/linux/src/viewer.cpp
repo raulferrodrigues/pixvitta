@@ -330,7 +330,7 @@ void Viewer::refresh()
     if (!m_collection || (m_loading && web()))
         return;
     load(QByteArray(), [library = m_library, collection = m_collection, index = m_index](pv_collection **out) {
-        return pv_library_reload(library, collection.get(), size_t(index), out);
+        return pv_library_reload(library, collection.get(), size_t(index), false, out);
     });
 }
 

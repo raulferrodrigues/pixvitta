@@ -45,6 +45,7 @@ enum {
      * pv_library_sign_in. */
     PV_ERROR_SIGN_IN_REQUIRED = -16,
     PV_ERROR_LOCKED = -17, /* see pv_library_sign_in_from */
+    PV_ERROR_ALREADY_THERE = -18, /* see pv_library_add */
 };
 
 /* What a call that doesn't wait returns while there is no answer yet. */
@@ -143,11 +144,22 @@ int pv_library_change_settings(pv_library *library, const pv_settings *settings)
 int pv_library_load(const pv_library *library, const char *location, pv_collection **out);
 /* Loads the open collection again, with the settings now in effect. The item
  * at `index` stays selected, or the one that takes its place if it is
- * gone. */
+ * gone. A source of a mix that fails keeps the items it had, with its error,
+ * unless no other has any. With `only_folders`, for when only the settings
+ * changed, a mix keeps what it has from the web, and no site is asked. */
 int pv_library_reload(const pv_library *library, const pv_collection *collection, size_t index,
-                      pv_collection **out);
-/* Makes a loaded collection the open one: its folder's settings take effect,
- * and it becomes the most recent. The library doesn't keep the pointer. */
+                      bool only_folders, pv_collection **out);
+/* Loads another source, and gives the open collection with it at the end. The
+ * item at `index` stays selected. PV_ERROR_ALREADY_THERE if it has the source
+ * already. As slow as pv_library_load. */
+int pv_library_add(const pv_library *library, const pv_collection *collection, size_t index,
+                   const char *location, pv_collection **out);
+/* Loads a mix from the recent ones. A source that fails is there without
+ * items. */
+int pv_library_load_mix(const pv_library *library, uint64_t mix, pv_collection **out);
+/* Makes a loaded collection the open one. A folder's settings take effect. A
+ * source that was opened or added becomes the most recent, and a mix is saved
+ * as it is now. The library doesn't keep the pointer. */
 void pv_library_show(pv_library *library, const pv_collection *collection);
 
 /* Called when pv_library_rate_limited changes. NULL removes it. */
@@ -190,19 +202,27 @@ int pv_library_sign_in_from(pv_library *library, const pv_browsers *browsers, si
 void pv_browsers_release(pv_browsers *browsers);
 #endif
 
-/* A source opened before. */
+/* A source or a mix opened before. */
 typedef struct pv_recent {
-    const char *location; /* a folder's path, or an address */
     const char *title;    /* what to call it, in UTF-8 */
+    const char *location; /* a folder's path, or an address. NULL for a mix */
     bool web;             /* it is an address */
+    uint64_t mix;         /* for pv_library_load_mix. 0 for a source */
+    size_t source_count;
+    const char *sources;  /* what a mix's sources are called, in UTF-8 */
+    bool pinned;          /* only a mix can be */
 } pv_recent;
 
-/* Newest first. */
+/* Pinned mixes first, then the rest, newest first. */
 size_t pv_library_recent_count(const pv_library *library);
 /* The strings are valid until the list changes. PV_ERROR_NOT_FOUND out of
  * range. */
 int pv_library_recent(const pv_library *library, size_t index, pv_recent *out);
 void pv_library_forget_recent(pv_library *library, size_t index);
+/* A pinned mix stays in the list, and can have a name. An empty name goes back
+ * to one made from its sources'. */
+void pv_library_pin_mix(pv_library *library, uint64_t mix, bool pinned);
+void pv_library_rename_mix(pv_library *library, uint64_t mix, const char *name);
 
 /* Collections ------------------------------------------------------------ */
 
@@ -211,18 +231,22 @@ typedef enum pv_media_kind {
     PV_MEDIA_VIDEO = 2,
 } pv_media_kind;
 
-/* A pv_collection is a snapshot of the media items of a source, from
- * pv_library_load or pv_library_reload; it does not follow changes there.
+/* A pv_collection is a snapshot of the media items of one source, or of
+ * several in a mix, which take turns. It does not follow changes there.
  * All calls are safe from any thread. Strings belong to the collection, and
  * are NULL out of range. */
 
-/* Where it is from: the folder's absolute path, or the address of its page. */
+/* Where it is from: the folder's absolute path, or the address of its page.
+ * NULL for a mix of more than one source. */
 const char *pv_collection_location(const pv_collection *collection);
 /* What to call it, in UTF-8. */
 const char *pv_collection_title(const pv_collection *collection);
 /* The site it is from and how much is there, such as "nhentai · 20 pages".
- * NULL for a folder. Only folders have a file order. */
+ * NULL for a folder and for a mix of more than one source. */
 const char *pv_collection_origin(const pv_collection *collection);
+/* Whether it has files from a folder, which the order in the settings is
+ * for. */
+bool pv_collection_can_sort(const pv_collection *collection);
 size_t pv_collection_count(const pv_collection *collection);
 /* The item to show first. 0 in an empty collection. */
 size_t pv_collection_selected(const pv_collection *collection);
@@ -249,7 +273,34 @@ int pv_collection_listed_kind(const pv_collection *collection, size_t index);
  * pv_library_show. An index past the end says that none is any more, and only
  * what a pv_fetch wants still comes. */
 void pv_collection_select(const pv_collection *collection, size_t index);
+/* The same for a collection that takes the place of another, or of none if
+ * that is NULL. Sources they share go on with what they fetch, and the others
+ * stop. */
+void pv_collection_replace(const pv_collection *collection, const pv_collection *before, size_t index);
 void pv_collection_release(pv_collection *collection);
+
+/* A source of a collection. */
+typedef struct pv_source {
+    const char *title;    /* in UTF-8 */
+    const char *location; /* a folder's path, or an address */
+    bool web;             /* it is an address */
+    size_t count;         /* of its items */
+    int error;            /* why it couldn't be loaded the last time, or PV_OK */
+} pv_source;
+
+/* 1 for a collection that isn't a mix. */
+size_t pv_collection_source_count(const pv_collection *collection);
+/* The strings belong to the collection. PV_ERROR_NOT_FOUND out of range. */
+int pv_collection_source(const pv_collection *collection, size_t source, pv_source *out);
+/* The source an item is from. */
+size_t pv_collection_source_of(const pv_collection *collection, size_t index);
+/* The mix it is among the recent ones, from when it gets a second source. 0 if
+ * it isn't one. */
+uint64_t pv_collection_mix(const pv_collection *collection);
+/* The collection without one of its sources, to pass to pv_library_show. The
+ * item at `index` stays selected, or the nearest one that is left. Loads
+ * nothing. NULL if it has no other source. */
+pv_collection *pv_collection_without(const pv_collection *collection, size_t source, size_t index);
 
 /* Item files ------------------------------------------------------------- */
 

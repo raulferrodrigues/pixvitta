@@ -50,7 +50,7 @@ pub struct Options {
     pub include_hidden: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     NotFound,
     Io,
@@ -154,15 +154,11 @@ pub fn location(path: &Path) -> Result<PathBuf, OpenError> {
     }
 }
 
-/// Reads the folder again, keeping the entry at `index` selected, or the one
-/// that took its place if its file is gone. A random order stays as it was.
-pub fn refresh(folder: &Folder, index: usize, options: Options) -> Result<Folder, OpenError> {
+/// Reads the folder again. A random order stays as it was.
+pub fn refresh(folder: &Folder, options: Options) -> Result<Folder, OpenError> {
     let location = Path::new(OsStr::from_bytes(folder.location.as_bytes()));
     let seed = if folder.order == Order::Random { folder.seed } else { new_seed() };
-    let mut fresh = read(location, options, seed)?;
-    let same = folder.entries.get(index).and_then(|entry| fresh.find(entry.path.as_bytes()));
-    fresh.selected = same.unwrap_or(index.min(fresh.entries.len().saturating_sub(1)));
-    Ok(fresh)
+    read(location, options, seed)
 }
 
 impl Folder {
@@ -383,23 +379,7 @@ mod tests {
         let fixture = Fixture::new("random", &files);
         let first = fixture.open(by(Order::Random));
         assert_ne!(names(&first), names(&fixture.open(by(Order::Random))));
-        assert_eq!(names(&first), names(&refresh(&first, 0, by(Order::Random)).unwrap()));
-    }
-
-    #[test]
-    fn a_refresh_keeps_the_selected_file() {
-        let fixture = Fixture::new("refresh", FILES);
-        let folder = fixture.open(by(Order::Name));
-        fixture.write("0.jpg", 1, 0);
-        let refreshed = refresh(&folder, 2, by(Order::Name)).unwrap();
-        assert_eq!((names(&refreshed)[refreshed.selected].as_str(), refreshed.selected), ("a.png", 3));
-        // The next file takes the place of one that is gone.
-        std::fs::remove_file(fixture.0.join("a.png")).unwrap();
-        let refreshed = refresh(&refreshed, 3, by(Order::Name)).unwrap();
-        assert_eq!(names(&refreshed)[refreshed.selected], "b.mp4");
-        std::fs::remove_file(fixture.0.join("b.mp4")).unwrap();
-        let refreshed = refresh(&refreshed, 3, by(Order::Name)).unwrap();
-        assert_eq!(names(&refreshed)[refreshed.selected], "10.jpg");
+        assert_eq!(names(&first), names(&refresh(&first, by(Order::Random)).unwrap()));
     }
 
     #[test]

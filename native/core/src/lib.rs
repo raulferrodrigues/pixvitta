@@ -19,6 +19,7 @@ mod jxl;
 mod library;
 mod mpv;
 mod player;
+mod recents;
 #[cfg(target_os = "linux")]
 mod render_node;
 mod scroll;
@@ -54,6 +55,7 @@ pub const PV_ERROR_HALTED: c_int = -14;
 pub const PV_ERROR_BUSY: c_int = -15;
 pub const PV_ERROR_SIGN_IN_REQUIRED: c_int = -16;
 pub const PV_ERROR_LOCKED: c_int = -17;
+pub const PV_ERROR_ALREADY_THERE: c_int = -18;
 pub const PV_PENDING: c_int = 1;
 
 #[no_mangle]
@@ -77,6 +79,7 @@ pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
         PV_ERROR_BUSY => c"another running app uses the web",
         PV_ERROR_SIGN_IN_REQUIRED => c"the site needs an account",
         PV_ERROR_LOCKED => c"the cookies need a password from the keyring",
+        PV_ERROR_ALREADY_THERE => c"the source is already in the collection",
         PV_PENDING => c"not there yet",
         _ => c"unknown error",
     };
@@ -90,7 +93,7 @@ fn catching_panics(call: impl FnOnce() -> c_int) -> c_int {
     catch_unwind(AssertUnwindSafe(call)).unwrap_or(PV_ERROR_DECODE)
 }
 
-fn web_error(error: web::Error) -> c_int {
+fn web_error(error: &web::Error) -> c_int {
     use web::ErrorKind::*;
     match error.kind {
         InvalidLocation => PV_ERROR_INVALID_LOCATION,
@@ -256,6 +259,7 @@ pub unsafe extern "C" fn pv_library_reload(
     library: *const PvLibrary,
     collection: *const PvCollection,
     index: usize,
+    only_folders: bool,
     out: *mut *mut PvCollection,
 ) -> c_int {
     if out.is_null() {
@@ -265,7 +269,7 @@ pub unsafe extern "C" fn pv_library_reload(
     let (Some(library), Some(collection)) = (library.as_ref(), collection.as_ref()) else {
         return PV_ERROR_INVALID_ARGUMENT;
     };
-    catching_panics(|| loaded(library.0.reload(&collection.0, index), out))
+    catching_panics(|| loaded(library.0.reload(&collection.0, index, only_folders), out))
 }
 
 unsafe fn loaded(result: Result<collection::Collection, library::LoadError>, out: *mut *mut PvCollection) -> c_int {
@@ -274,16 +278,54 @@ unsafe fn loaded(result: Result<collection::Collection, library::LoadError>, out
             *out = Box::into_raw(Box::new(PvCollection(collection)));
             PV_OK
         }
-        Err(library::LoadError::Folder(error)) => match error {
-            folder::OpenError::NotFound => PV_ERROR_NOT_FOUND,
-            folder::OpenError::Io => PV_ERROR_IO,
-            folder::OpenError::Unsupported => PV_ERROR_UNSUPPORTED,
-        },
-        Err(library::LoadError::Web(error)) => {
-            eprintln!("Pixvitta: {error}");
-            web_error(error)
+        Err(error) => {
+            if let library::LoadError::Web(error) = &error {
+                eprintln!("Pixvitta: {error}");
+            }
+            load_error(&error)
         }
     }
+}
+
+fn load_error(error: &library::LoadError) -> c_int {
+    use folder::OpenError;
+    match error {
+        library::LoadError::Folder(OpenError::NotFound) => PV_ERROR_NOT_FOUND,
+        library::LoadError::Folder(OpenError::Io) => PV_ERROR_IO,
+        library::LoadError::Folder(OpenError::Unsupported) => PV_ERROR_UNSUPPORTED,
+        library::LoadError::Web(error) => web_error(error),
+        library::LoadError::AlreadyThere => PV_ERROR_ALREADY_THERE,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_add(
+    library: *const PvLibrary,
+    collection: *const PvCollection,
+    index: usize,
+    location: *const c_char,
+    out: *mut *mut PvCollection,
+) -> c_int {
+    if out.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    *out = ptr::null_mut();
+    let (Some(library), Some(collection), Some(location)) = (library.as_ref(), collection.as_ref(), path_from(location)) else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    catching_panics(|| loaded(library.0.add(&collection.0, index, location), out))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_load_mix(library: *const PvLibrary, mix: u64, out: *mut *mut PvCollection) -> c_int {
+    if out.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    *out = ptr::null_mut();
+    let Some(library) = library.as_ref() else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    catching_panics(|| loaded(library.0.load_mix(mix), out))
 }
 
 #[no_mangle]
@@ -403,15 +445,19 @@ pub unsafe extern "C" fn pv_library_show(library: *mut PvLibrary, collection: *c
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_library_recent_count(library: *const PvLibrary) -> usize {
-    library.as_ref().map_or(0, |library| library.0.recent_count())
+    library.as_ref().map_or(0, |library| library.0.recents(|recents| recents.entries().len()))
 }
 
 /// Matches `pv_recent` in pixvitta.h.
 #[repr(C)]
 pub struct PvRecent {
-    location: *const c_char,
     title: *const c_char,
+    location: *const c_char,
     web: bool,
+    mix: u64,
+    source_count: usize,
+    sources: *const c_char,
+    pinned: bool,
 }
 
 #[no_mangle]
@@ -419,10 +465,25 @@ pub unsafe extern "C" fn pv_library_recent(library: *const PvLibrary, index: usi
     let (Some(library), false) = (library.as_ref(), out.is_null()) else {
         return PV_ERROR_INVALID_ARGUMENT;
     };
-    let recent = library.0.recent(index, |recent| PvRecent {
-        location: recent.location.as_ptr(),
-        title: recent.title.as_ptr(),
-        web: recent.web,
+    let recent = library.0.recents(|recents| match recents.entries().get(index)? {
+        recents::Entry::Source(source) => Some(PvRecent {
+            title: source.title.as_ptr(),
+            location: source.location.as_ptr(),
+            web: source.web,
+            mix: 0,
+            source_count: 1,
+            sources: ptr::null(),
+            pinned: false,
+        }),
+        recents::Entry::Mix(mix) => Some(PvRecent {
+            title: mix.title.as_ptr(),
+            location: ptr::null(),
+            web: false,
+            mix: mix.id,
+            source_count: mix.sources.len(),
+            sources: mix.sources_text.as_ptr(),
+            pinned: mix.pinned(),
+        }),
     });
     match recent {
         Some(recent) => {
@@ -436,7 +497,22 @@ pub unsafe extern "C" fn pv_library_recent(library: *const PvLibrary, index: usi
 #[no_mangle]
 pub unsafe extern "C" fn pv_library_forget_recent(library: *mut PvLibrary, index: usize) {
     if let Some(library) = library.as_ref() {
-        library.0.forget_recent(index);
+        library.0.change_recents(|recents| recents.forget(index));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_pin_mix(library: *mut PvLibrary, mix: u64, pinned: bool) {
+    if let Some(library) = library.as_ref() {
+        library.0.change_recents(|recents| recents.pin(mix, pinned));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_rename_mix(library: *mut PvLibrary, mix: u64, name: *const c_char) {
+    if let (Some(library), false) = (library.as_ref(), name.is_null()) {
+        let name = CStr::from_ptr(name).to_string_lossy();
+        library.0.change_recents(|recents| recents.rename(mix, &name));
     }
 }
 
@@ -446,7 +522,7 @@ pub struct PvCollection(collection::Collection);
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_collection_location(collection: *const PvCollection) -> *const c_char {
-    collection.as_ref().map_or(ptr::null(), |collection| collection.0.location.as_ptr())
+    collection.as_ref().and_then(|collection| collection.0.only()).map_or(ptr::null(), |source| source.location.as_ptr())
 }
 
 #[no_mangle]
@@ -456,7 +532,68 @@ pub unsafe extern "C" fn pv_collection_title(collection: *const PvCollection) ->
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_collection_origin(collection: *const PvCollection) -> *const c_char {
-    collection.as_ref().and_then(|collection| collection.0.origin.as_deref()).map_or(ptr::null(), CStr::as_ptr)
+    let source = collection.as_ref().and_then(|collection| collection.0.only());
+    source.and_then(|source| source.origin.as_deref()).map_or(ptr::null(), CStr::as_ptr)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_can_sort(collection: *const PvCollection) -> bool {
+    collection.as_ref().is_some_and(|collection| collection.0.can_sort())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_mix(collection: *const PvCollection) -> u64 {
+    collection.as_ref().and_then(|collection| collection.0.mix).unwrap_or(0)
+}
+
+/// Matches `pv_source` in pixvitta.h.
+#[repr(C)]
+pub struct PvSource {
+    title: *const c_char,
+    location: *const c_char,
+    web: bool,
+    count: usize,
+    error: c_int,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_source_count(collection: *const PvCollection) -> usize {
+    collection.as_ref().map_or(0, |collection| collection.0.members.len())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_source(collection: *const PvCollection, source: usize, out: *mut PvSource) -> c_int {
+    let member = collection.as_ref().and_then(|collection| collection.0.members.get(source));
+    let (Some(member), false) = (member, out.is_null()) else {
+        return PV_ERROR_NOT_FOUND;
+    };
+    *out = PvSource {
+        title: member.source.title.as_ptr(),
+        location: member.source.location.as_ptr(),
+        web: member.source.location.to_str().is_ok_and(web::source::is_web_location),
+        count: member.source.count(),
+        error: member.error.as_ref().map_or(PV_OK, load_error),
+    };
+    PV_OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_source_of(collection: *const PvCollection, index: usize) -> usize {
+    collection.as_ref().and_then(|collection| collection.0.place(index)).map_or(0, |(member, _)| member)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pv_collection_without(
+    collection: *const PvCollection,
+    source: usize,
+    index: usize,
+) -> *mut PvCollection {
+    match collection.as_ref() {
+        Some(collection) if collection.0.members.len() > 1 && source < collection.0.members.len() => {
+            Box::into_raw(Box::new(PvCollection(collection.0.without(source, index))))
+        }
+        _ => ptr::null_mut(),
+    }
 }
 
 #[no_mangle]
@@ -517,6 +654,19 @@ pub unsafe extern "C" fn pv_collection_select(collection: *const PvCollection, i
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn pv_collection_replace(
+    collection: *const PvCollection,
+    before: *const PvCollection,
+    index: usize,
+) {
+    match (collection.as_ref(), before.as_ref()) {
+        (Some(collection), Some(before)) => collection.0.replace(&before.0, index),
+        (Some(collection), None) => collection.0.select(index),
+        _ => {}
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn pv_collection_release(collection: *mut PvCollection) {
     if !collection.is_null() {
         drop(Box::from_raw(collection));
@@ -548,7 +698,7 @@ pub unsafe extern "C" fn pv_fetch_status(fetch: *const PvFetch) -> c_int {
         None => PV_ERROR_INVALID_ARGUMENT,
         Some(None) => PV_PENDING,
         Some(Some(Ok(_))) => PV_OK,
-        Some(Some(Err(error))) => web_error(error),
+        Some(Some(Err(error))) => web_error(&error),
     }
 }
 
