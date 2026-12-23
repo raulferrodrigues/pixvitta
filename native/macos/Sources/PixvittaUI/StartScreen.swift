@@ -30,6 +30,7 @@ struct StartScreen: View {
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
+                .shadow(color: .accentColor.opacity(viewer.settings.glow_effects ? 0.55 : 0), radius: 12, y: 5)
                 Button {
                     NSApp.sendAction(#selector(Commands.showSettings), to: nil, from: nil)
                 } label: {
@@ -64,6 +65,23 @@ struct StartScreen: View {
         .frame(maxWidth: 560)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { if viewer.settings.glow_effects { StartGlow() } }
+    }
+}
+
+/// A light from above and a fainter one from below, behind the start screen.
+private struct StartGlow: View {
+    var body: some View {
+        ZStack {
+            light(.accentColor.opacity(0.14), from: .top)
+            light(.purple.opacity(0.08), from: .bottom)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func light(_ color: Color, from edge: UnitPoint) -> some View {
+        EllipticalGradient(colors: [color, .clear], center: edge, endRadiusFraction: 0.55)
     }
 }
 
