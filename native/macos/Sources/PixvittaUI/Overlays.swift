@@ -316,8 +316,13 @@ struct StageMessage: View {
 
     var body: some View {
         if viewer.count > 0 {
-            ContentUnavailableView("Can’t Show This File", systemImage: "exclamationmark.triangle",
-                                   description: Text(problem))
+            ContentUnavailableView {
+                Label("Can’t Show This File", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(problem)
+            } actions: {
+                if viewer.canStep(1) { Button("Next") { viewer.step(1) }.buttonStyle(.glass) }
+            }
         } else {
             ContentUnavailableView {
                 Label("No Images or Videos", systemImage: "photo.on.rectangle.angled")
