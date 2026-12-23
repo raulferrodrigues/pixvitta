@@ -19,6 +19,16 @@ on:
     secrets:
       SPARKLE_PRIVATE_KEY:
         description: The private key updates are signed with.
+      CSC_LINK:
+        description: The Developer ID Application certificate and its key, a .p12 file in base64.
+      CSC_KEY_PASSWORD:
+        description: The password of that file.
+      APPLE_ID:
+        description: The Apple account that notarizes the app.
+      APPLE_APP_SPECIFIC_PASSWORD:
+        description: A password for that account made for this.
+      APPLE_TEAM_ID:
+        description: The team of the certificate.
 
 permissions:
   contents: read
@@ -28,8 +38,9 @@ jobs:
     name: Build the DMG
     # The image with macOS 27, the oldest the app runs on.
     runs-on: xcode-27
-    # A clean build of the bundled video libraries takes most of it.
-    timeout-minutes: 45
+    # A clean build of the bundled video libraries takes up to 45, and Apple up
+    # to 30 to notarize.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -55,18 +66,57 @@ jobs:
             native/core/target
           key: native-macos-${{ hashFiles('native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
 
+      # In a keychain of its own. The build signs the app, so what it runs could
+      # sign with it too.
+      - name: Import the signing certificate
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then
+            echo "::warning::No CSC_LINK, so the app is only signed ad hoc."
+            exit 0
+          fi
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 -d <<< "$CSC_LINK" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          echo "PIXVITTA_IDENTITY=Developer ID Application" >> "$GITHUB_ENV"
+
       - name: Build
+        id: build
         env:
           PIXVITTA_VERSION: ${{ inputs.version }}
         run: native/macos/package.sh
 
-      # By itself, so that nothing the build runs gets to see the key.
+      # This and the next by themselves, so that the build isn't handed the
+      # password or the key. It could still change the scripts they run.
+      - name: Notarize
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$PIXVITTA_IDENTITY" ] && [ -n "$APPLE_ID" ]; then
+            native/macos/notarize.sh
+          else
+            echo "::warning::Not notarized, so macOS will warn about the app."
+          fi
+
       - name: Sign it as an update
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: native/macos/appcast.sh
 
+      # Also when Apple took too long, as it may still accept the DMG.
       - name: Keep the files
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: native-macos

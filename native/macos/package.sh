@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds the stable app and puts it in `build/Pixvitta-<version>-arm64.dmg`.
-# PIXVITTA_VERSION, PIXVITTA_FEED and PIXVITTA_KEY work as in build.sh.
-# appcast.sh then tells installed apps of it.
+# PIXVITTA_VERSION, PIXVITTA_FEED, PIXVITTA_KEY and PIXVITTA_IDENTITY work as in
+# build.sh. With an identity, notarize.sh then has Apple notarize it. appcast.sh
+# tells installed apps of it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -18,4 +19,7 @@ ln -s /Applications $disk/Applications
 dmg=build/Pixvitta-$version-arm64.dmg
 hdiutil create -volname "Pixvitta $version" -srcfolder $disk -fs APFS -format ULMO -ov -quiet "$dmg"
 rm -rf $disk
+if [ -n "${PIXVITTA_IDENTITY:-}" ]; then
+    codesign --force --timestamp --sign "$PIXVITTA_IDENTITY" "$dmg"
+fi
 echo "Built $PWD/$dmg"

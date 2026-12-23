@@ -128,23 +128,60 @@ people who use the Electron one should get.
 
 Not published yet either. The **Native macOS Package** workflow
 (`.github/workflows/native-macos-package.yml`) builds a DMG for Apple Silicon and
-keeps it with the run; `native/macos/package.sh` builds it by hand. It is ad-hoc
-signed, as the Electron app's is, so macOS warns about it when it is first
-opened. The app in it has the Electron app's name and bundle ID, and takes its
-place in Applications. GitHub offers to start a workflow by hand only once it is
-on `main`.
+keeps it with the run; `native/macos/package.sh` builds it by hand. The app in it
+has the Electron app's name and bundle ID, and takes its place in Applications.
+GitHub offers to start a workflow by hand only once it is on `main`.
 
 It needs macOS 27, while the Electron app runs on macOS 13 and later, so decide
 first what people with an older macOS should get: one who replaces the Electron
 app with it is left with an app that doesn't open. Its DMG also has the same name
 as the Electron one, so a release can only have one of the two.
 
+With these secrets it is signed and notarized. Without them it is ad-hoc signed,
+as the Electron app's is, and macOS warns about it when it is first opened.
+
+| Secret | What it is |
+| --- | --- |
+| `CSC_LINK` | A "Developer ID Application" certificate with its private key, as a `.p12` file in base64 |
+| `CSC_KEY_PASSWORD` | The password given to that file |
+| `APPLE_ID` | The email of the Apple account |
+| `APPLE_APP_SPECIFIC_PASSWORD` | An app-specific password, made at account.apple.com |
+| `APPLE_TEAM_ID` | The 10 characters in brackets after the certificate's name |
+
+Apple says most apps take less than 15 minutes, but people report that the first
+one of an account can take days. The workflow waits 30 minutes, then fails and
+keeps the DMG with the run. `xcrun notarytool history` says when Apple is done
+with it; then `xcrun stapler staple <the DMG>` finishes it, without building again.
+
+An "Apple Development" certificate won't do: it is only for the developer's own
+Macs. The account's holder makes the other kind, all on the same Mac, as the
+private key stays there:
+
+1. In Keychain Access, choose Certificate Assistant > Request a Certificate From a
+   Certificate Authority in the app's menu, and save the request to disk.
+2. At [developer.apple.com](https://developer.apple.com/account/resources/certificates/add),
+   choose "Developer ID Application", upload the request, and download and open
+   the certificate.
+3. In Keychain Access, under My Certificates, export it to the desktop as
+   `certificate.p12`, with a password.
+
+Then, in this repository:
+
+```sh
+base64 -i ~/Desktop/certificate.p12 | gh secret set CSC_LINK
+for name in CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do gh secret set $name; done
+rm ~/Desktop/certificate.p12           # once a copy is somewhere safe
+```
+
 Its updates come through [Sparkle](https://sparkle-project.org), from two files
 on every stable release: the DMG and `appcast.xml`, which says what the newest
 version is. `native/macos/appcast.sh` writes that one. Installed apps read the
 one of the latest release, so add both files before a release becomes the latest;
-until they are there, looking for updates fails. The workflows that call the
-package one have to pass `SPARKLE_PRIVATE_KEY` on.
+until they are there, looking for updates fails.
+
+A workflow that calls the package one has to pass on `SPARKLE_PRIVATE_KEY` and
+the five secrets above, for instance with `secrets: inherit`. Without the five
+the run still passes, with a warning on its page.
 
 Updates are signed, and until the key exists packages don't look for any. To make
 it, once, on a Mac, after a build of the app:
