@@ -47,6 +47,11 @@ fn usable(value: &str) -> bool {
     !["", "0", "deleted", "mystery"].contains(&value) && value.bytes().all(plain)
 }
 
+/// Whether these can be the values of the forum's two cookies.
+pub fn is_account(member_id: &str, pass_hash: &str) -> bool {
+    member_id.bytes().all(|byte| byte.is_ascii_digit()) && usable(member_id) && usable(pass_hash)
+}
+
 impl Account {
     /// A file that is missing or damaged means nobody is signed in.
     pub fn open(file: Option<PathBuf>) -> Account {
@@ -69,8 +74,7 @@ impl Account {
     /// cookies. They are not checked with the site: opening a gallery does.
     pub fn sign_in(&self, member_id: &str, pass_hash: &str) -> Result<()> {
         let (member_id, pass_hash) = (member_id.trim(), pass_hash.trim());
-        let number = member_id.bytes().all(|byte| byte.is_ascii_digit());
-        if !number || !usable(member_id) || !usable(pass_hash) {
+        if !is_account(member_id, pass_hash) {
             return Err(Error::new(ErrorKind::SignInRequired, "these are not the forum's cookies"));
         }
         let cookies = Cookies { member_id: member_id.into(), pass_hash: pass_hash.into(), igneous: None };

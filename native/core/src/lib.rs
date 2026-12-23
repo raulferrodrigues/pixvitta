@@ -53,6 +53,7 @@ pub const PV_ERROR_CANCELLED: c_int = -13;
 pub const PV_ERROR_HALTED: c_int = -14;
 pub const PV_ERROR_BUSY: c_int = -15;
 pub const PV_ERROR_SIGN_IN_REQUIRED: c_int = -16;
+pub const PV_ERROR_LOCKED: c_int = -17;
 pub const PV_PENDING: c_int = 1;
 
 #[no_mangle]
@@ -75,6 +76,7 @@ pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
         PV_ERROR_HALTED => c"requests are halted until the app restarts",
         PV_ERROR_BUSY => c"another running app uses the web",
         PV_ERROR_SIGN_IN_REQUIRED => c"the site needs an account",
+        PV_ERROR_LOCKED => c"the cookies need a password from the keyring",
         PV_PENDING => c"not there yet",
         _ => c"unknown error",
     };
@@ -332,6 +334,63 @@ pub unsafe extern "C" fn pv_library_sign_in(
 pub unsafe extern "C" fn pv_library_sign_out(library: *mut PvLibrary) {
     if let Some(library) = library.as_ref() {
         library.0.account.sign_out();
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub struct PvBrowsers(Vec<web::browsers::Browser>);
+
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub extern "C" fn pv_browsers_find() -> *mut PvBrowsers {
+    Box::into_raw(Box::new(PvBrowsers(web::browsers::find())))
+}
+
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn pv_browsers_count(browsers: *const PvBrowsers) -> usize {
+    browsers.as_ref().map_or(0, |browsers| browsers.0.len())
+}
+
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn pv_browsers_name(browsers: *const PvBrowsers, index: usize) -> *const c_char {
+    let browser = browsers.as_ref().and_then(|browsers| browsers.0.get(index));
+    browser.map_or(ptr::null(), |browser| browser.name.as_ptr())
+}
+
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn pv_library_sign_in_from(
+    library: *mut PvLibrary,
+    browsers: *const PvBrowsers,
+    index: usize,
+    passwords: *const *const c_char,
+    password_count: usize,
+) -> c_int {
+    use web::browsers::ImportError;
+    let browser = browsers.as_ref().and_then(|browsers| browsers.0.get(index));
+    let (Some(library), Some(browser)) = (library.as_ref(), browser) else {
+        return PV_ERROR_INVALID_ARGUMENT;
+    };
+    let passwords = if passwords.is_null() { &[] } else { std::slice::from_raw_parts(passwords, password_count) };
+    let passwords: Vec<_> = passwords.iter().map(|password| CStr::from_ptr(*password).to_bytes()).collect();
+    catching_panics(|| match browser.account(&passwords) {
+        Ok((member_id, pass_hash)) => match library.0.account.sign_in(&member_id, &pass_hash) {
+            Ok(()) => PV_OK,
+            Err(_) => PV_ERROR_NOT_FOUND,
+        },
+        Err(ImportError::NotSignedIn) => PV_ERROR_NOT_FOUND,
+        Err(ImportError::Locked) => PV_ERROR_LOCKED,
+        Err(ImportError::Unreadable) => PV_ERROR_IO,
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn pv_browsers_release(browsers: *mut PvBrowsers) {
+    if !browsers.is_null() {
+        drop(Box::from_raw(browsers));
     }
 }
 

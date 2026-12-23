@@ -14,12 +14,15 @@
 //!   and drops it when nobody does.
 //! - `viewing` keeps what is on screen, and what is likely to be next, coming.
 //! - `account` holds the sign-in that ExHentai needs.
+//! - `browsers` finds that sign-in in the user's browser.
 //! - `four_chan`, `e_hentai` and `nhentai` know the sites.
 //! - `service` runs the thread, for the ones that are not on it.
 
 pub mod account;
 pub mod acquire;
 pub mod broker;
+#[cfg(target_os = "linux")]
+pub mod browsers;
 pub mod cache;
 pub mod e_hentai;
 #[cfg(test)]
