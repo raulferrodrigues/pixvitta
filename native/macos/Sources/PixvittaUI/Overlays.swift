@@ -14,6 +14,12 @@ final class VideoControlsState {
     /// shows as playing if it was.
     private(set) var scrubbing = false
     private(set) var resumes = false
+    /// One of the sliders has the keyboard's focus.
+    var focused = false
+    /// There is room for the time.
+    var wide = true
+    /// The window is in full screen.
+    var fullScreen = false
 
     func startScrub(playing: Bool) {
         scrubbing = true
@@ -30,12 +36,18 @@ final class VideoControlsState {
 }
 
 /// Playback controls that float over a video: play or pause, the time, a seek
-/// bar, the volume and looping. The volume and mute are settings, so the
-/// player follows those.
+/// bar, the volume, looping and full screen. The volume and mute are settings,
+/// so the player follows those.
 struct VideoControls: View {
     let viewer: Viewer
     let player: Player
     let state: VideoControlsState
+    // As in RecentRow: what `@State` and `@FocusState` stand for.
+    private let volumeHovered = State(initialValue: false)
+    private let volumeHeld = State(initialValue: false)
+    private let focus = FocusState<Part?>()
+
+    private enum Part { case seek, volume }
 
     private var showsPaused: Bool { player.paused && !state.resumes }
 
@@ -45,31 +57,19 @@ struct VideoControls: View {
                 player.setPaused(!player.paused)
             }
             .font(.system(size: 17))
-            Text(time(player.position))
-            Slider(value: Binding { min(player.position, player.duration) } set: { player.seek(to: $0) },
-                   in: 0...max(player.duration, 0.01)) { editing in
-                if editing {
-                    state.startScrub(playing: !player.paused)
-                    player.setPaused(true)
-                } else {
-                    let resumes = state.resumes
-                    state.endScrub()
-                    if resumes { player.setPaused(false) }
-                }
-            }
-            .accessibilityLabel("Position")
-            .disabled(player.duration == 0)
-            Text(time(player.duration)).opacity(0.8)
-            button(volumeSymbol, muted ? "Unmute" : "Mute") { viewer.change(\.video_muted, to: !muted) }
-                .frame(width: 22)
-            Slider(value: Binding { muted ? 0 : viewer.settings.video_volume } set: { volume in
-                viewer.change(\.video_volume, to: volume)
-                viewer.change(\.video_muted, to: volume == 0)
-            }, in: 0...1)
-            .frame(width: 72)
-            .accessibilityLabel("Volume")
+            // Before the seek bar, which gives way for the slider: the mute
+            // button stays under the pointer.
+            volume
+            // A small video in continuous scroll has no room for the time.
+            if state.wide { Text(time(player.position)) }
+            seekBar
+            if state.wide { Text(time(player.duration)).opacity(0.8) }
             button("repeat", viewer.looping ? "Don’t Loop" : "Loop") { viewer.looping.toggle() }
                 .opacity(viewer.looping ? 1 : 0.45)
+            button(state.fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                   state.fullScreen ? "Exit Full Screen" : "Enter Full Screen") {
+                NSApp.sendAction(#selector(NSWindow.toggleFullScreen), to: nil, from: nil)
+            }
         }
         .controlSize(.small)
         .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -78,13 +78,65 @@ struct VideoControls: View {
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .glassEffect(.overMedia, in: .capsule)
+        .onChange(of: focus.wrappedValue) { _, part in state.focused = part != nil }
     }
 
-    private var muted: Bool { viewer.settings.video_muted }
+    private var seekBar: some View {
+        Slider(value: Binding { min(player.position, player.duration) } set: { player.seek(to: $0) },
+               in: 0...max(player.duration, 0.01)) { editing in
+            if editing {
+                state.startScrub(playing: !player.paused)
+                player.setPaused(true)
+            } else {
+                let resumes = state.resumes
+                state.endScrub()
+                if resumes { player.setPaused(false) }
+            }
+        }
+        .accessibilityLabel("Position")
+        .disabled(player.duration == 0)
+        .focused(focus.projectedValue, equals: .seek)
+        .steps(of: viewer) { player.seek(by: $0 * 5) }
+        .modifier(TimeUnderPointer(duration: player.duration, held: state.scrubbing ? player.position : nil, text: time))
+    }
+
+    /// The mute button, which the slider slides out from.
+    private var volume: some View {
+        let out = volumeHovered.wrappedValue || volumeHeld.wrappedValue || focus.wrappedValue == .volume
+        return HStack(spacing: 0) {
+            button(volumeSymbol, silent ? "Unmute" : "Mute") {
+                // As it was, before the volume changes it.
+                let silent = silent
+                if viewer.settings.video_volume == 0 { viewer.change(\.video_volume, to: 1) }
+                viewer.change(\.video_muted, to: !silent)
+            }
+            Slider(value: Binding { silent ? 0 : viewer.settings.video_volume } set: { setVolume($0) }, in: 0...1) {
+                volumeHeld.wrappedValue = $0
+            }
+            .frame(width: 72)
+            .accessibilityLabel("Volume")
+            .focused(focus.projectedValue, equals: .volume)
+            .steps(of: viewer) { setVolume((silent ? 0 : viewer.settings.video_volume) + $0 * 0.05) }
+            .padding(.leading, 6)
+            .frame(width: out ? 78 : 0, alignment: .leading)
+            .clipped()
+            .opacity(out ? 1 : 0)
+        }
+        .contentShape(.rect)
+        .onHover { volumeHovered.wrappedValue = $0 }
+        .animation(.easeOut(duration: 0.16), value: out)
+    }
+
+    private func setVolume(_ volume: Double) {
+        let volume = min(max(volume, 0), 1)
+        viewer.change(\.video_volume, to: volume)
+        viewer.change(\.video_muted, to: volume == 0)
+    }
+
+    private var silent: Bool { viewer.settings.video_muted || viewer.settings.video_volume == 0 }
 
     private var volumeSymbol: String {
-        let volume = viewer.settings.video_volume
-        return muted || volume == 0 ? "speaker.slash.fill" : volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill"
+        silent ? "speaker.slash.fill" : viewer.settings.video_volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill"
     }
 
     private func button(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
@@ -102,6 +154,75 @@ struct VideoControls: View {
         let (hours, minutes, rest) = (total / 3600, total % 3600 / 60, total % 60)
         let end = rest < 10 ? "0\(rest)" : "\(rest)"
         return hours > 0 ? "\(hours):\(minutes < 10 ? "0" : "")\(minutes):\(end)" : "\(minutes):\(end)"
+    }
+}
+
+private extension View {
+    /// Takes the up and down arrows of a slider that has the focus, as steps
+    /// of 1 and -1. Left and right still go to another file.
+    func steps(of viewer: Viewer, _ step: @escaping (Double) -> Void) -> some View {
+        onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+            switch press.key {
+            case .upArrow: step(1)
+            case .downArrow: step(-1)
+            default: viewer.step(press.key == .rightArrow ? 1 : -1)
+            }
+            return .handled
+        }
+    }
+}
+
+/// Says over the seek bar which time the pointer is at.
+private struct TimeUnderPointer: ViewModifier {
+    let duration: Double
+    /// The time the bar is dragged to. A drag doesn't move the pointer, as far
+    /// as hovering is concerned.
+    let held: Double?
+    let text: (Double) -> String
+    private let pointer = State<Double?>(initialValue: nil)
+    /// Half a slider's knob, which can't go past the ends of its track.
+    private static let inset = 7.0
+
+    func body(content: Content) -> some View {
+        content
+            .onContinuousHover { phase in
+                if case .active(let point) = phase { pointer.wrappedValue = point.x } else { pointer.wrappedValue = nil }
+            }
+            .overlay {
+                GeometryReader { area in
+                    let track = max(1, area.size.width - 2 * Self.inset)
+                    if duration > 0, let x = held.map({ Self.inset + $0 / duration * track }) ?? pointer.wrappedValue {
+                        let part = min(max((x - Self.inset) / track, 0), 1)
+                        Text(text(part * duration))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.8), in: .capsule)
+                            .fixedSize()
+                            .position(x: x, y: -20)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
+/// Says that a click plays a video in the column. The click itself is the
+/// stage's; `play` is for VoiceOver.
+struct PlayMark: View {
+    let play: () -> Void
+
+    var body: some View {
+        Image(systemName: "play.fill")
+            .font(.system(size: 20))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .glassEffect(.overMedia, in: .circle)
+            .accessibilityElement()
+            .accessibilityLabel("Play")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, play)
     }
 }
 

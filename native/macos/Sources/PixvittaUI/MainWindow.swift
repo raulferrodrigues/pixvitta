@@ -153,7 +153,13 @@ final class MainWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate, NSPopover
         viewer.settings.auto_hide_controls ? options.union(.autoHideToolbar) : options
     }
 
-    func windowWillEnterFullScreen(_ notification: Notification) { showControls(true) }
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        showControls(true)
+        stage.fullScreenWillChange()
+    }
+    func windowWillExitFullScreen(_ notification: Notification) { stage.fullScreenWillChange() }
+    func windowDidEnterFullScreen(_ notification: Notification) { stage.fullScreenChanged(to: true) }
+    func windowDidExitFullScreen(_ notification: Notification) { stage.fullScreenChanged(to: false) }
 
     // MARK: Toolbar
 
