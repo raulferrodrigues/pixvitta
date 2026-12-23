@@ -1,4 +1,4 @@
-// The HEIF decoder's one call into libheif, used by heif.rs, and the AV1
+// The HEIF decoder's calls into libheif, used by heif.rs, and the AV1
 // decoder plugin that hands libheif's AV1 data to rav1d (av1.rs). It is C++
 // so that it is compiled against the pinned libheif headers (the options,
 // limits and plugin structs are versioned, and written here by field name,
@@ -10,6 +10,7 @@
 #include <libheif/heif.h>
 #include <libheif/heif_items.h>
 #include <libheif/heif_plugin.h>
+#include <libheif/heif_sequences.h>
 
 #include <algorithm>
 #include <climits>
@@ -27,7 +28,8 @@ extern "C" {
 // pv_heif_release. The context lives as long as the image: libheif keys
 // its memory accounting by the context's limits, and an image freed after
 // its context would be counted against whichever context is allocated at
-// the same address next.
+// the same address next. A sequence keeps its own context, which its
+// pictures must not outlive, and theirs is null.
 struct pv_heif_picture {
   heif_context* context;
   const heif_image* image;
@@ -58,7 +60,12 @@ struct pv_av1_frame {
   uint8_t full_range;
 };
 
-int pv_av1_decode(const uint8_t* data, size_t size, int threads, pv_av1_frame* out);
+struct pv_av1_decoder;
+pv_av1_decoder* pv_av1_open(int threads);
+int pv_av1_push(pv_av1_decoder* decoder, const uint8_t* data, size_t size);
+// 0 for a frame, 1 if there is none until more data is added, 2 for a failure.
+int pv_av1_next(pv_av1_decoder* decoder, pv_av1_frame* out);
+void pv_av1_close(pv_av1_decoder* decoder);
 void pv_av1_release(pv_av1_frame* frame);
 
 }
@@ -69,6 +76,7 @@ enum Result : int {
   PV_HEIF_OK = 0,
   PV_HEIF_UNSUPPORTED = 1,
   PV_HEIF_DECODE = 2,
+  PV_HEIF_END = 3,
 };
 
 // What libheif may allocate per pixel of the largest picture allowed, all
@@ -88,6 +96,9 @@ struct ImageRelease {
 };
 struct OptionsFree {
   void operator()(heif_decoding_options* options) const { heif_decoding_options_free(options); }
+};
+struct TrackRelease {
+  void operator()(heif_track* track) const { heif_track_release(track); }
 };
 struct FrameRelease {
   void operator()(pv_av1_frame* frame) const { pv_av1_release(frame); }
@@ -131,23 +142,39 @@ void limit(heif_security_limits* limits, uint64_t max_pixels)
 
 int decode(const uint8_t* data, size_t size, uint64_t max_pixels, int threads, int tile_threads,
            pv_heif_picture* out);
+int read(const uint8_t* data, size_t size, uint64_t max_pixels, int tile_threads,
+         std::unique_ptr<heif_context, ContextFree>& context);
+std::unique_ptr<heif_decoding_options, OptionsFree> decoding_options(int threads);
+int fill(const heif_image* image, uint64_t max_pixels, pv_heif_picture* out);
+
+// Copies an ICC profile to `out`. Without one, or if it can't be read, the
+// picture is still shown, as if it had none.
+template <typename Read>
+void take_profile(heif_color_profile_type type, size_t size, Read read, pv_heif_picture* out)
+{
+  if ((type != heif_color_profile_type_prof && type != heif_color_profile_type_rICC) || size == 0) {
+    return;
+  }
+  out->icc = static_cast<uint8_t*>(std::malloc(size));
+  if (out->icc && read(out->icc).code == heif_error_Ok) {
+    out->icc_size = size;
+  }
+  else {
+    std::free(out->icc);
+    out->icc = nullptr;
+  }
+}
 
 // libheif's AV1 decoder: rav1d, through av1.rs. libheif makes one decoder
-// per image (each grid tile, the alpha image), pushes it the image's AV1
-// data, and asks for the picture until it gets one. Every callback catches
-// what libheif's C functions might throw.
+// per image (each grid tile, the alpha image) or track of a sequence, pushes
+// it the AV1 data of the image or of the next sample, and asks for a picture
+// until it gets one. Every callback catches what libheif's C functions might
+// throw.
 namespace rav1d_plugin {
 
 const heif_error ok = {heif_error_Ok, heif_suberror_Unspecified, "Success"};
 const heif_error failed = {heif_error_Decoder_plugin_error, heif_suberror_Unspecified, "The AV1 data does not decode"};
 const heif_error out_of_memory = {heif_error_Memory_allocation_error, heif_suberror_Unspecified, "Out of memory"};
-
-struct Decoder {
-  std::vector<uint8_t> data;
-  // From heif_decoding_options' num_codec_threads; 0 for rav1d's minimum.
-  int threads;
-  bool decoded;
-};
 
 const char* name() { return "rav1d"; }
 
@@ -158,16 +185,12 @@ int priority2(const heif_decoder_plugin_compressed_format_description* format)
   return format ? priority(format->format) : 0;
 }
 
+// The number of threads comes from heif_decoding_options' num_codec_threads;
+// 0 is rav1d's minimum.
 heif_error new_decoder2(void** out, const heif_decoder_plugin_options* options)
 {
-  try {
-    *out = new Decoder{{}, options ? options->num_threads : 0, false};
-    return ok;
-  }
-  catch (...) {
-    *out = nullptr;
-    return out_of_memory;
-  }
+  *out = pv_av1_open(options ? options->num_threads : 0);
+  return *out ? ok : out_of_memory;
 }
 
 heif_error new_decoder(void** out)
@@ -175,26 +198,21 @@ heif_error new_decoder(void** out)
   return new_decoder2(out, nullptr);
 }
 
-void free_decoder(void* decoder) { delete static_cast<Decoder*>(decoder); }
+void free_decoder(void* decoder) { pv_av1_close(static_cast<pv_av1_decoder*>(decoder)); }
 
 void set_strict_decoding(void*, int) {}
 
-heif_error push_data2(void* raw, const void* data, size_t size, uintptr_t)
+// The number that libheif gives a sample is not used: it is for the frame's
+// auxiliary information.
+heif_error push_data2(void* decoder, const void* data, size_t size, uintptr_t)
 {
-  auto* decoder = static_cast<Decoder*>(raw);
-  try {
-    auto* bytes = static_cast<const uint8_t*>(data);
-    decoder->data.insert(decoder->data.end(), bytes, bytes + size);
-    return ok;
-  }
-  catch (...) {
-    return out_of_memory;
-  }
+  int result = pv_av1_push(static_cast<pv_av1_decoder*>(decoder), static_cast<const uint8_t*>(data), size);
+  return result == 0 ? ok : out_of_memory;
 }
 
 heif_error push_data(void* decoder, const void* data, size_t size) { return push_data2(decoder, data, size, 0); }
 
-// All the data is decoded at once, at the first ask for the picture.
+// Data is decoded as far as it goes whenever a picture is asked for.
 heif_error flush_data(void*) { return ok; }
 
 // Copies rav1d's planes and colour description into a new libheif image.
@@ -305,17 +323,12 @@ heif_error decode_next_image2(void* raw, heif_image** out, uintptr_t* user_data,
   if (user_data) {
     *user_data = 0;
   }
-  auto* decoder = static_cast<Decoder*>(raw);
-  // A still image is one picture; asked again, there is none.
-  if (decoder->decoded) {
-    return ok;
-  }
-  decoder->decoded = true;
   pv_av1_frame frame{};
-  if (pv_av1_decode(decoder->data.data(), decoder->data.size(), decoder->threads, &frame) != 0) {
-    return failed;
+  int result = pv_av1_next(static_cast<pv_av1_decoder*>(raw), &frame);
+  if (result != 0) {
+    return result == 1 ? ok : failed;
   }
-  // rav1d's picture and threads are released before this returns.
+  // rav1d's picture is released before this returns.
   std::unique_ptr<pv_av1_frame, FrameRelease> held(&frame);
   try {
     return to_image(frame, limits ? limits : heif_get_global_security_limits(), out);
@@ -387,6 +400,89 @@ int pv_heif_decode(const uint8_t* data, size_t size, uint64_t max_pixels, int th
   }
 }
 
+// The frames of a HEIF file's image sequence, in order. The file's data must
+// outlive it.
+struct pv_heif_sequence {
+  std::unique_ptr<heif_context, ContextFree> context;
+  std::unique_ptr<heif_track, TrackRelease> track;
+  std::unique_ptr<heif_decoding_options, OptionsFree> options;
+  uint64_t max_pixels;
+  uint32_t timescale;
+};
+
+// Opens the file's sequence; the parameters are pv_heif_decode's. Returns 1
+// if it has none that libheif can decode here.
+int pv_heif_sequence_open(const uint8_t* data, size_t size, uint64_t max_pixels, int threads,
+                          pv_heif_sequence** out)
+{
+  *out = nullptr;
+  try {
+    auto sequence = std::make_unique<pv_heif_sequence>();
+    int result = read(data, size, max_pixels, 1, sequence->context);
+    if (result != PV_HEIF_OK) {
+      return result;
+    }
+    if (!heif_context_has_sequence(sequence->context.get())) {
+      return PV_HEIF_UNSUPPORTED;
+    }
+    sequence->track.reset(heif_context_get_track(sequence->context.get(), 0));
+    sequence->options = decoding_options(threads);
+    if (!sequence->track || !sequence->options) {
+      return PV_HEIF_UNSUPPORTED;
+    }
+    // Whoever asks for the frames decides how often they repeat.
+    sequence->options->ignore_sequence_editlist = 1;
+    sequence->max_pixels = max_pixels;
+    sequence->timescale = heif_track_get_timescale(sequence->track.get());
+    *out = sequence.release();
+    return PV_HEIF_OK;
+  }
+  catch (...) {
+    return PV_HEIF_DECODE;
+  }
+}
+
+// Decodes the next frame, to be given back with pv_heif_release before the
+// sequence is closed, and how many milliseconds it shows. Returns 3 after the
+// last one.
+int pv_heif_sequence_next(pv_heif_sequence* sequence, pv_heif_picture* out, uint32_t* milliseconds)
+{
+  *out = pv_heif_picture{};
+  try {
+    heif_image* raw_image = nullptr;
+    heif_error error = heif_track_decode_next_image(sequence->track.get(), &raw_image, heif_colorspace_RGB,
+                                                    heif_chroma_interleaved_RGBA, sequence->options.get());
+    std::unique_ptr<const heif_image, ImageRelease> image(raw_image);
+    if (error.code == heif_error_End_of_sequence) {
+      return PV_HEIF_END;
+    }
+    if (error.code != heif_error_Ok || !image) {
+      return error.code == heif_error_Ok ? PV_HEIF_DECODE : result_of(error);
+    }
+    uint64_t duration = heif_image_get_duration(image.get());
+    *milliseconds = uint32_t(std::min<uint64_t>(duration * 1000 / std::max(sequence->timescale, 1u), UINT32_MAX));
+    int result = fill(image.get(), sequence->max_pixels, out);
+    if (result == PV_HEIF_OK) {
+      // libheif only says so of stills.
+      if (heif_track_get_number_of_track_reference_of_type(sequence->track.get(), heif_fourcc('p', 'r', 'e', 'm')) > 0) {
+        out->premultiplied = 1;
+      }
+      const heif_image* held = image.get();
+      take_profile(heif_image_get_color_profile_type(held), heif_image_get_raw_color_profile_size(held),
+                   [held](void* to) { return heif_image_get_raw_color_profile(held, to); }, out);
+      out->image = image.release();
+    }
+    return result;
+  }
+  catch (...) {
+    std::free(out->icc);
+    *out = pv_heif_picture{};
+    return PV_HEIF_DECODE;
+  }
+}
+
+void pv_heif_sequence_close(pv_heif_sequence* sequence) { delete sequence; }
+
 void pv_heif_release(pv_heif_picture* picture)
 {
   heif_image_release(picture->image);
@@ -399,8 +495,9 @@ void pv_heif_release(pv_heif_picture* picture)
 
 namespace {
 
-int decode(const uint8_t* data, size_t size, uint64_t max_pixels, int threads, int tile_threads,
-           pv_heif_picture* out)
+// Opens a file, with the limits for the largest picture allowed.
+int read(const uint8_t* data, size_t size, uint64_t max_pixels, int tile_threads,
+         std::unique_ptr<heif_context, ContextFree>& context)
 {
   // heif_context_alloc would initialise libheif too, but checks whether it
   // has without a lock. libheif's list of decoders isn't locked either, so
@@ -412,7 +509,7 @@ int decode(const uint8_t* data, size_t size, uint64_t max_pixels, int threads, i
     heif_register_decoder_plugin(&rav1d);
   });
 
-  std::unique_ptr<heif_context, ContextFree> context(heif_context_alloc());
+  context.reset(heif_context_alloc());
   if (!context) {
     return PV_HEIF_DECODE;
   }
@@ -420,13 +517,54 @@ int decode(const uint8_t* data, size_t size, uint64_t max_pixels, int threads, i
   // Tiles of a grid decode in parallel, one decoder each; every thread is
   // joined before heif_decode_image returns.
   heif_context_set_max_decoding_threads(context.get(), tile_threads);
+  return result_of(heif_context_read_from_memory_without_copy(context.get(), data, size, nullptr));
+}
 
-  heif_error error = heif_context_read_from_memory_without_copy(context.get(), data, size, nullptr);
-  if (error.code != heif_error_Ok) {
-    return result_of(error);
+// Null if out of memory. `threads` is how many a decoder gets.
+std::unique_ptr<heif_decoding_options, OptionsFree> decoding_options(int threads)
+{
+  std::unique_ptr<heif_decoding_options, OptionsFree> options(heif_decoding_options_alloc());
+  if (options) {
+    // Rotation, mirroring and cropping from the file are applied by libheif
+    // (ignore_transformations stays off). Bilinear chroma upsampling, which
+    // libheif otherwise only prefers, is what viewers show.
+    options->convert_hdr_to_8bit = 1;
+    options->color_conversion_options.preferred_chroma_upsampling_algorithm = heif_chroma_upsampling_bilinear;
+    options->color_conversion_options.only_use_preferred_chroma_algorithm = 1;
+    options->num_codec_threads = threads;
+  }
+  return options;
+}
+
+// Points `out` at the pixels of a decoded image.
+int fill(const heif_image* image, uint64_t max_pixels, pv_heif_picture* out)
+{
+  int width = heif_image_get_width(image, heif_channel_interleaved);
+  int height = heif_image_get_height(image, heif_channel_interleaved);
+  size_t stride = 0;
+  const uint8_t* rgba = heif_image_get_plane_readonly2(image, heif_channel_interleaved, &stride);
+  if (!rgba || width <= 0 || height <= 0 || uint64_t(width) * uint64_t(height) > max_pixels ||
+      stride < size_t(width) * 4 || heif_image_get_bits_per_pixel_range(image, heif_channel_interleaved) != 8) {
+    return PV_HEIF_DECODE;
+  }
+  out->rgba = rgba;
+  out->stride = stride;
+  out->width = uint32_t(width);
+  out->height = uint32_t(height);
+  out->premultiplied = heif_image_is_premultiplied_alpha(const_cast<heif_image*>(image)) ? 1 : 0;
+  return PV_HEIF_OK;
+}
+
+int decode(const uint8_t* data, size_t size, uint64_t max_pixels, int threads, int tile_threads,
+           pv_heif_picture* out)
+{
+  std::unique_ptr<heif_context, ContextFree> context;
+  int result = read(data, size, max_pixels, tile_threads, context);
+  if (result != PV_HEIF_OK) {
+    return result;
   }
   heif_image_handle* raw_handle = nullptr;
-  error = heif_context_get_primary_image_handle(context.get(), &raw_handle);
+  heif_error error = heif_context_get_primary_image_handle(context.get(), &raw_handle);
   std::unique_ptr<const heif_image_handle, HandleRelease> handle(raw_handle);
   if (error.code != heif_error_Ok || !handle) {
     return error.code == heif_error_Ok ? PV_HEIF_DECODE : result_of(error);
@@ -440,24 +578,19 @@ int decode(const uint8_t* data, size_t size, uint64_t max_pixels, int threads, i
     return PV_HEIF_DECODE;
   }
 
-  std::unique_ptr<heif_decoding_options, OptionsFree> options(heif_decoding_options_alloc());
-  if (!options) {
-    return PV_HEIF_DECODE;
-  }
-  // Rotation, mirroring and cropping from the file are applied by libheif
-  // (ignore_transformations stays off). Bilinear chroma upsampling, which
-  // libheif otherwise only prefers, is what viewers show.
-  options->convert_hdr_to_8bit = 1;
-  options->color_conversion_options.preferred_chroma_upsampling_algorithm = heif_chroma_upsampling_bilinear;
-  options->color_conversion_options.only_use_preferred_chroma_algorithm = 1;
   // libde265 keeps its single worker thread (num_codec_threads 0). rav1d
   // gets the machine's threads for a single image, and a share of them for
   // each grid tile decoding at once; av1.rs gives it at least two. A file
   // that doesn't say AVIF gets that minimum.
+  int codec_threads = 0;
   if (heif_has_compatible_brand(data, int(std::min<size_t>(size, INT_MAX)), "avif") == 1) {
     bool grid = heif_item_get_item_type(context.get(), heif_image_handle_get_item_id(handle.get())) ==
                 heif_fourcc('g', 'r', 'i', 'd');
-    options->num_codec_threads = grid ? threads / std::max(tile_threads, 1) : threads;
+    codec_threads = grid ? threads / std::max(tile_threads, 1) : threads;
+  }
+  std::unique_ptr<heif_decoding_options, OptionsFree> options = decoding_options(codec_threads);
+  if (!options) {
+    return PV_HEIF_DECODE;
   }
 
   heif_image* raw_image = nullptr;
@@ -467,38 +600,13 @@ int decode(const uint8_t* data, size_t size, uint64_t max_pixels, int threads, i
   if (error.code != heif_error_Ok || !image) {
     return error.code == heif_error_Ok ? PV_HEIF_DECODE : result_of(error);
   }
-
-  width = heif_image_get_width(image.get(), heif_channel_interleaved);
-  height = heif_image_get_height(image.get(), heif_channel_interleaved);
-  size_t stride = 0;
-  const uint8_t* rgba = heif_image_get_plane_readonly2(image.get(), heif_channel_interleaved, &stride);
-  if (!rgba || width <= 0 || height <= 0 || uint64_t(width) * uint64_t(height) > max_pixels ||
-      stride < size_t(width) * 4 || heif_image_get_bits_per_pixel_range(image.get(), heif_channel_interleaved) != 8) {
-    return PV_HEIF_DECODE;
+  result = fill(image.get(), max_pixels, out);
+  if (result != PV_HEIF_OK) {
+    return result;
   }
-
-  heif_color_profile_type profile = heif_image_handle_get_color_profile_type(handle.get());
-  if (profile == heif_color_profile_type_prof || profile == heif_color_profile_type_rICC) {
-    size_t icc_size = heif_image_handle_get_raw_color_profile_size(handle.get());
-    if (icc_size > 0) {
-      out->icc = static_cast<uint8_t*>(std::malloc(icc_size));
-      if (out->icc &&
-          heif_image_handle_get_raw_color_profile(handle.get(), out->icc).code == heif_error_Ok) {
-        out->icc_size = icc_size;
-      }
-      else {
-        // The picture is still shown, as if it had no profile.
-        std::free(out->icc);
-        out->icc = nullptr;
-      }
-    }
-  }
-
-  out->rgba = rgba;
-  out->stride = stride;
-  out->width = uint32_t(width);
-  out->height = uint32_t(height);
-  out->premultiplied = heif_image_is_premultiplied_alpha(const_cast<heif_image*>(image.get())) ? 1 : 0;
+  const heif_image_handle* held = handle.get();
+  take_profile(heif_image_handle_get_color_profile_type(held), heif_image_handle_get_raw_color_profile_size(held),
+               [held](void* to) { return heif_image_handle_get_raw_color_profile(held, to); }, out);
   out->image = image.release();
   out->context = context.release();
   return PV_HEIF_OK;

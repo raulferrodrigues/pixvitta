@@ -107,8 +107,8 @@ impl Entry {
         *self.checked.get_or_init(|| {
             let path = Path::new(OsStr::from_bytes(self.path.as_bytes()));
             match head(path).as_deref().and_then(sniff::format) {
-                // A sequence can be opened either way. Keep playing its
-                // track for video extensions and showing its still otherwise.
+                // A sequence can be opened either way: as a video for video
+                // extensions, and as an animated image otherwise.
                 Some(Format::HeifSequence) | None => self.listed,
                 Some(format) => format.kind(),
             }

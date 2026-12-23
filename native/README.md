@@ -20,21 +20,22 @@ have that yet. What is known to be missing or wrong is listed in [`future-work.m
   opening it, and reads the first bytes of every other file to tell whether
   it is an image or a video; TIFF and ICO are only listed by extension. A
   file listed by extension gets a header check when first shown, so an MP4
-  named `.gif` plays as a video. For HEIF sequences that can have both a
-  still and a video track, the extension decides which to show. The image
+  named `.gif` plays as a video. A HEIF sequence
+  can be opened as either; the extension decides which. The image
   decoder uses the content to identify the format. It decodes JPEG,
   PNG, GIF, WebP, BMP, TIFF, ICO, HEIC and AVIF (the primary image, grids
   included, through libheif, built from the release tarballs in
   [`core/vendor/`](core/vendor); HEVC decodes with libde265, AV1 with rav1d
   and its assembly), JPEG XL (through jxl-oxide; the first frame
   of an animation) and SVG and SVGZ (through resvg, at the size the file
-  declares; only `data:` images, nothing outside the file). An animated
-  AVIF or HEIF sequence shows its still image, if it has one. Not yet:
-  playing animated AVIF, HEIF sequences and animated JPEG XL. Known limits,
+  declares; only `data:` images, nothing outside the file). Animated GIF,
+  WebP, PNG and AVIF files and HEIF sequences play. Not yet: playing
+  animated JPEG XL. Known limits,
   both libheif's: an image whose coded size is larger than the size the
   file declares for it (a damaged file, or a layered AV1 image showing a
   smaller layer) is refused; and an image cropped (`clap`) at an odd offset
-  in 4:2:0 or 4:2:2 shows wrong colours.
+  in 4:2:0 or 4:2:2 shows wrong colours. A sequence that says to turn or
+  crop its frames plays as it is stored.
   Web sources (4chan, E-Hentai, ExHentai and nhentai) are in
   [`core/src/web/`](core/src/web/mod.rs), with the request limits, cache and
   prefetching of the Electron app. Its tests answer from memory, and never

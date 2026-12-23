@@ -6,15 +6,16 @@
 //! orientation is ignored, as the HEIF spec says), and converts it to 8-bit
 //! RGBA with the matrix and range of the file's nclx, or of the bitstream when
 //! the file has none. The ICC profile is returned for the caller to convert.
-//! Image sequences (animated AVIF, HEIF sequences) show their primary still
-//! image if they have one; other auxiliary images and other codecs are not
+//! `Sequence` reads the frames of an image sequence (animated AVIF, HEIF
+//! sequences) the same way. Other auxiliary images and other codecs are not
 //! decoded.
 
 use crate::image::DecodeError;
 use image::{DynamicImage, RgbaImage};
 use std::borrow::Cow;
-use std::ffi::c_int;
+use std::ffi::{c_int, c_void};
 use std::ops::Range;
+use std::ptr::NonNull;
 
 /// Larger pictures are refused: 512 MiB of RGBA, the `image` crate's
 /// default allocation limit.
@@ -44,14 +45,76 @@ pub fn decode(data: &[u8]) -> Result<(DynamicImage, Option<Vec<u8>>), DecodeErro
             &mut picture,
         )
     };
-    match result {
-        0 => {}
-        1 => return Err(DecodeError::Unsupported),
-        _ => return Err(DecodeError::Decode),
-    }
+    check(result)?;
     let rgba = picture.rgba()?;
     let icc = picture.icc().map(<[u8]>::to_vec);
     Ok((DynamicImage::ImageRgba8(rgba), icc))
+}
+
+fn check(result: c_int) -> Result<(), DecodeError> {
+    match result {
+        0 => Ok(()),
+        1 => Err(DecodeError::Unsupported),
+        _ => Err(DecodeError::Decode),
+    }
+}
+
+/// The frames of an image sequence, from the first to the last.
+pub struct Sequence {
+    sequence: NonNull<c_void>,
+    // What the sequence reads from, in place, until it is closed.
+    data: Vec<u8>,
+}
+
+/// One frame, as `decode` returns a still.
+pub struct SequenceFrame {
+    pub picture: DynamicImage,
+    pub icc: Option<Vec<u8>>,
+    pub milliseconds: u32,
+}
+
+impl Sequence {
+    /// An error if the file has no sequence that can be decoded.
+    pub fn open(data: Vec<u8>) -> Result<Sequence, DecodeError> {
+        let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
+        let mut sequence = std::ptr::null_mut();
+        // SAFETY: the sequence reads `data` in place, which stays where it is
+        // on the heap until the sequence is closed.
+        let result = unsafe {
+            pv_heif_sequence_open(data.as_ptr(), data.len(), MAX_PIXELS, threads.min(256) as c_int, &mut sequence)
+        };
+        check(result)?;
+        Ok(Sequence { sequence: NonNull::new(sequence).ok_or(DecodeError::Decode)?, data })
+    }
+}
+
+impl Iterator for Sequence {
+    type Item = Result<SequenceFrame, DecodeError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        const END: c_int = 3;
+        let mut picture = Picture::default();
+        let mut milliseconds = 0;
+        // SAFETY: the sequence is open, and `picture` is released before
+        // this returns.
+        let result = unsafe { pv_heif_sequence_next(self.sequence.as_ptr(), &mut picture, &mut milliseconds) };
+        if result == END {
+            return None;
+        }
+        Some(check(result).and_then(|()| {
+            let icc = picture.icc().map(<[u8]>::to_vec);
+            Ok(SequenceFrame { picture: DynamicImage::ImageRgba8(picture.rgba()?), icc, milliseconds })
+        }))
+    }
+}
+
+impl Drop for Sequence {
+    fn drop(&mut self) {
+        // SAFETY: it was opened by pv_heif_sequence_open and is closed once,
+        // here.
+        unsafe { pv_heif_sequence_close(self.sequence.as_ptr()) }
+        drop(std::mem::take(&mut self.data));
+    }
 }
 
 /// libheif 1.23 marks a missing colour box with an nclx of unspecified
@@ -123,8 +186,8 @@ fn boxes(data: &[u8], range: Range<usize>) -> impl Iterator<Item = ([u8; 4], Ran
 /// `pv_heif_picture` in heif_shim.cc.
 #[repr(C)]
 struct Picture {
-    context: *mut std::ffi::c_void,
-    image: *const std::ffi::c_void,
+    context: *mut c_void,
+    image: *const c_void,
     rgba: *const u8,
     stride: usize,
     width: u32,
@@ -202,5 +265,14 @@ extern "C" {
         tile_threads: c_int,
         out: *mut Picture,
     ) -> c_int;
+    fn pv_heif_sequence_open(
+        data: *const u8,
+        size: usize,
+        max_pixels: u64,
+        threads: c_int,
+        out: *mut *mut c_void,
+    ) -> c_int;
+    fn pv_heif_sequence_next(sequence: *mut c_void, out: *mut Picture, milliseconds: *mut u32) -> c_int;
+    fn pv_heif_sequence_close(sequence: *mut c_void);
     fn pv_heif_release(picture: *mut Picture);
 }

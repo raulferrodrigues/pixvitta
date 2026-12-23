@@ -4,13 +4,14 @@
 //! converts embedded ICC profiles to sRGB; HEIF (HEIC and AVIF), JPEG XL and
 //! SVG go through `heif`, `jxl` and `svg`.
 //! `decode` reads a still (the first frame of an animated file); `Animation`
-//! plays GIF, WebP and PNG frame by frame.
+//! plays GIF, WebP, PNG and HEIF sequences (AVIF) frame by frame.
 
+use crate::heif::Sequence;
 use crate::sniff::{self, Format};
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::metadata::Orientation;
-use image::{AnimationDecoder, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader};
+use image::{AnimationDecoder, Delay, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
@@ -43,13 +44,17 @@ pub fn decode(path: &Path) -> Result<Decoded, DecodeError> {
     // EXIF DPI) is ignored, so a 144-DPI screenshot and a 72-DPI one with the
     // same pixels display at the same size.
     let (file, format) = open(path)?;
-    let read_all = |mut file: File| {
-        let mut data = Vec::new();
-        file.read_to_end(&mut data).map(|_| data).map_err(|_| DecodeError::Io)
-    };
     match format {
         Some(Format::Heif | Format::HeifSequence) => {
-            let (picture, icc) = crate::heif::decode(&read_all(file)?)?;
+            let data = read_all(file)?;
+            let (picture, icc) = match crate::heif::decode(&data) {
+                // A sequence need not have a still image.
+                Err(error) if format == Some(Format::HeifSequence) => {
+                    let first = Sequence::open(data)?.next().ok_or(error)??;
+                    (first.picture, first.icc)
+                }
+                result => result?,
+            };
             let srgb = icc.and_then(|icc| srgb_transform(&icc));
             Ok(finish(picture, Orientation::NoTransforms, srgb.as_deref()))
         }
@@ -70,6 +75,11 @@ pub fn decode(path: &Path) -> Result<Decoded, DecodeError> {
         },
         Some(Format::Video) | None => Err(DecodeError::Unsupported),
     }
+}
+
+fn read_all(mut file: File) -> Result<Vec<u8>, DecodeError> {
+    let mut data = Vec::new();
+    file.read_to_end(&mut data).map(|_| data).map_err(|_| DecodeError::Io)
 }
 
 /// The file, rewound after its first bytes were read, and what they say it is.
@@ -154,8 +164,8 @@ fn to_srgb(transform: &Transform, rgba: &mut Vec<u8>) {
 }
 
 /// A file played frame by frame, one frame decoded per call, looping
-/// forever. GIF, WebP and PNG animations are read as such; every other file,
-/// and an animation with a single frame, is a still.
+/// forever. GIF, WebP and PNG animations and HEIF sequences are read as such;
+/// every other file, and an animation with a single frame, is a still.
 pub struct Animation {
     path: PathBuf,
     // None for a still: each call decodes the file again with `decode`.
@@ -165,10 +175,10 @@ pub struct Animation {
 }
 
 struct Playback {
-    format: ImageFormat,
-    // The frames iterators hold plain readers and buffers, so moving them to
-    // another thread is fine even though `Frames` doesn't say so.
-    frames: Frames<'static>,
+    // The frames iterators hold plain readers and buffers, and a decoder that
+    // is used by one thread at a time, so moving them to another thread is
+    // fine even though they don't say so.
+    frames: Box<dyn Iterator<Item = Result<Frame, DecodeError>>>,
     // How many frames this pass has handed out.
     position: usize,
     // A frame read early, to tell an animation from a single frame.
@@ -179,18 +189,7 @@ struct Playback {
 
 impl Animation {
     pub fn open(path: &Path) -> Result<Animation, DecodeError> {
-        let (file, format) = open(path)?;
-        let playback = match format {
-            Some(Format::Image(format @ (ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Png))) => {
-                Playback::open(BufReader::new(file), format)?
-            }
-            _ => None,
-        };
-        Ok(Animation {
-            path: path.to_path_buf(),
-            playback,
-            animated: false,
-        })
+        Ok(Animation { path: path.to_path_buf(), playback: Playback::open(path)?, animated: false })
     }
 
     /// The next frame and how long to show it in milliseconds; 0 for a still.
@@ -234,34 +233,60 @@ impl Animation {
 }
 
 impl Playback {
-    /// None for a WebP or PNG still.
-    fn open(file: BufReader<File>, format: ImageFormat) -> Result<Option<Playback>, DecodeError> {
+    /// None for a still.
+    fn open(path: &Path) -> Result<Option<Playback>, DecodeError> {
         fn look(decoder: &mut impl ImageDecoder) -> (Orientation, Option<Arc<Transform>>) {
             let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
             let icc = decoder.icc_profile().ok().flatten();
             (orientation, icc.and_then(|icc| srgb_transform(&icc)))
         }
+        let (file, format) = open(path)?;
         let ((orientation, srgb), frames) = match format {
-            ImageFormat::Gif => {
-                let mut decoder = GifDecoder::new(file)?;
+            Some(Format::HeifSequence) => return Playback::of_sequence(read_all(file)?),
+            Some(Format::Image(ImageFormat::Gif)) => {
+                let mut decoder = GifDecoder::new(BufReader::new(file))?;
                 (look(&mut decoder), decoder.into_frames())
             }
-            ImageFormat::Png => {
-                let Some(frames) = crate::apng::open(file)? else {
+            Some(Format::Image(ImageFormat::Png)) => {
+                let Some(frames) = crate::apng::open(BufReader::new(file))? else {
                     return Ok(None);
                 };
                 let srgb = frames.icc_profile().and_then(srgb_transform);
                 ((frames.orientation(), srgb), Frames::new(Box::new(frames)))
             }
-            _ => {
-                let mut decoder = WebPDecoder::new(file)?;
+            Some(Format::Image(ImageFormat::WebP)) => {
+                let mut decoder = WebPDecoder::new(BufReader::new(file))?;
                 if !decoder.has_animation() {
                     return Ok(None);
                 }
                 (look(&mut decoder), decoder.into_frames())
             }
+            _ => return Ok(None),
         };
-        Ok(Some(Playback { format, frames, position: 0, ahead: None, orientation, srgb }))
+        let frames = Box::new(frames.map(|frame| Ok(frame?)));
+        Ok(Some(Playback { frames, position: 0, ahead: None, orientation, srgb }))
+    }
+
+    /// None if the file only says that it has a sequence, or libheif can't
+    /// decode it. The still may do then.
+    fn of_sequence(data: Vec<u8>) -> Result<Option<Playback>, DecodeError> {
+        let Some((first, rest)) = Sequence::open(data).ok().and_then(|mut frames| Some((frames.next()?.ok()?, frames))) else {
+            return Ok(None);
+        };
+        // The colours are the same all through.
+        let srgb = first.icc.as_deref().and_then(srgb_transform);
+        let frames = std::iter::once(Ok(first)).chain(rest).map(|frame| {
+            let frame = frame?;
+            let delay = Delay::from_numer_denom_ms(frame.milliseconds, 1);
+            Ok(Frame::from_parts(frame.picture.into_rgba8(), 0, 0, delay))
+        });
+        Ok(Some(Playback {
+            frames: Box::new(frames),
+            position: 0,
+            ahead: None,
+            orientation: Orientation::NoTransforms,
+            srgb,
+        }))
     }
 
     fn next(&mut self, path: &Path) -> Result<Frame, DecodeError> {
@@ -272,12 +297,11 @@ impl Playback {
                 self.position += 1;
                 return Ok(frame);
             }
-            Some(Err(error)) if self.position == 0 => return Err(error.into()),
+            Some(Err(error)) if self.position == 0 => return Err(error),
             None if self.position == 0 => return Err(DecodeError::Decode),
             _ => {}
         }
-        let file = BufReader::new(File::open(path).map_err(|_| DecodeError::Io)?);
-        *self = Playback::open(file, self.format)?.ok_or(DecodeError::Decode)?;
+        *self = Playback::open(path)?.ok_or(DecodeError::Decode)?;
         self.next(path)
     }
 }
