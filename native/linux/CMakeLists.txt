@@ -115,10 +115,13 @@ qt_add_qml_module(pixvitta
     RESOURCE_PREFIX /qt/qml
     QML_FILES
         qml/AddSourceField.qml
+        qml/BusyIcon.qml
         qml/ClassicLayout.qml
         qml/ContinuousView.qml
         qml/ControlButtons.qml
         qml/Dialog.qml
+        qml/DownloadBadge.qml
+        qml/DownloadsPanel.qml
         qml/ErrorNotice.qml
         qml/FilenameFlash.qml
         qml/Filmstrip.qml
@@ -168,6 +171,7 @@ qt_add_qml_module(pixvitta
         ${PIXVITTA_ICON}
     SOURCES
         src/corehandles.h
+        src/downloads.h src/downloads.cpp
         src/imageitem.h src/imageitem.cpp
         src/keyring.h src/keyring.cpp
         src/medialist.h src/medialist.cpp

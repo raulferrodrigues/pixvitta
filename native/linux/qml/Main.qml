@@ -33,9 +33,6 @@ Window {
         }
         function onMenuWanted(mediaId, isVideo, item) {
             mediaMenu.isLocal = Viewer.isLocal(mediaId)
-            // Nothing is in it yet for a video from the web.
-            if (isVideo && !mediaMenu.isLocal)
-                return
             mediaMenu.mediaId = mediaId
             mediaMenu.isVideo = isVideo
             if (item)
@@ -95,6 +92,11 @@ Window {
                 Viewer.next()
             else if (plain && event.key === Qt.Key_Left)
                 Viewer.previous()
+            // Without Num Lock it is Insert.
+            else if (event.modifiers === Qt.KeypadModifier && (event.key === Qt.Key_0 || event.key === Qt.Key_Insert)) {
+                if (!Viewer.canSort && !event.isAutoRepeat)
+                    Viewer.download(Viewer.currentId)
+            }
             else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && modifiers === Qt.ShiftModifier))
                 Ui.menuWanted(Viewer.currentId, Viewer.currentIsVideo, media)
             else
@@ -107,6 +109,7 @@ Window {
                 fill: parent
                 topMargin: layout.item ? layout.item.mediaTop : 0
                 leftMargin: layout.x + (layout.item ? layout.item.mediaLeft : 0)
+                rightMargin: Ui.downloadsWidth
             }
             bottomInset: layout.item ? layout.item.mediaBottomInset : 0
             visible: Viewer.count > 0
@@ -132,6 +135,23 @@ Window {
             }
         }
 
+        // The same down the right side.
+        Loader {
+            id: downloads
+            anchors.right: parent.right
+            y: sources.y
+            width: 248
+            height: parent.height - y
+            active: layout.active && Ui.downloadsVisible
+            sourceComponent: DownloadsPanel {}
+
+            Binding {
+                target: Ui
+                property: "downloadsWidth"
+                value: downloads.active ? downloads.width : 0
+            }
+        }
+
         Loader {
             id: layout
 
@@ -139,6 +159,7 @@ Window {
 
             anchors.fill: parent
             anchors.leftMargin: immersive ? Ui.sourcesWidth : 0
+            anchors.rightMargin: immersive ? Ui.downloadsWidth : 0
             active: Viewer.count > 0
             source: immersive ? "ImmersiveLayout.qml" : "ClassicLayout.qml"
         }
@@ -193,7 +214,7 @@ Window {
         }
 
         Spinner {
-            x: Ui.sourcesWidth + (parent.width - Ui.sourcesWidth - width) / 2
+            x: Ui.sourcesWidth + (parent.width - Ui.sourcesWidth - Ui.downloadsWidth - width) / 2
             y: start.active ? parent.height - height - 32 : (parent.height - height) / 2
             running: Viewer.loading
         }

@@ -88,6 +88,45 @@ QtObject {
         onClicked: Viewer.refresh()
     }
 
+    // Not in a mix that has a folder too, as it would come and go with the
+    // items.
+    component DownloadItem: IconButton {
+        id: downloadItem
+
+        readonly property int downloadState: Viewer.downloads.stateOf(Viewer.currentId, Viewer.downloads.revision)
+        readonly property bool busy: downloadState === Downloads.Queued || downloadState === Downloads.Active
+
+        visible: !Viewer.canSort
+        enabled: !busy
+        glyph: busy ? "" : downloadState === Downloads.Complete ? Icons.check
+            : downloadState === Downloads.Failed ? Icons.alert : Icons.download
+        text: busy ? qsTr("Downloading media")
+            : downloadState === Downloads.Complete ? qsTr("Download complete")
+            : downloadState === Downloads.Failed ? qsTr("Download failed. Try again") : qsTr("Download media to Downloads")
+        onClicked: Viewer.download(Viewer.currentId)
+
+        BusyIcon {
+            anchors.centerIn: parent
+            running: downloadItem.busy
+        }
+    }
+
+    component DownloadAll: IconButton {
+        visible: Viewer.canDownloadAll
+        enabled: !Viewer.downloads.wholeCollection
+        glyph: Icons.folderDown
+        text: qsTr("Download collection")
+        onClicked: Viewer.downloadAll()
+    }
+
+    component DownloadsToggle: IconButton {
+        visible: Viewer.downloads.count > 0
+        glyph: Ui.downloadsVisible ? Icons.panelRightClose : Icons.panelRightOpen
+        checked: Ui.downloadsVisible
+        text: Ui.downloadsVisible ? qsTr("Hide downloads") : qsTr("Show downloads")
+        onClicked: Ui.downloadsVisible = !Ui.downloadsVisible
+    }
+
     component FileOrder: IconButton {
         id: orderButton
 

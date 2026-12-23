@@ -108,13 +108,15 @@ Item {
             ControlButtons.Recents {}
             ControlButtons.Sources {}
             ControlButtons.Refresh {}
+            ControlButtons.DownloadItem {}
+            ControlButtons.DownloadAll {}
         }
 
         // Centred over the media, unless the sides leave no room there.
         Row {
             id: transport
 
-            readonly property real wanted: (layout.mediaLeft + parent.width - width) / 2
+            readonly property real wanted: (layout.mediaLeft + parent.width - Ui.downloadsWidth - width) / 2
 
             x: Math.round(Math.max(start.x + start.width + 12, Math.min(end.x - width - 12, wanted)))
             anchors.verticalCenter: parent.verticalCenter
@@ -162,6 +164,7 @@ Item {
             ControlButtons.ViewMode {}
             ControlButtons.Fullscreen {}
             ControlButtons.AutoHide {}
+            ControlButtons.DownloadsToggle {}
             Item { width: 4; height: 1 }
             ControlButtons.Divider { anchors.verticalCenter: parent.verticalCenter }
             Item { width: 4; height: 1 }

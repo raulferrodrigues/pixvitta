@@ -131,6 +131,16 @@ Item {
         visible: area.failed
     }
 
+    DownloadBadge {
+        anchors {
+            right: parent.right
+            bottom: parent.bottom
+            rightMargin: 18
+            bottomMargin: 18 + area.bottomInset + (area.controlsAtBottom ? 62 : 0)
+        }
+        downloadState: Viewer.downloads.stateOf(Viewer.currentId, Viewer.downloads.revision)
+    }
+
     FilenameFlash {
         anchors {
             horizontalCenter: parent.horizontalCenter

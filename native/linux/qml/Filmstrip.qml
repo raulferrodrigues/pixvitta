@@ -172,6 +172,15 @@ Item {
                 size: 14
             }
         }
+        DownloadBadge {
+            anchors {
+                right: parent.right
+                top: parent.top
+                margins: 6
+            }
+            size: 22
+            downloadState: Viewer.downloads.stateOf(tile.mediaId, Viewer.downloads.revision)
+        }
         Rectangle {
             anchors.fill: parent
             anchors.margins: -4

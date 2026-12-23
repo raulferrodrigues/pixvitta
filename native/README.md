@@ -5,8 +5,9 @@ The Linux and macOS apps view local folders, 4chan threads, and E-Hentai,
 ExHentai and nhentai galleries, with what the Electron app's interface has for them: the
 start screen with recent sources, the classic and immersive layouts, the
 filmstrip, continuous scroll, file orders, video controls and settings. Several
-of these can be open together as a mix. There are no downloads yet. What is known
-to be missing or wrong is listed in [`future-work.md`](future-work.md).
+of these can be open together as a mix. On Linux, items from the web can be
+saved to the Downloads folder, one at a time or a whole source; macOS doesn't
+have that yet. What is known to be missing or wrong is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
   ([`core/include/pixvitta.h`](core/include/pixvitta.h)). It lists folders

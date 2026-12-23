@@ -46,6 +46,7 @@ Row {
                 { label: qsTr("Add folder"), combos: [["Ctrl", "Shift", "O"]] },
                 { label: qsTr("Show or hide sources"), combos: [["Ctrl", "B"]] },
                 { label: qsTr("Refresh source"), combos: [["Ctrl", "R"]] },
+                { label: qsTr("Download current media"), combos: [[qsTr("Numpad 0")]] },
                 { label: qsTr("Menu for the file"), combos: [["Menu"], ["Shift", "F10"]] },
                 { label: qsTr("Settings"), combos: [["Ctrl", ","]] },
                 { label: qsTr("Show keyboard shortcuts"), combos: [["?"]] },

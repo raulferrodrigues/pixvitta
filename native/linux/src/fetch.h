@@ -33,7 +33,10 @@ public:
     bool ready() const { return status() == PV_OK; }
     // For the thumbnailer.
     const pv_fetch *get() const { return m_fetch; }
+    // Or the address, for PV_PART_LINK.
     const char *path() const { return pv_fetch_path(m_fetch); }
+    // The file for other apps, under its own name.
+    const char *namedPath() const { return pv_fetch_named_path(m_fetch); }
 
 private:
     struct Done

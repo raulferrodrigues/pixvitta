@@ -2,12 +2,15 @@ import QtQuick
 import QtQuick.Templates as T
 import Pixvitta
 
-// With a check mark on the right while it is `checked`.
+// With a check mark on the right while it is `checked`. One that isn't
+// `visible` takes no room, and the arrow keys pass it.
 T.MenuItem {
     id: item
 
     implicitWidth: label.implicitWidth + leftPadding + rightPadding
     implicitHeight: 30
+    height: visible ? implicitHeight : 0
+    activeFocusOnTab: visible
     leftPadding: 9
     rightPadding: 29
     hoverEnabled: true
