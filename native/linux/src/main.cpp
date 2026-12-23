@@ -1,5 +1,6 @@
 #include "buildinfo.h"
 #include "runningapp.h"
+#include "updates.h"
 #include "viewer.h"
 
 #include <QGuiApplication>
@@ -10,9 +11,13 @@
 #include <QStandardPaths>
 
 #include <clocale>
+#include <filesystem>
 #include <malloc.h>
+#include <unistd.h>
 
-int main(int argc, char *argv[])
+namespace {
+
+int run(int argc, char *argv[])
 {
     // Gives the memory of decoded pictures back to the system when they are
     // freed. By default glibc keeps ever larger blocks for reuse, in each of
@@ -66,4 +71,18 @@ int main(int argc, char *argv[])
     });
 
     return QGuiApplication::exec();
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    // Read now: an update replaces the file.
+    std::error_code none;
+    const std::string program = std::filesystem::read_symlink("/proc/self/exe", none).string();
+    const int code = run(argc, argv);
+    // Everything is saved and let go of by now.
+    if (code == Updates::restartCode)
+        execl(program.c_str(), program.c_str(), nullptr);
+    return code;
 }

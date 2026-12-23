@@ -218,6 +218,7 @@ qt_add_qml_module(pixvitta
         src/runningapp.h src/runningapp.cpp
         src/scrolllayout.h src/scrolllayout.cpp
         src/settings.h src/settings.cpp
+        src/updates.h src/updates.cpp
         src/videoitem.h src/videoitem.cpp
         src/viewer.h src/viewer.cpp
 )

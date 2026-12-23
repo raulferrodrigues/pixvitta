@@ -11,9 +11,16 @@ T.Popup {
     readonly property bool shortcuts: page === "shortcuts"
     readonly property FocusMemory memory: FocusMemory { target: dialog }
 
+    // Keeps the page at its end while it is still being laid out.
+    property bool atEnd: false
+
+    // `wanted` is a page, or "updates" for where those are on the first one.
     function show(wanted) {
-        page = wanted
+        page = wanted === "updates" ? "settings" : wanted
         open()
+        atEnd = wanted === "updates"
+        if (atEnd)
+            scroll.scrollTo(scroll.maximum, false)
     }
 
     parent: T.Overlay.overlay
@@ -24,12 +31,13 @@ T.Popup {
     transformOrigin: T.Popup.TopLeft
     width: Math.min(720, parent.width / scale - 32)
     height: Math.min(implicitHeight, Math.min(900, parent.height / scale * 0.88))
-    implicitHeight: header.height + body.contentHeight + 2 * body.margin + 1
+    implicitHeight: header.height + body.contentHeight + 1
     modal: true
     focus: true
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
     onPageChanged: body.contentY = 0
     onAboutToShow: body.contentY = 0
+    onOpened: atEnd = false
 
     T.Overlay.modal: Rectangle {
         color: "#a6000000"
@@ -52,9 +60,8 @@ T.Popup {
 
         readonly property Item focused: Window.activeFocusItem
 
-        focus: true
-        // Brings a control reached with the keyboard into view.
-        onFocusedChanged: {
+        // Brings the control with the keyboard's focus into view.
+        function reveal() {
             let page = focused
             while (page && page !== pages)
                 page = page.parent
@@ -67,6 +74,9 @@ T.Popup {
             else if (top + focused.height + room > body.contentY + body.height)
                 scroll.scrollTo(top + focused.height + room - body.height, true)
         }
+
+        focus: true
+        onFocusedChanged: reveal()
         Keys.onPressed: (event) => {
             const page = body.height * 0.85
             if (event.key === Qt.Key_Down)
@@ -154,8 +164,9 @@ T.Popup {
             id: scroll
             anchors.fill: body
             position: body.contentY
-            maximum: Math.max(0, body.contentHeight + 2 * body.margin - body.height)
+            maximum: Math.max(0, body.contentHeight - body.height)
             onMoved: (position) => body.contentY = position
+            onMaximumChanged: if (dialog.atEnd) scrollTo(maximum, false)
         }
         Flickable {
             id: body
@@ -169,7 +180,9 @@ T.Popup {
                 bottom: parent.bottom
                 bottomMargin: 1
             }
-            contentHeight: pages.height
+            contentHeight: pages.height + 2 * margin
+            // A row grows with what it has to say.
+            onContentHeightChanged: content.reveal()
             interactive: false
             clip: true
 
@@ -307,6 +320,58 @@ T.Popup {
                     }
                 }
             }
+            Section {
+                title: qsTr("Updates")
+
+                SettingRow {
+                    last: true
+                    title: qsTr("Version %1").arg(Build.version)
+                    description: {
+                        if (Updates.problem)
+                            return (Updates.state === Updates.Available ? qsTr("Couldn't install version %1: %2").arg(Updates.version)
+                                                                        : qsTr("Couldn't check for updates: %1")).arg(Updates.problem)
+                        switch (Updates.state) {
+                        case Updates.NotPackaged: return qsTr("Updates are only available in packaged builds.")
+                        case Updates.NoInstaller: return qsTr("Updates come with the rest of the system's.")
+                        case Updates.Checking: return qsTr("Checking for updates...")
+                        case Updates.UpToDate: return qsTr("You're up to date.")
+                        case Updates.Available: return qsTr("Version %1 is available.").arg(Updates.version)
+                        case Updates.Installing: return qsTr("Installing version %1 (%2%)").arg(Updates.version).arg(Updates.percent)
+                        case Updates.Installed: return qsTr("Version %1 is installed. Restart to use it.").arg(Updates.version)
+                        default: return Build.nightly ? qsTr("Following Nightly releases.") : qsTr("Following stable releases.")
+                        }
+                    }
+                    failed: Updates.problem !== ""
+                    progress: Updates.state === Updates.Installing ? Updates.percent / 100 : -1
+
+                    PrimaryButton {
+                        implicitHeight: 34
+                        horizontalPadding: 12
+                        font.pixelSize: 14
+                        outline: Updates.pending ? Theme.accent : Theme.controlBorder
+                        enabled: Updates.state !== Updates.NotPackaged && Updates.state !== Updates.NoInstaller
+                        // Stays enabled while it waits, to keep the keyboard's focus.
+                        opacity: enabled && Updates.state !== Updates.Checking && Updates.state !== Updates.Installing ? 1 : 0.45
+                        text: {
+                            switch (Updates.state) {
+                            case Updates.Checking: return qsTr("Checking...")
+                            case Updates.Available: return qsTr("Install")
+                            case Updates.Installing: return qsTr("Installing...")
+                            case Updates.Installed: return qsTr("Restart to update")
+                            default: return qsTr("Check for updates")
+                            }
+                        }
+                        onClicked: {
+                            if (Updates.state === Updates.Available)
+                                Updates.install()
+                            else if (Updates.state === Updates.Installed)
+                                Updates.restart()
+                            else
+                                Updates.check()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -357,6 +422,10 @@ T.Popup {
         property string title
         property string description
         property bool last: false
+        // The description says what went wrong.
+        property bool failed: false
+        // How much is done, from 0 to 1. Less shows no bar.
+        property real progress: -1
         default property alias control: holder.data
 
         width: parent ? parent.width : 0
@@ -384,9 +453,24 @@ T.Popup {
             Text {
                 width: parent.width
                 text: row.description
-                color: Theme.muted
+                textFormat: Text.PlainText
+                color: row.failed ? Theme.text : Theme.muted
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
+            }
+            Rectangle {
+                visible: row.progress >= 0
+                width: parent.width
+                height: 4
+                radius: 2
+                color: Theme.controlMuted
+
+                Rectangle {
+                    width: parent.width * row.progress
+                    height: parent.height
+                    radius: 2
+                    color: Theme.accent
+                }
             }
         }
         Item {

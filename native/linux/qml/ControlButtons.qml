@@ -230,8 +230,23 @@ QtObject {
 
     component OpenSettings: IconButton {
         glyph: Icons.settings
-        text: qsTr("Settings")
-        onClicked: Ui.settingsWanted("settings")
+        text: Updates.pending ? qsTr("Settings, update available") : qsTr("Settings")
+        onClicked: Ui.settingsWanted(Updates.pending ? "updates" : "settings")
+
+        Rectangle {
+            visible: Updates.pending
+            anchors {
+                right: parent.right
+                top: parent.top
+                margins: 3
+            }
+            width: 10
+            height: 10
+            radius: 5
+            color: Theme.accent
+            border.width: 2
+            border.color: Theme.background
+        }
     }
 
     component Counter: DigitText {
