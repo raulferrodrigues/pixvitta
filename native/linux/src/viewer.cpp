@@ -232,6 +232,11 @@ QUrl Viewer::folderToBrowse() const
     return QUrl::fromLocalFile(QFileInfo::exists(parent) ? parent : QDir::homePath());
 }
 
+void Viewer::minimize(QWindow *window) const
+{
+    window->setWindowStates(window->windowStates() | Qt::WindowMinimized);
+}
+
 void Viewer::forgetRecent(int index)
 {
     pv_library_forget_recent(m_library, size_t(index));

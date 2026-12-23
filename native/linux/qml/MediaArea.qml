@@ -27,11 +27,9 @@ Item {
     // Whether a key was one for the media: scrolling, zooming or playback.
     function pressKey(event) {
         const modifiers = event.modifiers & ~Qt.KeypadModifier
-        const plain = modifiers === Qt.NoModifier
-        if (modifiers === Qt.ControlModifier) {
-            const steps = event.key === Qt.Key_Equal || event.key === Qt.Key_Plus ? 1 : event.key === Qt.Key_Minus ? -1 : 0
-            if (steps === 0)
-                return false
+        const typed = modifiers === Qt.NoModifier || modifiers === Qt.ShiftModifier
+        const steps = event.key === Qt.Key_Equal || event.key === Qt.Key_Plus ? 1 : event.key === Qt.Key_Minus ? -1 : 0
+        if (modifiers === Qt.ControlModifier && steps !== 0) {
             if (continuous)
                 column.item.widen(steps)
             else if (steps > 0)
@@ -40,16 +38,16 @@ Item {
                 image.zoomOut()
             return true
         }
-        if (continuous && (plain || modifiers === Qt.ShiftModifier) && column.item.pressKey(event))
+        if (continuous && typed && column.item.pressKey(event))
             return true
-        if (!plain || !Viewer.currentIsVideo)
+        if (!Viewer.currentIsVideo)
             return false
-        if (event.key === Qt.Key_Space || event.key === Qt.Key_K) {
+        if (event.key === Qt.Key_Space || (typed && event.key === Qt.Key_K)) {
             if (!event.isAutoRepeat)
                 Ui.togglePlayback()
-        } else if (event.key === Qt.Key_J) {
+        } else if (typed && event.key === Qt.Key_J) {
             player.seekBy(-5)
-        } else if (event.key === Qt.Key_L) {
+        } else if (typed && event.key === Qt.Key_L) {
             player.seekBy(5)
         } else {
             return false
