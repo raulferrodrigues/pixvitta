@@ -4,9 +4,10 @@
 
 The Linux and macOS apps in `native/` view local folders and web sources (see
 `native/README.md`). Downloads work on Linux only so far. The Linux .deb is
-built by hand so far. The Electron app keeps shipping while this is worked
-out. `pixvitta-rs` (Rust, Slint, libmpv) was an earlier throwaway experiment;
-its libmpv and image decoding code is a starting point, not the architecture.
+built in CI but not published. The Electron app keeps shipping while this is
+worked out. `pixvitta-rs` (Rust, Slint, libmpv) was an earlier throwaway
+experiment; its libmpv and image decoding code is a starting point, not the
+architecture.
 
 ## Goal
 

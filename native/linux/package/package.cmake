@@ -48,6 +48,35 @@ foreach(script postinst postrm)
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endforeach()
 
+set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${PIXVITTA_PACKAGE_DIR}/postinst;${PIXVITTA_PACKAGE_DIR}/postrm")
+
+# The APT repository the package adds, which the system then updates it from.
+# Until there is a key to sign it with, the package adds none. A stable release
+# on GitHub is a repository of its own, and "latest" is the newest of them;
+# the nightly ones share one.
+set(PIXVITTA_APT_KEY "${CMAKE_CURRENT_LIST_DIR}/repository-key.asc" CACHE FILEPATH
+    "The public key the APT repository is signed with.")
+set(PIXVITTA_APT_URL "https://github.com/raulferrodrigues/pixvitta/releases/" CACHE STRING
+    "Where the releases are that make the APT repository.")
+if(PIXVITTA_FLAVOR STREQUAL "stable")
+    set(PIXVITTA_APT_SUITE "latest/download/")
+else()
+    set(PIXVITTA_APT_SUITE "download/nightly-apt/")
+endif()
+if(EXISTS "${PIXVITTA_APT_KEY}")
+    configure_file("${CMAKE_CURRENT_LIST_DIR}/pixvitta.sources.in" "${PIXVITTA_PACKAGE_DIR}/${PIXVITTA_ID}.sources" @ONLY)
+    install(FILES "${PIXVITTA_PACKAGE_DIR}/${PIXVITTA_ID}.sources" DESTINATION /etc/apt/sources.list.d)
+    install(FILES "${PIXVITTA_APT_KEY}" DESTINATION /etc/apt/keyrings RENAME "${PIXVITTA_ID}.asc")
+    # So that an update keeps what the user changes in them, or that they are
+    # gone. Both, as removing the package leaves these, and a repository
+    # without its key makes the system complain.
+    file(WRITE "${PIXVITTA_PACKAGE_DIR}/conffiles"
+        "/etc/apt/sources.list.d/${PIXVITTA_ID}.sources\n/etc/apt/keyrings/${PIXVITTA_ID}.asc\n")
+    list(APPEND CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${PIXVITTA_PACKAGE_DIR}/conffiles")
+else()
+    message(STATUS "The package adds no APT repository: there is no ${PIXVITTA_APT_KEY}.")
+endif()
+
 string(REPLACE " " "-" PIXVITTA_FILE_NAME "${PIXVITTA_PRODUCT_NAME}")
 set(CPACK_GENERATOR DEB)
 set(CPACK_STRIP_FILES ON)
@@ -63,7 +92,6 @@ set(CPACK_DEBIAN_PACKAGE_NAME "${PIXVITTA_ID}")
 string(REPLACE "-" "~" CPACK_DEBIAN_PACKAGE_VERSION "${PIXVITTA_VERSION}")
 set(CPACK_DEBIAN_PACKAGE_SECTION graphics)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${PIXVITTA_PACKAGE_DIR}/postinst;${PIXVITTA_PACKAGE_DIR}/postrm")
 execute_process(COMMAND dpkg --print-architecture
     OUTPUT_VARIABLE CPACK_DEBIAN_PACKAGE_ARCHITECTURE OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(CPACK_PACKAGE_FILE_NAME "${PIXVITTA_FILE_NAME}-${PIXVITTA_VERSION}-${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
