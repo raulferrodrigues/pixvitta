@@ -37,11 +37,47 @@ QtObject {
                     required property int index
 
                     text: modelData.title
-                    checked: index === 0
+                    checked: modelData.open
                     onTriggered: Viewer.openRecent(index)
                 }
                 onObjectAdded: (index, object) => recentMenu.insertItem(index + 1, object)
                 onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+            }
+        }
+    }
+
+    component Sources: IconButton {
+        id: sources
+
+        readonly property int count: Viewer.sources.length
+        readonly property string verb: Ui.sourcesVisible ? qsTr("Hide sources") : qsTr("Show sources")
+        readonly property string counted: count > 1 ? qsTr("%1 (%2)").arg(verb).arg(count) : verb
+
+        glyph: Icons.layers
+        checked: Ui.sourcesVisible
+        text: Viewer.failedSources > 0 ? qsTr("%1, %2 failed").arg(counted).arg(Viewer.failedSources) : counted
+        onClicked: Ui.sourcesVisible = !Ui.sourcesVisible
+
+        Rectangle {
+            anchors {
+                right: parent.right
+                bottom: parent.bottom
+                margins: -4
+            }
+            visible: sources.count > 1
+            width: Math.max(15, number.implicitWidth + 8)
+            height: 15
+            radius: 7.5
+            color: Viewer.failedSources > 0 ? Theme.alert : Theme.accent
+            border.color: Theme.popup
+
+            Text {
+                id: number
+                anchors.centerIn: parent
+                text: sources.count
+                color: "#0c0e0f"
+                font.pixelSize: 10
+                font.weight: Font.Bold
             }
         }
     }
@@ -58,7 +94,7 @@ QtObject {
         readonly property string order: Options.fileOrders.find(
             (option) => option.value === Viewer.settings.fileOrder).text
 
-        visible: !Viewer.web
+        visible: Viewer.canSort
         glyph: Icons.fileOrder
         text: Viewer.settings.reverseFileOrder ? qsTr("File order: %1, reversed").arg(order)
             : qsTr("File order: %1").arg(order)
@@ -172,7 +208,7 @@ QtObject {
 
         property bool showText: true
 
-        visible: Viewer.web
+        visible: Viewer.origin !== ""
         implicitWidth: contentItem.implicitWidth + 14
         implicitHeight: 22
         focusPolicy: Qt.TabFocus

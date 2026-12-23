@@ -21,6 +21,8 @@ QVariant MediaList::data(const QModelIndex &index, int role) const
         return mediaId(m_collection, index.row());
     case NameRole:
         return itemName(m_collection, index.row());
+    case SourceRole:
+        return sourceTitle(m_collection, index.row());
     case IsVideoRole:
         return pv_collection_listed_kind(m_collection.get(), size_t(index.row())) == PV_MEDIA_VIDEO;
     }
@@ -29,5 +31,5 @@ QVariant MediaList::data(const QModelIndex &index, int role) const
 
 QHash<int, QByteArray> MediaList::roleNames() const
 {
-    return {{MediaIdRole, "mediaId"}, {NameRole, "name"}, {IsVideoRole, "isVideo"}};
+    return {{MediaIdRole, "mediaId"}, {NameRole, "name"}, {SourceRole, "source"}, {IsVideoRole, "isVideo"}};
 }

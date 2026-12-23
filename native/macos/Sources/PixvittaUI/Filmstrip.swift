@@ -184,8 +184,8 @@ private final class StripItem: NSCollectionViewItem {
         badge.isHidden = !isVideo
         placeholder.isHidden = true
         placeholder.image = NSImage(systemSymbolName: isVideo ? "film" : "photo", accessibilityDescription: nil)
-        view.toolTip = file.name
-        view.setAccessibilityLabel(file.name)
+        view.toolTip = file.longName
+        view.setAccessibilityLabel(file.longName)
         setPicture(nil)
         fetch = Fetch(file, PV_PART_THUMBNAIL) { [weak self] in self?.read(file, from: thumbnailer) }
         read(file, from: thumbnailer)

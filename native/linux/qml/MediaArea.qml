@@ -66,7 +66,7 @@ Item {
         anchors.fill: parent
         visible: !area.continuous && !area.failed
         // LoadingOverlay does it for a video from the web.
-        source: area.continuous || (Viewer.web && Viewer.currentIsVideo) ? "" : Viewer.currentId
+        source: area.continuous || (!Viewer.currentIsLocal && Viewer.currentIsVideo) ? "" : Viewer.currentId
         video: Viewer.currentIsVideo
         thumbnailOnly: Viewer.currentIsVideo
         neighbours: area.continuous ? [] : Viewer.neighbours
@@ -106,7 +106,7 @@ Item {
         anchors.fill: parent
         mediaId: Viewer.currentId
         isVideo: Viewer.currentIsVideo
-        running: Viewer.web && !area.continuous
+        running: !Viewer.currentIsLocal && !area.continuous
             && (Viewer.currentIsVideo ? !player.failed && player.videoSize.width <= 0
                                       : image.status === ImageItem.Loading)
     }
@@ -123,7 +123,7 @@ Item {
 
     Spinner {
         anchors.centerIn: parent
-        running: !Viewer.web && !area.continuous && !Viewer.currentIsVideo && image.status === ImageItem.Loading
+        running: Viewer.currentIsLocal && !area.continuous && !Viewer.currentIsVideo && image.status === ImageItem.Loading
     }
 
     MediaError {

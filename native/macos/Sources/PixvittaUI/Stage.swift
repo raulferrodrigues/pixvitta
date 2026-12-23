@@ -138,7 +138,7 @@ final class Stage: NSView {
             flashName()
         }
         updateWaiting()
-        _ = (viewer.loading, viewer.error)
+        _ = (viewer.loading, viewer.error, viewer.notice, viewer.sourcesVisible)
         needsLayout = true
         updateOverlays()
     }
@@ -172,7 +172,7 @@ final class Stage: NSView {
             flash.setShown(false)
             return
         }
-        flashed.name = file.name
+        flashed.name = file.longName
         flash.setShown(true)
         flashTimer = .scheduledTimer(withTimeInterval: 1.4, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.flash.setShown(false) }
@@ -220,12 +220,13 @@ final class Stage: NSView {
         tray.setShown(trayShown && (!hides || near(convertToWindow(tray.frame), within: 40)))
         videoBar.setShown(videoBarShown)
         player.positionShown = videoBarShown
-        notice.setShown(viewer.error != nil)
+        // The panel says it itself.
+        notice.setShown((viewer.error ?? viewer.notice) != nil && !(viewer.sourcesVisible && opened))
         shade.setShown(hasFiles && mediaArea.minY == 0 && toolbarShown)
         onToolbarShown?(toolbarShown)
 
         // One from the web shows as loading by itself.
-        let decoding = hasFiles && viewer.collection?.isFromWeb == false && !continuous && !viewer.currentIsVideo
+        let decoding = hasFiles && viewer.current?.isFromWeb == false && !continuous && !viewer.currentIsVideo
             && picture.status == .loading
         setBusy(viewer.loading && !opened || decoding)
     }
@@ -491,7 +492,7 @@ final class Stage: NSView {
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard let url = droppedFile(sender) else { return false }
-        viewer.open(url)
+        viewer.openChosen(url)
         return true
     }
 

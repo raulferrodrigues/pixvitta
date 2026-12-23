@@ -1,13 +1,20 @@
 import QtQuick
 import Pixvitta
 
-// What went wrong last, until it is dismissed or a while has passed.
+// What went wrong last, or something else to say, until it is dismissed or a
+// while has passed.
 Rectangle {
     id: notice
 
     property bool wanted: true
+    readonly property bool failed: Viewer.error !== ""
 
-    visible: wanted && Viewer.error !== ""
+    function dismiss() {
+        Viewer.dismissError()
+        Viewer.dismissNotice()
+    }
+
+    visible: wanted && (failed || Viewer.notice !== "")
     width: Math.min(row.implicitWidth, parent.width - 32)
     height: Math.max(44, label.height + 20)
     radius: 10
@@ -18,9 +25,9 @@ Rectangle {
     MouseArea { anchors.fill: parent }
 
     Timer {
-        interval: 8000
+        interval: notice.failed ? 8000 : 4000
         running: notice.visible
-        onTriggered: Viewer.dismissError()
+        onTriggered: notice.dismiss()
     }
 
     Item {
@@ -31,9 +38,9 @@ Rectangle {
         Icon {
             x: 14
             anchors.verticalCenter: parent.verticalCenter
-            glyph: Icons.alert
+            glyph: notice.failed ? Icons.alert : Icons.info
             size: 18
-            color: Theme.alert
+            color: notice.failed ? Theme.alert : Theme.accent
         }
         Text {
             id: label
@@ -44,7 +51,7 @@ Rectangle {
                 rightMargin: 8
                 verticalCenter: parent.verticalCenter
             }
-            text: Viewer.error
+            text: notice.failed ? Viewer.error : Viewer.notice
             textFormat: Text.PlainText
             color: Theme.text
             font.pixelSize: 14
@@ -75,7 +82,7 @@ Rectangle {
             glyph: Icons.close
             iconSize: 15
             text: qsTr("Dismiss")
-            onClicked: Viewer.dismissError()
+            onClicked: notice.dismiss()
         }
     }
 }

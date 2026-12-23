@@ -13,7 +13,7 @@ class MediaList : public QAbstractListModel
     QML_UNCREATABLE("Use Viewer.files")
 
 public:
-    enum Role { MediaIdRole = Qt::UserRole + 1, NameRole, IsVideoRole };
+    enum Role { MediaIdRole = Qt::UserRole + 1, NameRole, SourceRole, IsVideoRole };
 
     using QAbstractListModel::QAbstractListModel;
 

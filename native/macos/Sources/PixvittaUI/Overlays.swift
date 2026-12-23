@@ -150,7 +150,7 @@ struct FilenameFlash: View {
     }
 }
 
-/// Why the last thing asked for didn't work.
+/// Why the last thing asked for didn't work, or something else to say.
 struct ErrorNotice: View {
     let viewer: Viewer
     /// Stays while the notice fades away.
@@ -158,8 +158,8 @@ struct ErrorNotice: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-            Text(viewer.error ?? last.wrappedValue).lineLimit(2)
+            if viewer.notice == nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
+            Text(viewer.error ?? viewer.notice ?? last.wrappedValue).lineLimit(2)
             if viewer.signInNeeded { SignInButton().buttonStyle(.glass).controlSize(.small) }
             Button {
                 viewer.dismissError()
@@ -177,8 +177,8 @@ struct ErrorNotice: View {
         .padding(.vertical, 9)
         .glassEffect(.overMedia, in: .capsule)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .onChange(of: viewer.error, initial: true) { _, error in
-            if let error { last.wrappedValue = error }
+        .onChange(of: viewer.error ?? viewer.notice, initial: true) { _, text in
+            if let text { last.wrappedValue = text }
         }
     }
 }

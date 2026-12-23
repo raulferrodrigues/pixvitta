@@ -36,6 +36,16 @@ inline QString itemName(const CollectionHandle &collection, int index)
     return index < 0 ? QString() : QString::fromUtf8(pv_collection_name(collection.get(), size_t(index)));
 }
 
+// What the source of an item is called, if there are several.
+inline QString sourceTitle(const CollectionHandle &collection, int index)
+{
+    pv_source source;
+    if (index < 0 || pv_collection_source_count(collection.get()) < 2
+        || pv_collection_source(collection.get(), pv_collection_source_of(collection.get(), size_t(index)), &source) != PV_OK)
+        return QString();
+    return QString::fromUtf8(source.title);
+}
+
 // The path of the item with an ID. Empty if there is none, or it isn't in a
 // folder.
 inline QByteArray mediaPath(const CollectionHandle &collection, const QString &id)

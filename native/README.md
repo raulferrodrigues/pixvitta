@@ -4,15 +4,15 @@ The native rewrite described in [`docs/native-app-plan.md`](../docs/native-app-p
 The Linux and macOS apps view local folders, 4chan threads, and E-Hentai,
 ExHentai and nhentai galleries, with what the Electron app's interface has for them: the
 start screen with recent sources, the classic and immersive layouts, the
-filmstrip, continuous scroll, file orders, video controls and settings. They
-have no mixes or downloads yet. What is known to be missing or wrong
-is listed in [`future-work.md`](future-work.md).
+filmstrip, continuous scroll, file orders, video controls and settings. Several
+of these can be open together as a mix. There are no downloads yet. What is known
+to be missing or wrong is listed in [`future-work.md`](future-work.md).
 
 - `core/`: the Rust core, built as a static library with a plain C API
   ([`core/include/pixvitta.h`](core/include/pixvitta.h)). It lists folders
   and puts their files in order, decodes images to sRGB RGBA, makes and
   caches thumbnails, owns the libmpv player, and keeps the library: the
-  recent folders, the settings, and the view each folder remembers. It also
+  recent sources and mixes, the settings, and the view each folder remembers. It also
   does the view calculations both UIs share: how an image fits the view, how
   it zooms and pans, and where each file sits in continuous scroll. A
   folder lists a file with an image or video extension as that kind without

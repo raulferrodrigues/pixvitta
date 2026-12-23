@@ -59,8 +59,8 @@ Viewer::Viewer(const QString &configDirectory, const QString &thumbnailDirectory
         m_saveTimer.start();
         if (!(listing() == m_listing)) {
             m_listing = listing();
-            if (!web())
-                refresh();
+            if (canSort())
+                reload(true);
         }
     });
     pv_library_set_wakeup_callback(
@@ -116,6 +116,35 @@ bool Viewer::currentIsVideo() const
     return pv_collection_kind(m_collection.get(), size_t(m_index)) == PV_MEDIA_VIDEO;
 }
 
+QVariantList Viewer::sources() const
+{
+    QVariantList sources;
+    pv_source source;
+    for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index) {
+        const bool failed = source.error != PV_OK;
+        sources.append(QVariantMap{
+            {QStringLiteral("title"), QString::fromUtf8(source.title)},
+            {QStringLiteral("web"), source.web},
+            {QStringLiteral("origin"), QString::fromUtf8(source.origin)},
+            {QStringLiteral("count"), int(source.count)},
+            {QStringLiteral("problem"), !failed                            ? QString()
+                                        : source.web                       ? webProblem(source.error)
+                                        : source.error == PV_ERROR_NOT_FOUND ? tr("This folder no longer exists.")
+                                                                           : tr("This folder could not be opened.")},
+            {QStringLiteral("needsSignIn"), source.error == PV_ERROR_SIGN_IN_REQUIRED}});
+    }
+    return sources;
+}
+
+int Viewer::failedSources() const
+{
+    int failed = 0;
+    pv_source source;
+    for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index)
+        failed += source.error != PV_OK;
+    return failed;
+}
+
 QStringList Viewer::neighbours() const
 {
     QStringList ids;
@@ -157,58 +186,99 @@ void Viewer::setIndex(int index)
 
 QVariantList Viewer::recents() const
 {
+    QList<QByteArray> open;
+    pv_source source;
+    for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index)
+        open.append(source.location);
+    const uint64_t openMix = pv_collection_mix(m_collection.get());
+
     QVariantList recents;
     pv_recent recent;
     for (size_t index = 0; pv_library_recent(m_library, index, &recent) == PV_OK; ++index) {
-        recents.append(QVariantMap{{QStringLiteral("title"), QString::fromUtf8(recent.title)},
-                                   {QStringLiteral("location"), QFile::decodeName(recent.location)},
-                                   {QStringLiteral("web"), recent.web}});
+        const QString location = QFile::decodeName(recent.location);
+        const int count = int(recent.source_count);
+        recents.append(QVariantMap{
+            {QStringLiteral("title"), QString::fromUtf8(recent.title)},
+            {QStringLiteral("detail"), recent.mix == 0 ? location
+                                                       : tr("%1 sources").arg(count) + QStringLiteral(" · ")
+                                                             + QString::fromUtf8(recent.sources)},
+            {QStringLiteral("location"), location},
+            {QStringLiteral("web"), recent.web},
+            {QStringLiteral("mix"), recent.mix == 0 ? QString() : QString::number(qulonglong(recent.mix), 16)},
+            {QStringLiteral("count"), count},
+            {QStringLiteral("pinned"), recent.pinned},
+            {QStringLiteral("open"), recent.mix == 0 ? open.contains(recent.location) : recent.mix == openMix}});
     }
     return recents;
 }
 
 QUrl Viewer::folderToBrowse() const
 {
-    const char *folder = m_collection && !web() ? pv_collection_location(m_collection.get()) : nullptr;
+    QByteArray folder;
+    pv_source source;
+    for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index)
+        folder = source.web ? folder : QByteArray(source.location);
     pv_recent recent;
-    for (size_t index = 0; !folder && pv_library_recent(m_library, index, &recent) == PV_OK; ++index)
-        folder = recent.web ? nullptr : recent.location;
-    const QString parent = folder ? QFileInfo(QFile::decodeName(folder)).path() : QString();
+    for (size_t index = 0; folder.isEmpty() && pv_library_recent(m_library, index, &recent) == PV_OK; ++index)
+        folder = recent.web ? QByteArray() : QByteArray(recent.location);
+    const QString parent = folder.isEmpty() ? QString() : QFileInfo(QFile::decodeName(folder)).path();
     return QUrl::fromLocalFile(QFileInfo::exists(parent) ? parent : QDir::homePath());
-}
-
-void Viewer::openRecent(int index)
-{
-    pv_recent recent;
-    if (index >= 0 && pv_library_recent(m_library, size_t(index), &recent) == PV_OK)
-        open(recent.location);
 }
 
 void Viewer::forgetRecent(int index)
 {
     pv_library_forget_recent(m_library, size_t(index));
+    recentsEdited();
+}
+
+void Viewer::pinMix(const QString &mix, bool pinned)
+{
+    pv_library_pin_mix(m_library, mix.toULongLong(nullptr, 16), pinned);
+    recentsEdited();
+}
+
+void Viewer::renameMix(const QString &mix, const QString &name)
+{
+    pv_library_rename_mix(m_library, mix.toULongLong(nullptr, 16), name.toUtf8().constData());
+    recentsEdited();
+}
+
+void Viewer::recentsEdited()
+{
     m_saveTimer.start();
     emit recentsChanged();
 }
 
+Viewer::Request Viewer::requestFor(const QByteArray &location)
+{
+    Request request;
+    request.web = isAddress(QString::fromUtf8(location));
+    request.name = request.web ? QString::fromUtf8(location) : fileName(location.constData());
+    return request;
+}
+
 // Runs `load` on a worker thread and shows the collection it gives, unless
-// another load has started by then. `location` is what is being opened.
-template<typename Load>
-void Viewer::load(const QByteArray &location, Load load)
+// another load has started by then.
+void Viewer::load(const Request &request, const Load &load)
 {
     const int id = ++m_loads;
-    m_opening = location;
+    m_opening.clear();
     setLoading(true);
-    m_pool.start([this, id, location, load] {
+    if (!request.quiet)
+        setNotice(QString());
+    m_pool.start([this, id, request, load] {
         pv_collection *result = nullptr;
         const int status = load(&result);
         const CollectionHandle collection = status == PV_OK ? holdCollection(result) : nullptr;
         // The destructor waits for the pool, so the viewer is still here.
         QMetaObject::invokeMethod(
             this,
-            [this, id, location, status, collection] {
-                if (id == m_loads)
-                    loaded(collection, status, location);
+            [this, id, request, load, status, collection] {
+                if (id != m_loads)
+                    return;
+                loaded(request, load, status, collection);
+                if (std::exchange(m_listAgain, false) && canSort())
+                    reload(true);
             },
             Qt::QueuedConnection);
     });
@@ -219,23 +289,123 @@ void Viewer::open(const QByteArray &location)
     // Asked for twice in a row, such as with a double click, it loads once.
     if (location.isEmpty() || (m_loading && location == m_opening))
         return;
-    load(location, [library = m_library, location](pv_collection **out) {
+    load(requestFor(location), [library = m_library, location](pv_collection **out) {
         return pv_library_load(library, location.constData(), out);
     });
+    m_opening = location;
+}
+
+void Viewer::openMix(uint64_t mix, const QString &title)
+{
+    const QByteArray opening = "mix " + QByteArray::number(qulonglong(mix));
+    if (m_loading && opening == m_opening)
+        return;
+    Request request;
+    request.name = title;
+    request.mix = true;
+    load(request, [library = m_library, mix](pv_collection **out) { return pv_library_load_mix(library, mix, out); });
+    m_opening = opening;
+}
+
+void Viewer::replacing(std::function<void()> open)
+{
+    const size_t count = pv_collection_source_count(m_collection.get());
+    if (count < 2)
+        return open();
+    const uint64_t mix = pv_collection_mix(m_collection.get());
+    bool saved = false;
+    pv_recent recent;
+    for (size_t index = 0; pv_library_recent(m_library, index, &recent) == PV_OK; ++index)
+        saved = saved || recent.mix == mix;
+    m_replacement = std::move(open);
+    emit replaceWanted(title(), int(count), saved);
+}
+
+void Viewer::replace()
+{
+    if (const auto open = std::exchange(m_replacement, nullptr))
+        open();
 }
 
 void Viewer::openAddress(const QString &address)
 {
     const QString trimmed = address.trimmed();
     if (isAddress(trimmed))
-        open(trimmed.toUtf8());
+        replacing([this, trimmed] { open(trimmed.toUtf8()); });
     else if (!trimmed.isEmpty())
-        setError(webError(PV_ERROR_INVALID_LOCATION));
+        setError(webProblem(PV_ERROR_INVALID_LOCATION));
+}
+
+void Viewer::openUrl(const QUrl &url)
+{
+    replacing([this, url] { open(QFile::encodeName(url.toLocalFile())); });
+}
+
+void Viewer::openRecent(int index)
+{
+    pv_recent recent;
+    if (index < 0 || pv_library_recent(m_library, size_t(index), &recent) != PV_OK)
+        return;
+    if (recent.mix != 0)
+        replacing([this, mix = recent.mix, title = QString::fromUtf8(recent.title)] { openMix(mix, title); });
+    else
+        replacing([this, location = QByteArray(recent.location)] { open(location); });
+}
+
+void Viewer::add(const QByteArray &location)
+{
+    // One at a time, as it adds to what is open now.
+    if (location.isEmpty() || (m_loading && m_collection))
+        return;
+    Request request = requestFor(location);
+    request.adds = true;
+    request.again = opened();
+    load(request, [library = m_library, collection = m_collection, index = m_index, location](pv_collection **out) {
+        return collection ? pv_library_add(library, collection.get(), size_t(index), location.constData(), out)
+                          : pv_library_load(library, location.constData(), out);
+    });
+}
+
+void Viewer::addLocation(const QString &location)
+{
+    const QString trimmed = location.trimmed();
+    if (isAddress(trimmed))
+        add(trimmed.toUtf8());
+    else if (QDir::isAbsolutePath(trimmed))
+        add(QFile::encodeName(trimmed));
+    else if (!trimmed.isEmpty())
+        setError(tr("Enter an address, or the whole path of a folder."));
+}
+
+void Viewer::addUrl(const QUrl &url)
+{
+    add(QFile::encodeName(url.toLocalFile()));
+}
+
+void Viewer::addRecent(int index)
+{
+    pv_recent recent;
+    if (index >= 0 && pv_library_recent(m_library, size_t(index), &recent) == PV_OK && recent.mix == 0)
+        add(recent.location);
+}
+
+void Viewer::removeSource(int source)
+{
+    if (m_loading)
+        return;
+    if (pv_collection *rest = pv_collection_without(m_collection.get(), size_t(source), size_t(m_index))) {
+        const CollectionHandle collection = holdCollection(rest);
+        // What was said, and what signing in would try again, was about the
+        // collection as it was.
+        setError(QString());
+        setNotice(QString());
+        show(collection, int(pv_collection_selected(rest)));
+    }
 }
 
 void Viewer::openOrigin() const
 {
-    if (web())
+    if (pv_collection_origin(m_collection.get()))
         QDesktopServices::openUrl(QUrl(QString::fromUtf8(pv_collection_location(m_collection.get()))));
 }
 
@@ -256,10 +426,14 @@ bool Viewer::signIn(const QString &memberId, const QString &passHash)
 void Viewer::signedInNow()
 {
     emit signedInChanged();
-    if (m_signInNeeded && m_refused.isEmpty())
+    bool sourceNeedsIt = false;
+    pv_source source;
+    for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index)
+        sourceNeedsIt = sourceNeedsIt || source.error == PV_ERROR_SIGN_IN_REQUIRED;
+    if (m_signInNeeded)
+        m_refused();
+    else if (sourceNeedsIt)
         refresh();
-    else if (m_signInNeeded)
-        open(m_refused);
     dismissError();
 }
 
@@ -324,17 +498,38 @@ void Viewer::signOut()
     emit signedInChanged();
 }
 
-void Viewer::refresh()
+void Viewer::reload(bool onlyFolders)
 {
     // One request after another would go out while Ctrl+R is held.
-    if (!m_collection || (m_loading && web()))
+    // A new order of the files waits for what is loading.
+    if (m_loading)
+        m_listAgain = m_listAgain || onlyFolders;
+    if (m_loading || !m_collection)
         return;
-    load(QByteArray(), [library = m_library, collection = m_collection, index = m_index](pv_collection **out) {
-        return pv_library_reload(library, collection.get(), size_t(index), false, out);
+    Request request;
+    request.name = title();
+    request.web = pv_collection_origin(m_collection.get()) != nullptr;
+    request.mix = pv_collection_source_count(m_collection.get()) > 1;
+    request.again = true;
+    request.quiet = onlyFolders;
+    load(request, [library = m_library, collection = m_collection, index = m_index, onlyFolders](pv_collection **out) {
+        return pv_library_reload(library, collection.get(), size_t(index), onlyFolders, out);
     });
 }
 
-QString Viewer::webError(int status)
+QString Viewer::problem(const Request &request, int status)
+{
+    if (request.web || status == PV_ERROR_SIGN_IN_REQUIRED)
+        return webProblem(status);
+    if (request.mix)
+        return status == PV_ERROR_NO_MEDIA ? tr("No source of “%1” has any images or videos.").arg(request.name)
+                                           : tr("No source of “%1” could be opened.").arg(request.name);
+    return status == PV_ERROR_NOT_FOUND ? tr("“%1” no longer exists.").arg(request.name)
+        : status == PV_ERROR_UNSUPPORTED ? tr("“%1” is not an image or a video Pixvitta can open.").arg(request.name)
+                                         : tr("“%1” could not be opened.").arg(request.name);
+}
+
+QString Viewer::webProblem(int status)
 {
     switch (status) {
     case PV_ERROR_INVALID_LOCATION: return tr("Enter a complete supported address.");
@@ -349,38 +544,44 @@ QString Viewer::webError(int status)
     }
 }
 
-// `location` is empty after a refresh.
-void Viewer::loaded(const CollectionHandle &collection, int status, const QByteArray &location)
+void Viewer::loaded(const Request &request, const Load &load, int status, const CollectionHandle &collection)
 {
     setLoading(false);
-    if (!collection && (location.isEmpty() ? web() : isAddress(QString::fromUtf8(location)))) {
-        // After a halt, the rate limit's own message says it all.
-        if (status == PV_ERROR_HALTED)
-            return;
-        m_refused = location;
-        setError(webError(status), status == PV_ERROR_SIGN_IN_REQUIRED);
+    if (status == PV_ERROR_ALREADY_THERE) {
+        setError(QString());
+        setNotice(tr("That source is already in the mix."));
+        emit addFinished(true);
         return;
     }
     if (!collection) {
-        const QString name = location.isEmpty() ? title() : fileName(location.constData());
-        setError(status == PV_ERROR_NOT_FOUND ? tr("“%1” no longer exists.").arg(name)
-                 : status == PV_ERROR_UNSUPPORTED
-                     ? tr("“%1” is not an image or a video Pixvitta can open.").arg(name)
-                     : tr("“%1” could not be opened.").arg(name));
+        // After a halt, the rate limit's own message says it all.
+        if (status != PV_ERROR_HALTED) {
+            m_refused = [this, request, load] { this->load(request, load); };
+            setError(problem(request, status), status == PV_ERROR_SIGN_IN_REQUIRED);
+        }
+        if (request.adds)
+            emit addFinished(false);
         return;
     }
-    // A refresh keeps up with moves made while it ran.
-    const int kept = location.isEmpty() ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
-    m_index = kept >= 0 ? kept : int(pv_collection_selected(collection.get()));
-    // Before the old one goes, so a request that both want goes on.
-    pv_collection_select(collection.get(), size_t(m_index));
+    // Keeps up with moves made while it ran.
+    const int kept = request.again ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
+    show(collection, kept >= 0 ? kept : int(pv_collection_selected(collection.get())));
+    if (!request.quiet)
+        setError(QString());
+    if (request.adds)
+        emit addFinished(true);
+}
+
+void Viewer::show(const CollectionHandle &collection, int index)
+{
+    m_index = index;
+    pv_collection_replace(collection.get(), m_collection.get(), size_t(index));
     m_collection = collection;
     pv_library_show(m_library, collection.get());
     m_files.setCollection(collection);
     m_settings->reload();
     m_listing = listing();
     m_saveTimer.start();
-    setError(QString());
     emit collectionChanged();
     emit currentChanged();
     emit recentsChanged();
@@ -391,8 +592,8 @@ void Viewer::askToSignIn()
     // It may have been asked already, for something else to open.
     if (m_signInNeeded)
         return;
-    m_refused.clear();
-    setError(webError(PV_ERROR_SIGN_IN_REQUIRED), true);
+    m_refused = [this] { refresh(); };
+    setError(webProblem(PV_ERROR_SIGN_IN_REQUIRED), true);
 }
 
 void Viewer::setLoading(bool loading)
@@ -410,6 +611,14 @@ void Viewer::setError(const QString &error, bool signInNeeded)
     m_error = error;
     m_signInNeeded = signInNeeded;
     emit errorChanged();
+}
+
+void Viewer::setNotice(const QString &notice)
+{
+    if (notice == m_notice)
+        return;
+    m_notice = notice;
+    emit noticeChanged();
 }
 
 QRectF Viewer::fit(const QSizeF &size, qreal width, qreal height) const

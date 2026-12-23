@@ -8,6 +8,7 @@ T.TextField {
     id: field
 
     property string glyph
+    property real glyphSize: 16
 
     implicitHeight: 44
     leftPadding: glyph !== "" ? 36 : 12
@@ -34,7 +35,7 @@ T.TextField {
         anchors.verticalCenter: parent.verticalCenter
         visible: field.glyph !== ""
         glyph: field.glyph
-        size: 16
+        size: field.glyphSize
         color: Theme.recentPath
     }
     Text {

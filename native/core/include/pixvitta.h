@@ -284,6 +284,7 @@ typedef struct pv_source {
     const char *title;    /* in UTF-8 */
     const char *location; /* a folder's path, or an address */
     bool web;             /* it is an address */
+    const char *origin;   /* as pv_collection_origin. NULL until it has loaded once */
     size_t count;         /* of its items */
     int error;            /* why it couldn't be loaded the last time, or PV_OK */
 } pv_source;

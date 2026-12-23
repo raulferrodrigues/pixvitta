@@ -114,6 +114,7 @@ qt_add_qml_module(pixvitta
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     QML_FILES
+        qml/AddSourceField.qml
         qml/ClassicLayout.qml
         qml/ContinuousView.qml
         qml/ControlButtons.qml
@@ -121,6 +122,7 @@ qt_add_qml_module(pixvitta
         qml/ErrorNotice.qml
         qml/FilenameFlash.qml
         qml/Filmstrip.qml
+        qml/FocusMemory.qml
         qml/FocusRing.qml
         qml/Icon.qml
         qml/IconButton.qml
@@ -135,9 +137,13 @@ qt_add_qml_module(pixvitta
         qml/MenuItem.qml
         qml/MenuLabel.qml
         qml/MenuSeparator.qml
+        qml/MixMenu.qml
+        qml/MixName.qml
+        qml/MixNameField.qml
         qml/Options.qml
         qml/PrimaryButton.qml
         qml/RateLimitDialog.qml
+        qml/ReplaceDialog.qml
         qml/RevealZone.qml
         qml/ScrollArea.qml
         qml/ScrollBar.qml
@@ -146,6 +152,7 @@ qt_add_qml_module(pixvitta
         qml/ShortcutsList.qml
         qml/SignInDialog.qml
         qml/Slider.qml
+        qml/SourcesPanel.qml
         qml/Spinner.qml
         qml/StartScreen.qml
         qml/Switch.qml

@@ -15,6 +15,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
+#include <functional>
 
 class QJSEngine;
 class QQmlEngine;
@@ -34,16 +35,24 @@ class Viewer : public QObject
     Q_PROPERTY(bool opened READ opened NOTIFY collectionChanged)
     // What the open collection is called.
     Q_PROPERTY(QString title READ title NOTIFY collectionChanged)
-    // It is from the web: its files take a while, and can't be sorted.
-    Q_PROPERTY(bool web READ web NOTIFY collectionChanged)
-    // The site it is from and how much is there. Empty for a folder.
+    // It has files from a folder, which are in the order the settings say.
+    Q_PROPERTY(bool canSort READ canSort NOTIFY collectionChanged)
+    // The site it is from and how much is there. Empty for a folder and a mix.
     Q_PROPERTY(QString origin READ origin NOTIFY collectionChanged)
     Q_PROPERTY(int count READ count NOTIFY collectionChanged)
+    // What it is made of, more than one source for a mix. Each has a `title`,
+    // its `count` of items, whether it is from the `web`, its `origin` as for a
+    // whole collection, and the `problem` it had the last time it was loaded.
+    // That was having no account if it `needsSignIn`.
+    Q_PROPERTY(QVariantList sources READ sources NOTIFY collectionChanged)
+    Q_PROPERTY(int failedSources READ failedSources NOTIFY collectionChanged)
     // A collection is being loaded.
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     // Why the last thing asked for didn't work. Empty once dismissed or the
     // next one works.
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    // Something to say that isn't an error. Goes away as that does.
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     // The error is that the source needs an account. Signing in opens it.
     Q_PROPERTY(bool signInNeeded READ signInNeeded NOTIFY errorChanged)
     // There is an account for ExHentai.
@@ -59,10 +68,16 @@ class Viewer : public QObject
     Q_PROPERTY(QString currentId READ currentId NOTIFY currentChanged)
     Q_PROPERTY(QString currentName READ currentName NOTIFY currentChanged)
     Q_PROPERTY(bool currentIsVideo READ currentIsVideo NOTIFY currentChanged)
+    // It is in a folder. One from the web takes a while.
+    Q_PROPERTY(bool currentIsLocal READ currentIsLocal NOTIFY currentChanged)
+    // Which source of a mix it is from. Empty if it isn't a mix.
+    Q_PROPERTY(QString currentSource READ currentSource NOTIFY currentChanged)
     // The images one step away, the next one first.
     Q_PROPERTY(QStringList neighbours READ neighbours NOTIFY currentChanged)
-    // Newest first, each with a `title`, its `location`, and whether it is from
-    // the `web`.
+    // Pinned mixes first, then the newest. Each has a `title`, a `detail` to
+    // tell it apart, whether it is `open` or part of what is, and the ID of the
+    // `mix` it is. A mix has a `count` of sources and can be `pinned`. A source
+    // has its `location`, and whether it is from the `web`.
     Q_PROPERTY(QVariantList recents READ recents NOTIFY recentsChanged)
 
 public:
@@ -81,11 +96,14 @@ public:
     std::shared_ptr<const pv_thumbnailer> thumbnailer() const { return m_thumbnailer; }
     bool opened() const { return m_collection != nullptr; }
     QString title() const;
-    bool web() const { return pv_collection_origin(m_collection.get()) != nullptr; }
+    bool canSort() const { return pv_collection_can_sort(m_collection.get()); }
     QString origin() const { return QString::fromUtf8(pv_collection_origin(m_collection.get())); }
     int count() const { return int(pv_collection_count(m_collection.get())); }
+    QVariantList sources() const;
+    int failedSources() const;
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
+    QString notice() const { return m_notice; }
     bool signInNeeded() const { return m_signInNeeded; }
     bool signedIn() const { return pv_library_signed_in(m_library); }
     QStringList browsers() const;
@@ -96,18 +114,49 @@ public:
     QString currentId() const { return mediaId(m_collection, m_index); }
     QString currentName() const { return itemName(m_collection, m_index); }
     bool currentIsVideo() const;
+    bool currentIsLocal() const { return pv_collection_path(m_collection.get(), size_t(m_index)) != nullptr; }
+    QString currentSource() const { return sourceTitle(m_collection, m_index); }
     QStringList neighbours() const;
     QVariantList recents() const;
 
     // Opens a folder, or the folder a file is in, at that file, or what is at
-    // an address.
+    // an address. For what comes from the system: it replaces a mix without
+    // asking.
     void open(const QByteArray &location);
-    // Opens what was typed or pasted as an address, and nothing else.
+
+    // These open something too. In place of a mix they ask first, with
+    // replaceWanted(), and go on with replace().
+    //
+    // What was typed or pasted as an address, and nothing else.
     Q_INVOKABLE void openAddress(const QString &address);
+    Q_INVOKABLE void openUrl(const QUrl &url);
+    Q_INVOKABLE void openRecent(int index);
+    Q_INVOKABLE void replace();
+
+    // These add a source to the open collection, or open it if there is none,
+    // and answer with addFinished().
+    //
+    // An address, or a whole path.
+    Q_INVOKABLE void addLocation(const QString &location);
+    Q_INVOKABLE void addUrl(const QUrl &url);
+    Q_INVOKABLE void addRecent(int index);
+    // Takes one of several sources out.
+    Q_INVOKABLE void removeSource(int source);
+
+    // Loads the open collection again, staying at the current item.
+    Q_INVOKABLE void refresh() { reload(false); }
+
+    // For the recent sources and mixes.
+    Q_INVOKABLE void forgetRecent(int index);
+    Q_INVOKABLE void pinMix(const QString &mix, bool pinned);
+    Q_INVOKABLE void renameMix(const QString &mix, const QString &name);
+
     // The open collection's page, in the browser.
     Q_INVOKABLE void openOrigin() const;
     // Where the account for ExHentai is, in the browser.
     Q_INVOKABLE void openForums() const;
+    // Signing in goes on with what needed it: the error, or a failed source.
+    //
     // Takes the values of two cookies of the forums. False if they can't be.
     Q_INVOKABLE bool signIn(const QString &memberId, const QString &passHash);
     // Takes them from a browser's files instead. Says how it went with
@@ -117,13 +166,8 @@ public:
     Q_INVOKABLE void cancelSignIn() { ++m_signIns; }
     Q_INVOKABLE void findBrowsers();
     Q_INVOKABLE void signOut();
-    Q_INVOKABLE void openUrl(const QUrl &url) { open(QFile::encodeName(url.toLocalFile())); }
     // Where to look for another folder: next to the open or the last one.
     Q_INVOKABLE QUrl folderToBrowse() const;
-    Q_INVOKABLE void openRecent(int index);
-    Q_INVOKABLE void forgetRecent(int index);
-    // Loads the open collection again, staying at the current item.
-    Q_INVOKABLE void refresh();
 
     Q_INVOKABLE void next() { step(1); }
     Q_INVOKABLE void previous() { step(-1); }
@@ -132,6 +176,7 @@ public:
     Q_INVOKABLE QRectF fit(const QSizeF &size, qreal width, qreal height) const;
 
     // For an item, by its media id.
+    Q_INVOKABLE bool isLocal(const QString &id) const { return !mediaPath(m_collection, id).isEmpty(); }
     Q_INVOKABLE void copyImage(const QString &id);
     // Only for an item in a folder.
     Q_INVOKABLE void showInFolder(const QString &id);
@@ -141,11 +186,18 @@ public:
     Q_INVOKABLE void dismissError() { setError(QString()); }
     // For when an item on screen can't be had without the account.
     void askToSignIn();
+    Q_INVOKABLE void dismissNotice() { setNotice(QString()); }
 
 signals:
     void collectionChanged();
     void loadingChanged();
     void errorChanged();
+    void noticeChanged();
+    // Opening something would replace a mix of `count` sources. It can be
+    // opened again if it is `saved`.
+    void replaceWanted(const QString &title, int count, bool saved);
+    // What was to be added is in the collection now, or was `there` already.
+    void addFinished(bool there);
     void rateLimitedChanged();
     void signedInChanged();
     void browsersChanged();
@@ -167,16 +219,42 @@ private:
         }
     };
 
+    // What a load is of, for when it fails.
+    struct Request
+    {
+        // What the user calls it.
+        QString name;
+        bool web = false;
+        bool mix = false;
+        // It is the open collection, changed or as it is now, so the current
+        // item stays.
+        bool again = false;
+        bool adds = false;
+        // The user didn't ask for it, so what the interface says stays.
+        bool quiet = false;
+    };
+    using Load = std::function<int(pv_collection **)>;
+
     Listing listing() const;
-    template<typename Load>
-    void load(const QByteArray &location, Load load);
-    void loaded(const CollectionHandle &collection, int status, const QByteArray &location);
-    static QString webError(int status);
+    static Request requestFor(const QByteArray &location);
+    void load(const Request &request, const Load &load);
+    void loaded(const Request &request, const Load &load, int status, const CollectionHandle &collection);
+    // Shows a collection in place of the open one, at an item.
+    void show(const CollectionHandle &collection, int index);
+    void add(const QByteArray &location);
+    void openMix(uint64_t mix, const QString &title);
+    void reload(bool onlyFolders);
+    // Does it at once, or once the user agrees that it replaces a mix.
+    void replacing(std::function<void()> open);
+    static QString problem(const Request &request, int status);
+    static QString webProblem(int status);
+    void recentsEdited();
     void imageArrived(const QString &name);
     int stepped(int by) const;
     void step(int by);
     void setLoading(bool loading);
     void setError(const QString &error, bool signInNeeded = false);
+    void setNotice(const QString &notice);
     void save();
     void signedInNow();
 
@@ -189,15 +267,21 @@ private:
     int m_index = 0;
     // Counts the collections asked for; an older one's result is dropped.
     int m_loads = 0;
-    // What the latest load opens. Empty for a refresh.
+    // What the latest load opens: a location, or "mix " and its ID. Empty for a
+    // refresh or an added source.
     QByteArray m_opening;
     // The file of an image to copy, until it arrives.
     std::shared_ptr<Fetch> m_copied;
     bool m_loading = false;
+    // The settings for the order of the files changed meanwhile.
+    bool m_listAgain = false;
     QString m_error;
     bool m_signInNeeded = false;
-    // What needs the account. Empty for the open collection.
-    QByteArray m_refused;
+    // Tries again what needs the account.
+    std::function<void()> m_refused;
+    QString m_notice;
+    // What replace() does.
+    std::function<void()> m_replacement;
     std::shared_ptr<pv_browsers> m_browsers;
     bool m_signingIn = false;
     // Counts the ways the user signed in, out, or changed their mind. A browser

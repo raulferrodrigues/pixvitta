@@ -104,7 +104,7 @@ Item {
                     anchors.fill: parent
                     mediaId: file.mediaId
                     isVideo: file.isVideo
-                    running: Viewer.web && picture.status === ImageItem.Loading
+                    running: !Viewer.isLocal(file.mediaId) && picture.status === ImageItem.Loading
                 }
                 Text {
                     anchors.centerIn: parent

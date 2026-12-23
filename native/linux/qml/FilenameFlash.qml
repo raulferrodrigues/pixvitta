@@ -1,7 +1,8 @@
 import QtQuick
 import Pixvitta
 
-// Shows the current file's name for a moment whenever that file changes.
+// Shows the current file's name for a moment whenever that file changes, and
+// in a mix the source it is from.
 Text {
     id: flash
 
@@ -12,7 +13,7 @@ Text {
             animation.restart()
     }
     opacity: 0
-    text: Viewer.currentName
+    text: Viewer.currentName + (Viewer.currentSource !== "" ? " · " + Viewer.currentSource : "")
     textFormat: Text.PlainText
     color: "#e0f5f7f9"
     font.pixelSize: 13

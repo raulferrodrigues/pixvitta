@@ -9,6 +9,7 @@ T.Popup {
 
     property string page: "settings"
     readonly property bool shortcuts: page === "shortcuts"
+    readonly property FocusMemory memory: FocusMemory { target: dialog }
 
     function show(wanted) {
         page = wanted

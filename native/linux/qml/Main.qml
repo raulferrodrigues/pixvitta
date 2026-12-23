@@ -19,16 +19,22 @@ Window {
 
     Connections {
         target: Ui
-        function onFolderWanted() {
-            folderDialog.currentFolder = Viewer.folderToBrowse()
-            folderDialog.open()
-        }
+        function onFolderWanted() { folderDialog.pick(false) }
+        function onAnotherFolderWanted() { folderDialog.pick(true) }
         function onWebWanted() { webDialog.open() }
         function onSignInWanted() { signInDialog.open() }
         function onSettingsWanted(page) { settingsDialog.show(page) }
+        function onMixMenuWanted(mix, item) {
+            mixMenu.mix = mix
+            if (item)
+                mixMenu.popup(item, 8, item.height)
+            else
+                mixMenu.popup()
+        }
         function onMenuWanted(mediaId, isVideo, item) {
+            mediaMenu.isLocal = Viewer.isLocal(mediaId)
             // Nothing is in it yet for a video from the web.
-            if (isVideo && Viewer.web)
+            if (isVideo && !mediaMenu.isLocal)
                 return
             mediaMenu.mediaId = mediaId
             mediaMenu.isVideo = isVideo
@@ -56,9 +62,17 @@ Window {
             const modifiers = event.modifiers & ~Qt.KeypadModifier
             const plain = modifiers === Qt.NoModifier
             const control = modifiers === Qt.ControlModifier
+            // Keys a field has no use for don't move the media either.
+            const typing = root.Window.activeFocusItem instanceof TextInput
             event.accepted = true
             if (control && event.key === Qt.Key_O)
                 Ui.folderWanted()
+            else if (modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && event.key === Qt.Key_O)
+                Ui.anotherFolderWanted()
+            else if (control && event.key === Qt.Key_B) {
+                if (Viewer.opened)
+                    Ui.sourcesVisible = !Ui.sourcesVisible
+            }
             else if (control && event.key === Qt.Key_Comma)
                 Ui.settingsWanted("settings")
             else if (control && event.key === Qt.Key_W)
@@ -75,7 +89,7 @@ Window {
                     Ui.fullscreen = false
             } else if (control && event.key === Qt.Key_R)
                 Viewer.refresh()
-            else if (Viewer.count === 0)
+            else if (Viewer.count === 0 || typing)
                 event.accepted = false
             else if (plain && event.key === Qt.Key_Right)
                 Viewer.next()
@@ -92,17 +106,41 @@ Window {
             anchors {
                 fill: parent
                 topMargin: layout.item ? layout.item.mediaTop : 0
-                leftMargin: layout.item ? layout.item.mediaLeft : 0
+                leftMargin: layout.x + (layout.item ? layout.item.mediaLeft : 0)
             }
             bottomInset: layout.item ? layout.item.mediaBottomInset : 0
             visible: Viewer.count > 0
         }
 
+        // Down the left side in either layout. The classic top bar is above it,
+        // or over it while that fades.
+        Loader {
+            id: sources
+
+            readonly property bool barOver: !layout.immersive && Viewer.settings.autoHideControls && layout.active
+
+            y: layout.active && !layout.immersive && !barOver ? Theme.topBarHeight : 0
+            width: root.width > 960 ? 268 : 232
+            height: parent.height - y
+            active: Viewer.opened && Ui.sourcesVisible
+            sourceComponent: SourcesPanel { topInset: sources.barOver ? Theme.topBarHeight : 0 }
+
+            Binding {
+                target: Ui
+                property: "sourcesWidth"
+                value: sources.active ? sources.width : 0
+            }
+        }
+
         Loader {
             id: layout
+
+            readonly property bool immersive: Viewer.settings.layout === Settings.Immersive
+
             anchors.fill: parent
+            anchors.leftMargin: immersive ? Ui.sourcesWidth : 0
             active: Viewer.count > 0
-            source: Viewer.settings.layout === Settings.Immersive ? "ImmersiveLayout.qml" : "ClassicLayout.qml"
+            source: immersive ? "ImmersiveLayout.qml" : "ClassicLayout.qml"
         }
 
         // Not while what the app was started with is still being loaded.
@@ -155,14 +193,14 @@ Window {
         }
 
         Spinner {
-            anchors.horizontalCenter: parent.horizontalCenter
+            x: Ui.sourcesWidth + (parent.width - Ui.sourcesWidth - width) / 2
             y: start.active ? parent.height - height - 32 : (parent.height - height) / 2
             running: Viewer.loading
         }
 
         ErrorNotice {
-            // The dialog says it itself.
-            wanted: !webDialog.visible && !signInDialog.visible
+            // The dialog or the panel says it itself.
+            wanted: !webDialog.visible && !signInDialog.visible && !sources.active
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 bottom: parent.bottom
@@ -173,17 +211,30 @@ Window {
 
     MediaMenu { id: mediaMenu }
 
+    MixMenu { id: mixMenu }
+
     SettingsDialog { id: settingsDialog }
 
     WebDialog { id: webDialog }
 
     SignInDialog { id: signInDialog }
 
+    ReplaceDialog {}
+
     RateLimitDialog {}
 
     FolderDialog {
         id: folderDialog
-        title: qsTr("Open Folder")
-        onAccepted: Viewer.openUrl(selectedFolder)
+
+        property bool adds: false
+
+        function pick(another) {
+            adds = another
+            currentFolder = Viewer.folderToBrowse()
+            open()
+        }
+
+        title: adds ? qsTr("Add Folder") : qsTr("Open Folder")
+        onAccepted: adds ? Viewer.addUrl(selectedFolder) : Viewer.openUrl(selectedFolder)
     }
 }

@@ -92,7 +92,8 @@ struct ShortcutsView: View {
                 ("Scroll", "↑  ↓"), ("Scroll a page", "Space, ⇧Space"), ("Start or end", "↖  ↘"),
                 ("Column width", "⌘+  ⌘−"),
             ]),
-            Group(title: "App", rows: [("Show or hide filmstrip", "⌃⌘S"), ("Settings", "⌘,"),
+            Group(title: "App", rows: [("Show or hide filmstrip", "⌃⌘S"), ("Show or hide sources", "⌘B"), ("Add folder", "⇧⌘O"),
+                                       ("Settings", "⌘,"),
                                        ("Keyboard shortcuts", "?")]),
         ],
     ]

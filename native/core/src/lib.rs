@@ -552,6 +552,7 @@ pub struct PvSource {
     title: *const c_char,
     location: *const c_char,
     web: bool,
+    origin: *const c_char,
     count: usize,
     error: c_int,
 }
@@ -571,6 +572,7 @@ pub unsafe extern "C" fn pv_collection_source(collection: *const PvCollection, s
         title: member.source.title.as_ptr(),
         location: member.source.location.as_ptr(),
         web: member.source.location.to_str().is_ok_and(web::source::is_web_location),
+        origin: member.source.origin.as_ref().map_or(ptr::null(), |origin| origin.as_ptr()),
         count: member.source.count(),
         error: member.error.as_ref().map_or(PV_OK, load_error),
     };
