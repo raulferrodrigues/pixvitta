@@ -140,12 +140,18 @@ the commands.
 
 ## Continuous integration
 
-The Validate workflow has three jobs on every pull request. *Test, typecheck, and
+The Validate workflow runs on every pull request. *Test, typecheck, and
 build* runs `pnpm validate`, the same command the release builds run. *Stage and
 E2E tests* runs both Playwright projects on Linux under `xvfb` and uploads
-`test-results/` when something fails. *Native corpus check* runs the native
-core's corpus check (`native/README.md`), through the libmpv and FFmpeg the
-core builds from `native/core/vendor/`.
+`test-results/` when something fails.
+
+Two more jobs check the native app, only when a pull request touches what they
+read. *Native corpus check* runs the core's unit tests and its corpus check
+(`native/README.md`), through the libmpv and FFmpeg the core builds from
+`native/core/vendor/`. *Native Linux build* compiles the Linux app on Ubuntu
+24.04, whose Qt 6.4 is the oldest the app accepts. *Look for native changes*
+decides whether they run; the paths are in `validate.yml`. A skipped job counts
+as passed. Nothing in CI builds the macOS app on a pull request.
 
 ## Known limits
 
