@@ -12,6 +12,7 @@
 #include <QThread>
 #include <QThreadPool>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -473,7 +474,11 @@ void ImageItem::readFailed(const ReaderHandle &reader)
 // the window then draws, and draws nothing for it before.
 void ImageItem::endFrame()
 {
-    if (window() && !(isVisible() && window()->isExposed() && !clipRect().isEmpty())) {
+    const QRectF inView = clipRect();
+    // Rounding can leave a trace of an item that is just out of view, and a
+    // window too narrow for its panels gives the item a negative size.
+    const bool showing = std::min({width(), height(), inView.width(), inView.height()}) > 0.01;
+    if (window() && !(isVisible() && window()->isExposed() && showing)) {
         connect(window(), &QQuickWindow::afterAnimating, this, &ImageItem::endFrame,
                 Qt::ConnectionType(Qt::UniqueConnection | Qt::SingleShotConnection));
         return;
