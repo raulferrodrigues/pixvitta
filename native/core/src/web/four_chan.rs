@@ -4,7 +4,7 @@
 //! <https://github.com/4chan/4chan-API>
 
 use super::acquire::{Acquisitions, Io};
-use super::broker::{Broker, Options, Policy, Priority};
+use super::broker::{is_cancellation, Broker, Options, Policy, Priority};
 use super::cache::CachedFile;
 use super::source::{self, Item, Loaded, Provider, Source};
 use super::transport::{Request, Response};
@@ -55,15 +55,17 @@ struct Thread {
 }
 
 struct Known {
-    thread: Rc<Thread>,
     checked: Instant,
-    last_modified: String,
+    /// What came of the last request, given again until the next may be sent.
+    result: Result<Rc<Thread>>,
+    /// The thread as it last loaded, and when the site says it changed.
+    loaded: Option<(Rc<Thread>, String)>,
 }
 
 pub struct FourChan {
     broker: Broker,
     acquisitions: Acquisitions,
-    /// The threads opened so far, by the address of their JSON.
+    /// The threads asked for so far, by the address of their JSON.
     threads: Rc<RefCell<HashMap<String, Known>>>,
 }
 
@@ -121,11 +123,14 @@ async fn fetch(broker: &Broker, threads: &RefCell<HashMap<String, Known>>, refer
     let mut before = None;
     if let Some(known) = threads.borrow().get(&api_url) {
         if known.checked.elapsed() < REFRESH {
-            return Ok(known.thread.clone());
+            return known.result.clone();
         }
-        request = request.header("if-modified-since", &known.last_modified);
-        before = Some((known.thread.clone(), known.last_modified.clone()));
+        before = known.loaded.clone();
     }
+    if let Some((_, last_modified)) = &before {
+        request = request.header("if-modified-since", last_modified);
+    }
+    let earlier = before.clone();
     let options = Options {
         policy: API_POLICY,
         request,
@@ -148,14 +153,20 @@ async fn fetch(broker: &Broker, threads: &RefCell<HashMap<String, Known>>, refer
         let payload = payload.map_err(|_| Error::invalid_response("the thread was not JSON"))?;
         Ok((Rc::new(parse_thread(reference, &payload)?), last_modified))
     };
-    let (thread, last_modified) = broker.request(options, Priority::High, || true, handle).1.await?;
+    let answer = broker.request(options, Priority::High, || true, handle).1.await;
+    // Given up or refused, it may never have been sent. Any other failure
+    // may have reached the site, and counts like an answer.
+    if answer.as_ref().is_err_and(is_cancellation) {
+        return answer.map(|(thread, _)| thread);
+    }
+    let result = answer.as_ref().map(|(thread, _)| thread.clone()).map_err(Error::clone);
     let known = Known {
-        thread: thread.clone(),
         checked: Instant::now(),
-        last_modified,
+        result: result.clone(),
+        loaded: answer.ok().or(earlier),
     };
     threads.borrow_mut().insert(api_url, known);
-    Ok(thread)
+    result
 }
 
 fn parse_thread(reference: Reference, payload: &Value) -> Result<Thread> {
@@ -382,6 +393,61 @@ mod tests {
             assert!(last.headers.iter().any(|header| header.0 == "if-modified-since"));
             let keys = |loaded: &Loaded| loaded.items.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
             assert_eq!(keys(&first), keys(&again));
+        });
+    }
+
+    #[test]
+    fn a_thread_that_failed_is_not_asked_for_again_within_ten_seconds() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let web = fake.web("failed");
+            let empty = r#"{"posts": [{"no": 1}]}"#;
+            for (thread, status, body, kind) in [
+                (1, 404, "", ErrorKind::NotFound),
+                (2, 500, "", ErrorKind::Unavailable),
+                (3, 200, empty, ErrorKind::NoMedia),
+                // Kept on the wire until it takes too long.
+                (4, 200, empty, ErrorKind::Unavailable),
+            ] {
+                let page = format!("https://boards.4chan.org/g/thread/{thread}");
+                let api_url = format!("https://a.4cdn.org/g/thread/{thread}.json");
+                fake.route(&api_url, status, "application/json", body);
+                if thread == 4 {
+                    fake.hold(&api_url);
+                }
+                let asked = || fake.urls("a.4cdn.org").iter().filter(|url| **url == api_url).count();
+                for refresh in [false, false, true] {
+                    assert_eq!(web.load(&page, refresh).await.err().unwrap().kind, kind);
+                    assert_eq!(asked(), 1, "{api_url}");
+                }
+                tokio::time::advance(REFRESH).await;
+                assert_eq!(web.load(&page, false).await.err().unwrap().kind, kind);
+                assert_eq!(asked(), 2, "{api_url}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_failed_refresh_hides_a_thread_for_ten_seconds_only() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let (page, _) = fake.add_thread(1250, 2);
+            let web = fake.web("failed-refresh");
+            web.load(&page, false).await.unwrap();
+            tokio::time::advance(REFRESH).await;
+            fake.route("https://a.4cdn.org/g/thread/1250.json", 500, "", "");
+            for _ in 0..2 {
+                let error = web.load(&page, true).await.err().unwrap();
+                assert_eq!(error.kind, ErrorKind::Unavailable);
+                assert_eq!(fake.urls("a.4cdn.org").len(), 2);
+            }
+            // The site is back, and the thread has not changed since.
+            fake.add_thread(1250, 2);
+            tokio::time::advance(REFRESH).await;
+            assert_eq!(web.load(&page, true).await.unwrap().items.len(), 2);
+            let last = fake.requests().pop().unwrap();
+            assert!(last.headers.iter().any(|header| header.0 == "if-modified-since"));
+            assert_eq!(fake.urls("a.4cdn.org").len(), 3);
         });
     }
 
