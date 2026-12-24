@@ -209,8 +209,9 @@ impl PvSettings {
 pub unsafe extern "C" fn pv_library_open(
     config_directory: *const c_char,
     web_cache_directory: *const c_char,
+    web_lock_file: *const c_char,
 ) -> *mut PvLibrary {
-    let library = library::Library::open(path_from(config_directory), path_from(web_cache_directory));
+    let library = library::Library::open(path_from(config_directory), path_from(web_cache_directory), path_from(web_lock_file));
     Box::into_raw(Box::new(PvLibrary(library)))
 }
 

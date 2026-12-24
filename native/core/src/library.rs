@@ -187,9 +187,10 @@ impl From<web::Error> for LoadError {
 /// What the web needs, which starts when the first address is opened.
 #[derive(Default)]
 struct WebAccess {
-    /// Where files from the web are kept while the app runs. None allows no
-    /// web sources.
+    /// Where files from the web are kept while the app runs, and the file it
+    /// locks meanwhile. Without both there are no web sources.
     cache: Option<PathBuf>,
+    lock: Option<PathBuf>,
     service: Mutex<Option<Arc<Service>>>,
     limited: Arc<AtomicBool>,
     /// No request may start any more, as the app is quitting.
@@ -231,7 +232,8 @@ impl Library {
     /// `directory` holds the app's configuration and need not exist. A
     /// missing or unreadable file, or a part of it, means the defaults.
     /// `web_cache` is for files from the web, and is emptied when it is used.
-    pub fn open(directory: Option<&Path>, web_cache: Option<&Path>) -> Library {
+    /// `web_lock` is the file that lets one app at a time use the web.
+    pub fn open(directory: Option<&Path>, web_cache: Option<&Path>, web_lock: Option<&Path>) -> Library {
         let file = directory.map(|directory| directory.join(FILE_NAME));
         let stored = file.as_ref().and_then(|file| std::fs::read(file).ok());
         let stored: Map<String, Value> = stored.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
@@ -247,7 +249,8 @@ impl Library {
             recents: Recents::from_stored(&list("recent")),
             ..State::default()
         };
-        let web = WebAccess { cache: web_cache.map(Path::to_path_buf), ..WebAccess::default() };
+        let (cache, lock) = (web_cache.map(Path::to_path_buf), web_lock.map(Path::to_path_buf));
+        let web = WebAccess { cache, lock, ..WebAccess::default() };
         let account = Account::open(directory.map(|directory| directory.join(ACCOUNT_FILE_NAME)));
         let notice = Arc::default();
         let downloads = Downloads::new(Arc::clone(&notice));
@@ -382,11 +385,11 @@ impl Library {
         if let Some(service) = &*service {
             return Ok(service.clone());
         }
-        let cache = self.web.cache.clone();
-        let cache = cache.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
+        let places = self.web.cache.clone().zip(self.web.lock.clone());
+        let (cache, lock) = places.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
         let test_port = std::env::var(TEST_PORT).ok().and_then(|port| port.parse().ok());
         let transport = move || Https::new(test_port);
-        let started = Service::start(cache, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
+        let started = Service::start(cache, lock, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
         Ok(service.insert(Arc::new(started)).clone())
     }
 
@@ -588,7 +591,7 @@ mod tests {
         }
 
         fn library(&self) -> Library {
-            Library::open(Some(&self.0.join("config")), None)
+            Library::open(Some(&self.0.join("config")), None, None)
         }
 
         fn show(&self, library: &Library, name: &str) {

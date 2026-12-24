@@ -66,11 +66,13 @@ pub struct Service {
 }
 
 impl Service {
-    /// Starts the web thread, keeping files in `cache`. `limited` is set, and
-    /// `notice` given, when a site refuses a request for coming too soon.
-    /// `transport` is made on the thread.
+    /// Starts the web thread, keeping files in `cache` and holding `lock` (see
+    /// `Cache::open`). `limited` is set, and `notice` given, when a site
+    /// refuses a request for coming too soon. `transport` is made on the
+    /// thread.
     pub fn start<Sent: Transport + 'static>(
         cache: PathBuf,
+        lock: PathBuf,
         account: Arc<Account>,
         transport: impl FnOnce() -> Result<Sent> + Send + 'static,
         limited: Arc<AtomicBool>,
@@ -82,8 +84,8 @@ impl Service {
             let set_up = || {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
                 let runtime = runtime.map_err(|error| Error::unavailable(format!("no web thread: {error}")))?;
-                let cache = Cache::open(&cache).map_err(|error| Error::unavailable(format!("no web cache: {error}")))?;
-                let cache = cache.ok_or_else(|| Error::new(ErrorKind::Busy, "another running app has the web cache"))?;
+                let cache = Cache::open(&cache, &lock).map_err(|error| Error::unavailable(format!("no web cache: {error}")))?;
+                let cache = cache.ok_or_else(|| Error::new(ErrorKind::Busy, "another running app uses the web"))?;
                 // The transport needs a runtime to be there.
                 let transport = runtime.block_on(async { transport() })?;
                 let on_rate_limit = move || {
@@ -336,7 +338,8 @@ mod tests {
             change(&fake, &media);
             Ok(fake)
         };
-        let service = Service::start(scratch.0.clone(), Arc::default(), transport, limited.clone(), Arc::default()).unwrap();
+        let (cache, lock) = (scratch.0.join("web"), scratch.0.join("lock"));
+        let service = Service::start(cache, lock, Arc::default(), transport, limited.clone(), Arc::default()).unwrap();
         let location = "https://boards.4chan.org/g/thread/1100".into();
         Trial { service: Arc::new(service), limited, location, scratch }
     }
@@ -386,7 +389,8 @@ mod tests {
     #[test]
     fn only_one_app_uses_the_web_at_a_time() {
         let trial = start("busy", |_, _| {});
-        let second = Service::start(trial.scratch.0.clone(), Arc::default(), || Ok(FakeWeb::new()), Arc::default(), Arc::default());
+        let (cache, lock) = (trial.scratch.0.join("web"), trial.scratch.0.join("lock"));
+        let second = Service::start(cache, lock, Arc::default(), || Ok(FakeWeb::new()), Arc::default(), Arc::default());
         assert_eq!(second.err().unwrap().kind, ErrorKind::Busy);
     }
 }

@@ -115,11 +115,19 @@ typedef struct pv_collection pv_collection;
 /* Reads the library from the app's configuration folder, which need not
  * exist. Whatever is missing or damaged there has its default. NULL keeps
  * the library in memory only. The other folder is for files from the web, and
- * is emptied each time the app starts using it; NULL allows no web sources.
+ * is emptied each time the app starts using it.
+ *
+ * The app keeps `web_lock_file` locked from the first web source it opens until
+ * the library closes. Every copy of the app on this account must be given the
+ * same one, as two would together send a site more requests than it allows. It
+ * must be outside the cache, which the user may clear while the app runs: a
+ * lock on a deleted file stops nobody. NULL for the web folder or the lock
+ * allows no web sources.
  *
  * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
  * https://host/path go to http://127.0.0.1:port/host/path instead. */
-pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory);
+pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory,
+                            const char *web_lock_file);
 /* Closing does not save. */
 void pv_library_close(pv_library *library);
 /* Writes what has changed since the last save, if anything has. Nothing else

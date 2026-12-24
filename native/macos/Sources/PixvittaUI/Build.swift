@@ -13,4 +13,7 @@ enum Build {
     /// the core lets one app at a time use it, as two would together send a
     /// site more requests than it allows.
     static let webName = "Pixvitta Native"
+    /// Names the file an app locks while it uses the web, also the same for
+    /// every build. It is not in the cache, which can be cleared meanwhile.
+    static let webLockName = "Pixvitta Native Web.lock"
 }
