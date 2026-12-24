@@ -88,7 +88,8 @@ class Viewer : public QObject
 public:
     // Keeps the library, the thumbnails and files from the web in these
     // folders.
-    Viewer(const QString &configDirectory, const QString &thumbnailDirectory, const QString &webDirectory);
+    Viewer(const QString &configDirectory, const QString &thumbnailDirectory, const QString &webDirectory,
+           const QString &electronDirectory);
     ~Viewer() override;
 
     static Viewer *instance();

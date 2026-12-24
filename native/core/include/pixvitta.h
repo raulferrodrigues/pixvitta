@@ -117,9 +117,14 @@ typedef struct pv_collection pv_collection;
  * the library in memory only. The other folder is for files from the web, and
  * is emptied each time the app starts using it; NULL allows no web sources.
  *
+ * The first time, when there is no library yet, it starts with the settings,
+ * recent sources and mixes of the Electron app, whose folder is the last one.
+ * Nothing in there is changed, and it need not exist; NULL starts afresh.
+ *
  * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
  * https://host/path go to http://127.0.0.1:port/host/path instead. */
-pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory);
+pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory,
+                            const char *electron_directory);
 /* Closing does not save. */
 void pv_library_close(pv_library *library);
 /* Writes what has changed since the last save, if anything has. Nothing else

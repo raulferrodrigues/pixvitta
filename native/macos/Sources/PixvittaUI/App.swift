@@ -28,7 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         viewer = Viewer(configDirectory: directory(.applicationSupportDirectory, Build.dataName),
                         thumbnailCache: directory(.cachesDirectory, Build.dataName).appending(path: "thumbnails"),
-                        webCache: directory(.cachesDirectory, Build.webName).appending(path: "web"))
+                        webCache: directory(.cachesDirectory, Build.webName).appending(path: "web"),
+                        electronDirectory: directory(.applicationSupportDirectory, Build.name))
         commands = Commands(viewer: viewer, player: player, updates: updates)
         super.init()
     }

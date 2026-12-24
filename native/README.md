@@ -118,7 +118,10 @@ stable build). Files from the web are in `~/.cache/pixvitta-native/web` for
 every flavor, which is emptied each time the app starts using it. Only one app
 at a time can: two would send a site more requests than it allows. The account for ExHentai is in
 `exhentai.json` next to the library, which only the user can read. None of
-them is shared with the Electron app.
+them is shared with the Electron app. The first time it starts, without a
+library, the app takes over the Electron app's settings, recent sources, mixes
+and what its folders remember, from `~/.config/Pixvitta Dev` for this flavor. It
+only reads them. The account for ExHentai stays behind.
 
 ### The .deb
 
