@@ -687,12 +687,13 @@ mod tests {
         }));
         write("recent-sources.json", serde_json::json!([
             { "kind": "mix", "id": "0b9f", "name": "Both", "pinned": true, "members": [folder(&one, "one"), page.clone()], "openedMs": 2 },
-            page, 3, folder(&two, "two"),
+            page, 3, folder(&two, ""), folder(&two, "two"),
             { "kind": "mix", "id": "77aa", "pinned": false, "members": [folder(&two, "two"), folder(&one, "one")], "openedMs": 0 },
         ]));
         write("folder-settings.json", serde_json::json!({
             (one.to_str().unwrap()): { "fileOrder": "size", "viewerLayout": "classic", "mediaScaleMode": "native-or-smaller", "viewMode": "continuous" },
-            "/damaged": 1
+            "/damaged": 1,
+            "/changed last": { "viewMode": "single" }
         }));
 
         let library = fixture.library();
@@ -721,6 +722,9 @@ mod tests {
         let listed = [("Both", true), ("Page", false), ("two", false), ("two + one", false)];
         let listed = listed.map(|(title, pinned)| (title.to_string(), pinned));
         assert_eq!(recents(&library), listed);
+        // Oldest first, as the oldest goes when there are too many.
+        let folders: Vec<_> = library.lock().folders.iter().map(|folder| folder.location.clone()).collect();
+        assert_eq!(folders, [one.to_str().unwrap(), "/changed last"]);
         library.save().unwrap();
 
         // From then on the library is the app's own.
@@ -741,7 +745,7 @@ mod tests {
         let electron = fixture.0.join("electron");
         std::fs::create_dir_all(&electron).unwrap();
         std::fs::write(electron.join("recent-sources.json"), "[{").unwrap();
-        let text = r#"{"fileOrder": "modified-newest", "videoScaleMode": "fit-window", "viewerLayout": "sideways", "videoMuted": true}"#;
+        let text = r#"{"fileOrder": "modified-newest", "videoScaleMode": "fit-window", "interfaceZoom": 12, "viewerLayout": "sideways", "videoMuted": true}"#;
         std::fs::write(electron.join("settings.json"), text).unwrap();
         let expected =
             Settings { file_order: Order::Modified, media_size: MediaSize::FitWindow, video_muted: true, ..Settings::default() };
