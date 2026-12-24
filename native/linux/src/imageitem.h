@@ -17,9 +17,9 @@ namespace Pixvitta {
 // thumbnail, if there is one, at the same size; LoadingOverlay is for files
 // that take longer.
 // Frames are decoded on worker threads, one ahead of the one on screen; each
-// is shown for as long as the core says. It can be zoomed and panned; QML
-// forwards the gestures, the core keeps them within its limits, and a new
-// source starts unzoomed.
+// is shown for as long as the core says, and an animation out of sight waits.
+// It can be zoomed and panned; QML forwards the gestures, the core keeps them
+// within its limits, and a new source starts unzoomed.
 class ImageItem : public QQuickItem
 {
     Q_OBJECT
@@ -119,6 +119,7 @@ private:
     void thumbnailRead(const ReaderHandle &reader, const QImage &thumbnail, const QSizeF &contentSize);
     void frameDecoded(const ReaderHandle &reader, QImage frame, int duration);
     void readFailed(const ReaderHandle &reader);
+    void endFrame();
     void showPending();
     void show(const QImage &picture, const QSizeF &contentSize);
     void preloadNeighbours();
@@ -154,7 +155,7 @@ private:
     QImage m_pending;
     int m_pendingDuration = 0;
     QTimer m_frameTimer;
-    // The frame on screen has had its time.
+    // The frame on screen has had its time, and the item can be seen.
     bool m_due = false;
 
     pv_zoom m_zoom = {1, 0, 0};
