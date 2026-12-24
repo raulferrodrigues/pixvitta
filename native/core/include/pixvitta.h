@@ -118,11 +118,11 @@ typedef struct pv_collection pv_collection;
  * is emptied each time the app starts using it.
  *
  * The app keeps `web_lock_file` locked from the first web source it opens until
- * the library closes. Every copy of the app on this account must be given the
- * same one, as two would together send a site more requests than it allows. It
- * must be outside the cache, which the user may clear while the app runs: a
- * lock on a deleted file stops nobody. NULL for the web folder or the lock
- * allows no web sources.
+ * the library is closed and its collections and downloads are released. Every
+ * copy of the app on this account must be given the same one, as two would
+ * together send a site more requests than it allows. It must be outside the
+ * cache, which the user may clear while the app runs: a lock on a deleted file
+ * stops nobody. NULL for the web folder or the lock allows no web sources.
  *
  * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
  * https://host/path go to http://127.0.0.1:port/host/path instead. */
