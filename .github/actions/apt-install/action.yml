@@ -68,4 +68,7 @@ runs:
     - name: Install packages
       if: steps.missing.outputs.packages != ''
       shell: bash
-      run: sudo dpkg --install ~/apt-debs/*.deb
+      # dpkg unpacks in filename order. When a new dependency Breaks an older
+      # version the image already has (libasound2-data and libasound2t64, say),
+      # the old one has to be deconfigured until its upgrade is unpacked.
+      run: sudo dpkg --install --auto-deconfigure ~/apt-debs/*.deb

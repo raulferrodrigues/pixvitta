@@ -2,12 +2,12 @@ name: Validate
 
 # Every PR is tested, typechecked, and built before it can reach a release.
 # The release builds run the same `pnpm validate`, but only after CI has
-# already committed the version. The native core's sample-file corpus check
-# is turned off for now.
+# already committed the version. The native app is only built and tested for the
+# PRs that touch it.
 #
-# It also runs on every push to dev. PRs can only restore caches saved on their
-# own branch or their base branch, so this is what lets the Cargo and apt
-# caches carry over from one PR to the next.
+# It also runs on every push to dev, without the native job. PRs can only
+# restore caches saved on their own branch or their base branch, so this is what
+# lets the pnpm and apt caches carry over from one PR to the next.
 
 on:
   pull_request:
@@ -26,6 +26,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides whether the native job runs. It is skipped by a condition rather
+  # than by `paths` on the workflow, because GitHub counts a job skipped that way
+  # as passed where a check is required, and one that never started as missing.
+  native-changes:
+    name: Look for native changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.changes.outputs.native }}
+
+    steps:
+      # A PR is checked out as its merge into the base branch. With the merge's
+      # parents too, the first of which is the base, git can tell what it changes.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # The paths are what the native job reads.
+      - name: Compare with the base branch
+        id: changes
+        run: |
+          native=true
+          if git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/validate.yml .github/actions/apt-install \
+            native/core native/corpus native/linux package.json assets/pixvitta-dev-icon.png; then
+            native=false
+          fi
+          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
+
   validate:
     name: Test, typecheck, and build
     runs-on: ubuntu-latest
@@ -93,38 +124,81 @@ jobs:
           path: test-results/
           retention-days: 7
 
-  native-corpus:
-    name: Native corpus check
-    # Off for now: the native app is not shipping yet. Remove this line to
-    # turn the check back on.
-    if: false
-    runs-on: ubuntu-latest
-    # A clean build of the bundled video libraries takes several minutes on
-    # the runner; the cache makes later runs fast.
-    timeout-minutes: 30
+  native:
+    name: Native Linux app and core tests
+    needs: native-changes
+    # Runs too if the job above failed, instead of passing as skipped.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.native-changes.outputs.native != 'false' }}
+    # Its Qt, 6.4, is the oldest the app accepts. The package is built with a
+    # new one (native-linux-package.yml).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # The release profile spends minutes making the core fast, which a check
+      # doesn't need.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: 0
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      PIXVITTA_BUNDLED_DIR: ${{ github.workspace }}/native/linux/build/bundled
 
     steps:
+      # Without the token, which this job lets write packages: a build could read
+      # it from the checkout. Only the last step gets it.
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      # What native/README.md lists for the core.
+      # What native/README.md lists.
       - name: Install build tools and system libraries
         uses: ./.github/actions/apt-install
         with:
-          packages: nasm meson ninja-build python3 hwdata libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev
+          packages: >-
+            cmake g++ make nasm pkg-config meson ninja-build python3 hwdata
+            libva-dev libdrm-dev libegl-dev libpulse-dev libasound2-dev libfontconfig-dev libxcb1-dev
+            qt6-base-dev qt6-declarative-dev
+            qml6-module-qtquick qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript
+            qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs
 
-      # The bundled libraries rebuild when their tarballs or build scripts
-      # change, so those are part of the key.
-      - name: Cache Cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            native/core/target
-          key: native-cargo-${{ runner.os }}-${{ hashFiles('native/core/Cargo.lock', 'native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
-          restore-keys: native-cargo-${{ runner.os }}-
+      # FFmpeg, mpv and the other bundled libraries take most of a clean build
+      # and rarely change. The first run with new ones builds them and keeps them
+      # as a public package of this repository, which doesn't expire as a cache
+      # does.
+      - name: Get the bundled libraries
+        id: bundled
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/bundled-libraries:ubuntu-24.04-${{ hashFiles('native/core/build.rs', 'native/core/build_media.rs', 'native/core/vendor/**') }}
+        run: |
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          mkdir -p native/linux/build
+          if docker pull --quiet "$IMAGE"; then
+            docker create --name bundled "$IMAGE" none
+            docker cp bundled:/bundled native/linux/build/
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the app
+        run: |
+          cmake -S native/linux -B native/linux/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/linux/build -j "$(nproc)"
 
       - name: Core tests and corpus check
-        run: cargo test --release --manifest-path native/core/Cargo.toml
+        run: cargo test --release --manifest-path native/core/Cargo.toml --target-dir native/linux/build/cargo
+
+      # Only what passed is kept, with its licences. A PR from a fork can't write
+      # packages, and builds them every time.
+      - name: Keep the bundled libraries
+        if: steps.bundled.outputs.found != 'true'
+        continue-on-error: true
+        env:
+          IMAGE: ${{ steps.bundled.outputs.image }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python3 native/licenses.py native/linux/build/bundled/copyright
+          tar -C native/linux/build --exclude='bundled/*/build' -c bundled | docker import - "$IMAGE"
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push --quiet "$IMAGE"

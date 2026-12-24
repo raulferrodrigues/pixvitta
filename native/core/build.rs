@@ -29,11 +29,71 @@ fn main() {
     println!("cargo:rerun-if-changed=src/heif_shim.cc");
 
     let sources = out.join("src");
-    let de265_source = extract(&vendor, &sources, LIBDE265);
-    let heif_source = extract(&vendor, &sources, LIBHEIF);
+    // Where the bundled libraries go. CI keeps a copy of this directory, as
+    // building them takes most of a clean build (.github/workflows/validate.yml).
+    println!("cargo:rerun-if-env-changed=PIXVITTA_BUNDLED_DIR");
+    let kept = std::env::var_os("PIXVITTA_BUNDLED_DIR").map(PathBuf::from);
+    let bundled = kept.as_ref().unwrap_or(&out);
+    let de265 = bundled.join("de265");
+    let heif = bundled.join("heif");
+    build_heif(&vendor, &sources, &de265, &heif, kept.is_some());
+    let de265_lib = library_dir(&de265);
+    let heif_lib = library_dir(&heif);
 
-    let de265 = cmake::Config::new(de265_source)
-        .out_dir(out.join("de265"))
+    cc::Build::new()
+        .cpp(true)
+        .cpp_link_stdlib(None)
+        .std("c++17")
+        .file("src/heif_shim.cc")
+        .include(heif.join("include"))
+        .compile("pixvitta_heif_shim");
+
+    let system = media::build(&vendor, &sources, &out, &bundled.join("media")).link();
+    // The core's static library can't carry its dynamic links, so the
+    // program that links it reads them from here, one per line
+    // (linux/CMakeLists.txt and macos/build.sh pass this variable).
+    println!("cargo:rerun-if-env-changed=PIXVITTA_CORE_SYSTEM_LIBS");
+    if let Some(file) = std::env::var_os("PIXVITTA_CORE_SYSTEM_LIBS") {
+        std::fs::write(file, system.join("\n") + "\n").unwrap();
+    }
+    // Keep the bundled libraries' symbols out of the dynamic symbol table
+    // of the core's own tests, so a system library loaded with them still
+    // binds to its own dependencies (fontconfig to the system's FreeType,
+    // for one). The app does the same in CMake. On macOS a library names
+    // the one each symbol comes from, so they can't meet.
+    if !apple {
+        println!("cargo:rustc-link-arg-tests=-Wl,--exclude-libs,ALL");
+    }
+
+    // Order matters for the static link: the shim calls libheif, which calls
+    // libde265, and all three need the C++ standard library. The shim also
+    // calls av1.rs, which is in the core itself. A program that
+    // links the core's static library has to link that last one itself.
+    println!("cargo:rustc-link-search=native={}", heif_lib.display());
+    println!("cargo:rustc-link-search=native={}", de265_lib.display());
+    println!("cargo:rustc-link-lib=static=heif");
+    println!("cargo:rustc-link-lib=static=de265");
+    println!("cargo:rustc-link-lib={}", if apple { "c++" } else { "stdc++" });
+}
+
+/// Builds libde265 and libheif into the directories `de265` and `heif`. With
+/// `kept`, not if this same script built them there before from the same
+/// tarballs.
+fn build_heif(vendor: &Path, sources: &Path, de265: &Path, heif: &Path, kept: bool) {
+    let mut built = digest(Path::new("build.rs"));
+    for name in [LIBDE265, LIBHEIF] {
+        let tarball = tarball(vendor, name);
+        println!("cargo:rerun-if-changed={}", tarball.display());
+        built.push_str(&digest(&tarball));
+    }
+    let stamp = heif.join("built");
+    if kept && std::fs::read_to_string(&stamp).is_ok_and(|before| before == built) {
+        return;
+    }
+    let _ = std::fs::remove_file(&stamp);
+
+    cmake::Config::new(extract(vendor, sources, LIBDE265))
+        .out_dir(de265)
         .profile("Release")
         .define("BUILD_SHARED_LIBS", "OFF")
         // ENABLE_DECODER is the dec265 tool; the library always decodes.
@@ -46,10 +106,9 @@ fn main() {
         // It would print an error line for every damaged file.
         .define("DE265_LOG_LEVEL", "none")
         .build();
-    let de265_lib = library_dir(&de265);
 
-    let heif = cmake::Config::new(heif_source)
-        .out_dir(out.join("heif"))
+    cmake::Config::new(extract(vendor, sources, LIBHEIF))
+        .out_dir(heif)
         .profile("Release")
         .define("BUILD_SHARED_LIBS", "OFF")
         .define("ENABLE_PLUGIN_LOADING", "OFF")
@@ -59,7 +118,7 @@ fn main() {
         .define("WITH_LIBDE265_PLUGIN", "OFF")
         // Set instead of searched for, so only the libde265 above is used.
         .define("LIBDE265_INCLUDE_DIR", de265.join("include"))
-        .define("LIBDE265_LIBRARY", de265_lib.join("libde265.a"))
+        .define("LIBDE265_LIBRARY", library_dir(de265).join("libde265.a"))
         // FindLIBDE265 and the other find modules ask pkg-config first.
         .define("CMAKE_DISABLE_FIND_PACKAGE_PkgConfig", "ON")
         .define("WITH_X265", "OFF")
@@ -92,42 +151,7 @@ fn main() {
         .define("BUILD_DOCUMENTATION", "OFF")
         .define("WITH_FUZZERS", "OFF")
         .build();
-    let heif_lib = library_dir(&heif);
-
-    cc::Build::new()
-        .cpp(true)
-        .cpp_link_stdlib(None)
-        .std("c++17")
-        .file("src/heif_shim.cc")
-        .include(heif.join("include"))
-        .compile("pixvitta_heif_shim");
-
-    let system = media::build(&vendor, &sources, &out).link();
-    // The core's static library can't carry its dynamic links, so the
-    // program that links it reads them from here, one per line
-    // (linux/CMakeLists.txt and macos/build.sh pass this variable).
-    println!("cargo:rerun-if-env-changed=PIXVITTA_CORE_SYSTEM_LIBS");
-    if let Some(file) = std::env::var_os("PIXVITTA_CORE_SYSTEM_LIBS") {
-        std::fs::write(file, system.join("\n") + "\n").unwrap();
-    }
-    // Keep the bundled libraries' symbols out of the dynamic symbol table
-    // of the core's own tests, so a system library loaded with them still
-    // binds to its own dependencies (fontconfig to the system's FreeType,
-    // for one). The app does the same in CMake. On macOS a library names
-    // the one each symbol comes from, so they can't meet.
-    if !apple {
-        println!("cargo:rustc-link-arg-tests=-Wl,--exclude-libs,ALL");
-    }
-
-    // Order matters for the static link: the shim calls libheif, which calls
-    // libde265, and all three need the C++ standard library. The shim also
-    // calls av1.rs, which is in the core itself. A program that
-    // links the core's static library has to link that last one itself.
-    println!("cargo:rustc-link-search=native={}", heif_lib.display());
-    println!("cargo:rustc-link-search=native={}", de265_lib.display());
-    println!("cargo:rustc-link-lib=static=heif");
-    println!("cargo:rustc-link-lib=static=de265");
-    println!("cargo:rustc-link-lib={}", if apple { "c++" } else { "stdc++" });
+    std::fs::write(&stamp, built).unwrap();
 }
 
 fn run(command: &mut Command, what: &str) {
@@ -144,7 +168,6 @@ fn run(command: &mut Command, what: &str) {
 /// directory).
 fn extract(vendor: &Path, into: &Path, name: &str) -> PathBuf {
     let tarball = tarball(vendor, name);
-    println!("cargo:rerun-if-changed={}", tarball.display());
     unpack(&tarball, into, name, &digest(&tarball))
 }
 
