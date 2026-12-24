@@ -697,6 +697,49 @@ mod tests {
     }
 
     #[test]
+    fn hidden_files_stay_after_opening_one_until_the_setting_hides_them() {
+        let fixture = with_files("hidden", &[("one", 2), ("two", 1)]);
+        for name in [".a", ".b"] {
+            std::fs::write(fixture.0.join(format!("one/{name}.jpg")), "x").unwrap();
+        }
+        let library = fixture.library();
+        let shown = |collection: &Collection| names(collection)[collection.selected].clone();
+        let include_hidden = |include_hidden| library.change_settings(Settings { include_hidden, ..library.settings() });
+
+        let opened = library.load(&fixture.0.join("one/.b.jpg")).unwrap();
+        library.show(&opened);
+        library.change_settings(Settings { reverse_file_order: true, ..library.settings() });
+        let folder = library.reload(&opened, opened.selected, true).unwrap();
+        assert_eq!((names(&folder), shown(&folder)), (["one-2", "one-1", ".b", ".a"].map(String::from).to_vec(), ".b".into()));
+        // Every reload after that keeps them too.
+        let folder = library.reload(&folder, folder.selected, false).unwrap();
+        assert_eq!((folder.count(), shown(&folder)), (4, ".b".into()));
+
+        // In a mix as well, also when making it puts the folder in another
+        // order. The other sources keep to the setting.
+        std::fs::write(fixture.0.join("two/.c.jpg"), "x").unwrap();
+        library.show(&library.load(&fixture.0.join("two")).unwrap());
+        library.change_settings(Settings { reverse_file_order: false, ..library.settings() });
+        let mix = library.add(&folder, folder.selected, &fixture.0.join("two")).unwrap();
+        library.show(&mix);
+        let expected = [".a", "two-1", ".b", "one-1", "one-2"].map(String::from).to_vec();
+        assert_eq!((names(&mix), shown(&mix)), (expected.clone(), ".b".into()));
+        let mix = library.reload(&mix, mix.selected, false).unwrap();
+        assert_eq!((names(&mix), shown(&mix)), (expected, ".b".into()));
+
+        // Turning the setting on and off hides them, and the one on screen
+        // makes way for the file that takes its place.
+        for (collection, left, next) in [(folder, vec!["one-2", "one-1"], "one-1"), (mix, vec!["one-1", "two-1", "one-2"], "one-2")] {
+            library.show(&collection);
+            include_hidden(true);
+            let all = library.reload(&collection, collection.selected, true).unwrap();
+            include_hidden(false);
+            let rest = library.reload(&all, all.selected, true).unwrap();
+            assert_eq!((shown(&all), names(&rest), shown(&rest)), (".b".into(), left.into_iter().map(String::from).collect(), next.into()));
+        }
+    }
+
+    #[test]
     fn a_mix_is_saved_as_it_is_built_and_opens_again() {
         let fixture = with_files("mix", &[("one", 2), ("two", 2)]);
         let library = fixture.library();
