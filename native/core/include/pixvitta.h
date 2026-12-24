@@ -118,8 +118,9 @@ typedef struct pv_collection pv_collection;
  * is emptied each time the app starts using it; NULL allows no web sources.
  *
  * The first time, when there is no library yet, it starts with the settings,
- * recent sources and mixes of the Electron app, whose folder is the last one.
- * Nothing in there is changed, and it need not exist; NULL starts afresh.
+ * recent sources and mixes of the Electron app, and what its folders remember.
+ * The last folder is that app's. Nothing in there is changed, and it need not
+ * exist; NULL starts afresh.
  *
  * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
  * https://host/path go to http://127.0.0.1:port/host/path instead. */

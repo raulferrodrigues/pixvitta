@@ -11,7 +11,10 @@ use std::path::Path;
 /// out as in this app's own file, whose reader skips what isn't valid.
 /// `directory` is the Electron app's own folder. None if it has nothing there.
 pub fn library(directory: &Path) -> Option<Map<String, Value>> {
-    let read = |name: &str| -> Option<Value> { serde_json::from_slice(&std::fs::read(directory.join(name)).ok()?).ok() };
+    let read = |name: &str| -> Option<Value> {
+        let stored = std::fs::read(directory.join(name)).ok()?;
+        serde_json::from_str(&without_halves(&String::from_utf8_lossy(&stored))).ok()
+    };
     let mut library = Map::new();
     if let Some(Value::Object(stored)) = read("settings.json") {
         library.insert("settings".into(), settings(&stored));
@@ -27,6 +30,31 @@ pub fn library(directory: &Path) -> Option<Map<String, Value>> {
         library.insert("folders".into(), stored.into_iter().filter_map(folder).collect());
     }
     (!library.is_empty()).then_some(library)
+}
+
+/// JSON without the escapes that are half of a character. The Electron app
+/// writes one when it cuts the long name of a mix inside an emoji. It reads
+/// that again, but `serde_json` would refuse the whole file.
+fn without_halves(json: &str) -> String {
+    let unit = |escape: &str| u16::from_str_radix(escape.strip_prefix("\\u")?.get(..4)?, 16).ok();
+    let mut whole = String::with_capacity(json.len());
+    let mut rest = json;
+    while let Some(at) = rest.find('\\') {
+        let (before, escape) = rest.split_at(at);
+        whole.push_str(before);
+        let (length, half) = match (unit(escape), escape.get(6..).and_then(unit)) {
+            (Some(0xd800..=0xdbff), Some(0xdc00..=0xdfff)) => (12, false),
+            (Some(0xd800..=0xdfff), _) => (6, true),
+            // With what it escapes, which may be a backslash.
+            _ => (escape.chars().take(2).map(char::len_utf8).sum(), false),
+        };
+        let (escape, after) = escape.split_at(length);
+        if !half {
+            whole.push_str(escape);
+        }
+        rest = after;
+    }
+    whole + rest
 }
 
 /// What each setting is called there and here. A later one goes before an

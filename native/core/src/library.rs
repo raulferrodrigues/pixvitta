@@ -750,6 +750,13 @@ mod tests {
         let expected =
             Settings { file_order: Order::Modified, media_size: MediaSize::FitWindow, video_muted: true, ..Settings::default() };
         assert_eq!(fixture.library().settings(), expected);
+        // A name cut inside an emoji, next to whole ones and what only looks
+        // like an escape.
+        let text = r#"[{"kind": "mix", "id": "a", "name": "\ud83d\ude00 \\ud83d \ud83d", "pinned": true,
+            "members": [{"location": "/a", "title": "a"}, {"location": "/b", "title": "b"}]}, {"location": "/c", "title": "c"}]"#;
+        std::fs::write(electron.join("recent-sources.json"), text).unwrap();
+        let recents = |recents: &Recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect::<Vec<_>>();
+        assert_eq!(fixture.library().recents(recents), ["😀 \\ud83d", "c"]);
         // A library that is there but can't be read isn't a first start.
         std::fs::create_dir_all(fixture.0.join("config")).unwrap();
         std::fs::write(fixture.0.join("config").join(FILE_NAME), "{").unwrap();
