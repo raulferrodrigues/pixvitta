@@ -416,13 +416,11 @@ mod tests {
                     fake.hold(&api_url);
                 }
                 let asked = || fake.urls("a.4cdn.org").iter().filter(|url| **url == api_url).count();
-                for refresh in [false, false, true] {
+                for (seconds, refresh, requests) in [(0, false, 1), (0, false, 1), (9, true, 1), (1, false, 2)] {
+                    tokio::time::advance(Duration::from_secs(seconds)).await;
                     assert_eq!(web.load(&page, refresh).await.err().unwrap().kind, kind);
-                    assert_eq!(asked(), 1, "{api_url}");
+                    assert_eq!(asked(), requests, "{api_url}");
                 }
-                tokio::time::advance(REFRESH).await;
-                assert_eq!(web.load(&page, false).await.err().unwrap().kind, kind);
-                assert_eq!(asked(), 2, "{api_url}");
             }
         });
     }
@@ -434,19 +432,21 @@ mod tests {
             let (page, _) = fake.add_thread(1250, 2);
             let web = fake.web("failed-refresh");
             web.load(&page, false).await.unwrap();
-            tokio::time::advance(REFRESH).await;
+            tokio::time::advance(Duration::from_secs(10)).await;
             fake.route("https://a.4cdn.org/g/thread/1250.json", 500, "", "");
-            for _ in 0..2 {
+            for seconds in [0, 9] {
+                tokio::time::advance(Duration::from_secs(seconds)).await;
                 let error = web.load(&page, true).await.err().unwrap();
                 assert_eq!(error.kind, ErrorKind::Unavailable);
                 assert_eq!(fake.urls("a.4cdn.org").len(), 2);
             }
             // The site is back, and the thread has not changed since.
             fake.add_thread(1250, 2);
-            tokio::time::advance(REFRESH).await;
+            tokio::time::advance(Duration::from_secs(1)).await;
             assert_eq!(web.load(&page, true).await.unwrap().items.len(), 2);
             let last = fake.requests().pop().unwrap();
-            assert!(last.headers.iter().any(|header| header.0 == "if-modified-since"));
+            let since = last.headers.iter().find(|header| header.0 == "if-modified-since");
+            assert_eq!(since.unwrap().1, "Sun, 01 Nov 2026 12:00:00 GMT");
             assert_eq!(fake.urls("a.4cdn.org").len(), 3);
         });
     }
