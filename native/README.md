@@ -208,6 +208,11 @@ variable that sends the app there:
 node native/fake-web.mts
 ```
 
+With the variable set, the app stays apart from the ones on the real web: the
+folder for files from the web and the lock have `.test` added to their names, and
+on Linux it runs beside a Pixvitta that is already open. The library and the
+account are still the build's own.
+
 The gallery on ExHentai needs an account: 42 as `ipb_member_id`, and anything as
 `ipb_pass_hash`.
 
