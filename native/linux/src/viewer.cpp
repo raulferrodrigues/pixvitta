@@ -382,10 +382,14 @@ void Viewer::openRecent(int index)
 void Viewer::add(const QByteArray &location)
 {
     // One at a time, as it adds to what is open now.
-    if (location.isEmpty() || (m_loading && m_collection))
-        return;
+    if (!location.isEmpty() && !(m_loading && m_collection))
+        startAdding(location);
+}
+
+void Viewer::startAdding(const QByteArray &location)
+{
     Request request = requestFor(location);
-    request.adds = true;
+    request.adds = location;
     request.again = opened();
     load(request, [library = m_library, collection = m_collection, index = m_index, location](pv_collection **out) {
         return collection ? pv_library_add(library, collection.get(), size_t(index), location.constData(), out)
@@ -583,10 +587,17 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
     if (!collection) {
         // After a halt, the rate limit's own message says it all.
         if (status != PV_ERROR_HALTED) {
-            m_refused = [this, request, load] { this->load(request, load); };
+            m_refused = [this, request, load] {
+                if (request.adds.isEmpty())
+                    return this->load(request, load);
+                // To what is open by then. A new order of the files that is
+                // still loading is asked for again afterwards.
+                m_listAgain = m_listAgain || m_loading;
+                startAdding(request.adds);
+            };
             setError(problem(request, status), status == PV_ERROR_SIGN_IN_REQUIRED);
         }
-        if (request.adds)
+        if (!request.adds.isEmpty())
             emit addFinished(false);
         return;
     }
@@ -595,7 +606,7 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
     show(collection, kept >= 0 ? kept : int(pv_collection_selected(collection.get())));
     if (!request.quiet)
         setError(QString());
-    if (request.adds)
+    if (!request.adds.isEmpty())
         emit addFinished(true);
 }
 

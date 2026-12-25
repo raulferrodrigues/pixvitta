@@ -249,7 +249,8 @@ private:
         // It is the open collection, changed or as it is now, so the current
         // item stays.
         bool again = false;
-        bool adds = false;
+        // The source it adds to the open collection. Empty for anything else.
+        QByteArray adds;
         // The user didn't ask for it, so what the interface says stays.
         bool quiet = false;
     };
@@ -262,6 +263,8 @@ private:
     // Shows a collection in place of the open one, at an item.
     void show(const CollectionHandle &collection, int index);
     void add(const QByteArray &location);
+    // The same, in place of what is being loaded.
+    void startAdding(const QByteArray &location);
     void openMix(uint64_t mix, const QString &title);
     void reload(bool onlyFolders);
     // Does it at once, or once the user agrees that it replaces a mix.

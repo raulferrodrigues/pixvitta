@@ -99,6 +99,8 @@ final class Viewer {
         var again = false
         /// The user didn't ask for it, so what the interface says stays.
         var quiet = false
+        /// The source it adds to the open collection. Nil for anything else.
+        var adds: String?
         /// Called once it has been added, or was there already.
         var added: (() -> Void)?
     }
@@ -183,9 +185,15 @@ final class Viewer {
         guard let collection else { return open(location: location) }
         // One at a time, as it adds to what is open now.
         guard !loading else { return }
+        startAdding(location, to: collection, added: added)
+    }
+
+    /// The same, in place of what is being loaded.
+    private func startAdding(_ location: String, to collection: Collection, added: (() -> Void)?) {
         let index = index
         var request = request(for: location)
         request.again = true
+        request.adds = location
         request.added = added
         load(request) { library in
             var out: OpaquePointer?
@@ -301,7 +309,14 @@ final class Viewer {
         loading = true
         if !request.quiet { notice = nil }
         let library = library
-        let retry = { [weak self] () -> Void in self?.load(request, load) }
+        let retry = { [weak self] () -> Void in
+            guard let self else { return }
+            guard let location = request.adds, let open = self.collection else { return self.load(request, load) }
+            // To what is open by then. A new order of the files that is still
+            // loading is asked for again afterwards.
+            listAgain = listAgain || loading
+            startAdding(location, to: open, added: request.added)
+        }
         Task {
             let (collection, status) = await Task.detached(priority: .userInitiated) {
                 let (status, handle) = load(library)
