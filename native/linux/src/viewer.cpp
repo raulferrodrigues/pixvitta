@@ -239,6 +239,11 @@ void Viewer::minimize(QWindow *window) const
     window->setWindowStates(window->windowStates() | Qt::WindowMinimized);
 }
 
+void Viewer::setFullscreen(QWindow *window, bool fullscreen) const
+{
+    window->setWindowStates(window->windowStates().setFlag(Qt::WindowFullScreen, fullscreen));
+}
+
 void Viewer::forgetRecent(int index)
 {
     pv_library_forget_recent(m_library, size_t(index));
