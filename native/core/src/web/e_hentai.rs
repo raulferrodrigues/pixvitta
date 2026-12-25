@@ -150,7 +150,6 @@ impl Provider for EHentai {
                 size: None,
             });
             Ok(Loaded {
-                provider: site.id,
                 location: reference.page_url.clone(),
                 title,
                 origin: format!("{} · {count} pages", site.name),
@@ -903,7 +902,7 @@ mod tests {
 
             account.sign_in("42", "abcdef").unwrap();
             let loaded = web.load(&location, false).await.unwrap();
-            assert_eq!((loaded.provider, loaded.origin.as_str()), ("exhentai", "ExHentai · 90 pages"));
+            assert_eq!(loaded.origin, "ExHentai · 90 pages");
             loaded.viewing.thumbnail(39, Priority::Normal).unwrap().result().await.unwrap();
             loaded.viewing.media(89, Priority::High).result().await.unwrap();
             let index = |url: &String| url.starts_with(&location);

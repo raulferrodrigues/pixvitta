@@ -31,13 +31,14 @@ enum {
     PV_ERROR_DECODE = -4,
     PV_ERROR_MPV = -5,
     PV_ERROR_NOT_FOUND = -6,
-    /* Only for the web, from here on. */
+    /* Only for the web, from here on, except PV_ERROR_NO_MEDIA and
+     * PV_ERROR_ALREADY_THERE. */
     PV_ERROR_INVALID_LOCATION = -7,     /* not a complete address */
     PV_ERROR_UNSUPPORTED_LOCATION = -8, /* of a site the core doesn't know */
     PV_ERROR_RATE_LIMITED = -9,         /* the site asked for fewer requests */
     PV_ERROR_UNAVAILABLE = -10,         /* the site can't be reached */
     PV_ERROR_INVALID_RESPONSE = -11,
-    PV_ERROR_NO_MEDIA = -12, /* there is nothing to show at the address */
+    PV_ERROR_NO_MEDIA = -12, /* there is nothing to show at the address, or in a mix */
     PV_ERROR_CANCELLED = -13,
     PV_ERROR_HALTED = -14, /* see pv_library_rate_limited and pv_library_halt */
     PV_ERROR_BUSY = -15,   /* another running copy of the app uses the web */

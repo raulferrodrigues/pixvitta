@@ -177,7 +177,7 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
         case #selector(showNext): hasFiles && viewer.canStep(1)
         case #selector(showPrevious): hasFiles && viewer.canStep(-1)
         case #selector(refresh), #selector(toggleSources): viewer.collection != nil
-        case #selector(clearRecent): !viewer.recents.isEmpty
+        case #selector(clearRecent): viewer.recents.contains { !$0.pinned }
         case #selector(checkForUpdates): updates.canCheck
         case #selector(openOrigin): viewer.collection?.origin != nil
         case #selector(setOrder), #selector(toggleReverse): viewer.collection?.canSort != false

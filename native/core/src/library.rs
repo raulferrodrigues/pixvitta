@@ -11,6 +11,7 @@ use crate::collection::{Collection, Content, Member, Source};
 use crate::downloads::Downloads;
 use crate::electron;
 use crate::folder::{self, OpenError, Options, Order};
+use crate::lock;
 use crate::recents::{Recent, Recents};
 use crate::view::MediaSize;
 use crate::web::account::Account;
@@ -272,7 +273,7 @@ impl Library {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        lock(&self.state)
     }
 
     /// Loads a folder, or the folder a file is in, in the order it
@@ -392,7 +393,7 @@ impl Library {
 
     /// The web, started if it wasn't yet.
     fn web(&self) -> web::Result<Arc<Service>> {
-        let mut service = self.web.service.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut service = lock(&self.web.service);
         if self.web.over.load(Ordering::SeqCst) {
             return Err(web::Error::halted());
         }
@@ -417,7 +418,7 @@ impl Library {
     /// download that is being written is waited for.
     pub fn halt(&self) {
         self.web.over.store(true, Ordering::SeqCst);
-        if let Some(service) = &*self.web.service.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
+        if let Some(service) = &*lock(&self.web.service) {
             service.halt();
         }
         self.downloads.finish();

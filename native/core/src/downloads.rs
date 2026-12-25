@@ -9,6 +9,7 @@
 //! how it went.
 
 use crate::collection::{Collection, Source};
+use crate::lock;
 use crate::web::broker::is_cancellation;
 use crate::web::cache::CachedFile;
 use crate::web::ErrorKind::{RateLimited, SignInRequired};
@@ -16,7 +17,7 @@ use crate::web::service::Notice;
 use crate::web::source::name_for_type;
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 const SHOWN_AFTER: Duration = Duration::from_millis(900);
@@ -81,10 +82,6 @@ impl Downloads {
         Arc::new(Downloads { jobs: Mutex::default(), written: Condvar::new(), notice })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Jobs> {
-        self.jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
     /// Saves an item in a folder, which need not exist. One that is on its
     /// way already isn't saved twice. False if the item isn't from the web.
     pub fn start(self: &Arc<Self>, collection: &Collection, index: usize, directory: &Path) -> bool {
@@ -92,7 +89,7 @@ impl Downloads {
             return false;
         };
         let item = source.id(place);
-        let mut jobs = self.lock();
+        let mut jobs = lock(&self.jobs);
         let same = |job: &Job| !job.together && !job.row.state.ended() && job.source.id(job.place) == item;
         if jobs.over || jobs.list.iter().any(same) {
             return !jobs.over;
@@ -107,7 +104,7 @@ impl Downloads {
     /// collection is. False if a site doesn't want that, or if another
     /// collection is still being saved.
     pub fn start_all(self: &Arc<Self>, collection: &Collection, directory: &Path) -> bool {
-        let mut jobs = self.lock();
+        let mut jobs = lock(&self.jobs);
         if jobs.over || jobs.whole_collection() || !collection.can_download_all() {
             return false;
         }
@@ -123,20 +120,20 @@ impl Downloads {
 
     /// The downloads, oldest first, with what they are of.
     pub fn list(&self) -> (Vec<Row>, Collection) {
-        let jobs = self.lock();
+        let jobs = lock(&self.jobs);
         let items = jobs.list.iter().map(|job| (job.source.clone(), job.place));
         (jobs.list.iter().map(|job| job.row).collect(), Collection::of(items))
     }
 
     /// Whether a whole collection is being saved.
     pub fn whole_collection(&self) -> bool {
-        self.lock().whole_collection()
+        lock(&self.jobs).whole_collection()
     }
 
     /// Starts no more, and waits for the files that are being written, which
     /// would be left half done. For when the app quits.
     pub fn finish(&self) {
-        let mut jobs = self.lock();
+        let mut jobs = lock(&self.jobs);
         jobs.over = true;
         let done = self.written.wait_while(jobs, |jobs| jobs.writing > 0);
         drop(done);
@@ -144,21 +141,21 @@ impl Downloads {
 
     /// Runs what writes a file, unless the app is quitting.
     fn write(&self, save: impl FnOnce() -> Result<PathBuf>) -> Result<PathBuf> {
-        let mut jobs = self.lock();
+        let mut jobs = lock(&self.jobs);
         if jobs.over {
             return Err(ErrorKind::Interrupted.into());
         }
         jobs.writing += 1;
         drop(jobs);
         let saved = save();
-        self.lock().writing -= 1;
+        lock(&self.jobs).writing -= 1;
         self.written.notify_all();
         saved
     }
 
     /// Forgets every download, and starts no more. For when the app quits.
     pub fn end(&self) {
-        let mut jobs = self.lock();
+        let mut jobs = lock(&self.jobs);
         jobs.over = true;
         let gone = std::mem::take(&mut jobs.list);
         drop(jobs);
@@ -196,7 +193,7 @@ impl Downloads {
     }
 
     fn set(&self, id: u64, state: State) -> Option<(Arc<Source>, usize, PathBuf)> {
-        let mut jobs = self.lock();
+        let mut jobs = lock(&self.jobs);
         let job = jobs.list.iter_mut().find(|job| job.row.id == id)?;
         job.row.state = state;
         Some((job.source.clone(), job.place, job.directory.clone()))
@@ -205,7 +202,7 @@ impl Downloads {
     /// `refused` says that the rest of a whole collection would fail as well,
     /// as far as it is from the same source.
     fn ended(self: &Arc<Self>, id: u64, state: State, refused: bool) {
-        let mut jobs = self.lock();
+        let mut jobs = lock(&self.jobs);
         let Some(job) = jobs.list.iter_mut().find(|job| job.row.id == id) else {
             return;
         };
@@ -230,7 +227,7 @@ impl Downloads {
         let downloads = self.clone();
         if let Some(page) = source.page() {
             page.later(SHOWN_AFTER, move || {
-                let mut jobs = downloads.lock();
+                let mut jobs = lock(&downloads.jobs);
                 let gone: Vec<_> = jobs.list.extract_if(.., |job| ended.contains(&job.row.id)).collect();
                 drop(jobs);
                 drop(gone);

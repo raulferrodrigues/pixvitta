@@ -135,8 +135,8 @@ struct ImageItem::Reader
     bool thumbnailRead = false, mediaRead = false;
     bool video = false;
     bool thumbnailOnly = false;
-    // Set by the first job, then only read.
     bool preload = false;
+    // Set by the first job, then only read.
     pv_animation *animation = nullptr;
 
     // The first frame, for when the item shows this file. Only used on the
