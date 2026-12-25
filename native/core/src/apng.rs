@@ -5,7 +5,7 @@
 
 use image::error::{DecodingError, ImageFormatHint};
 use image::metadata::Orientation;
-use image::{ColorType, Delay, Frame, ImageError, ImageFormat, ImageResult, Limits, Pixel, Rgba, RgbaImage};
+use image::{Delay, Frame, ImageError, ImageFormat, ImageResult, Pixel, Rgba, RgbaImage};
 use png::{BlendOp, DisposeOp, FrameControl, Transformations};
 use std::io::{BufRead, Seek};
 
@@ -41,12 +41,8 @@ pub fn open<R: BufRead + Seek>(file: R) -> ImageResult<Option<Apng<R>>> {
         return Ok(None);
     };
     let (width, height) = info.size();
-    // The canvas, what is restored on it, and a frame.
-    let mut limits = Limits::default();
-    for _ in 0..3 {
-        if limits.reserve_buffer(width, height, ColorType::Rgba8).is_err() {
-            return Ok(None);
-        }
+    if !crate::image::can_play(width, height) {
+        return Ok(None);
     }
     Ok(Some(Apng {
         remaining: animation.num_frames,
