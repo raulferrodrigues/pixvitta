@@ -61,10 +61,12 @@ final class Viewer {
     @ObservationIgnored private var copied: Fetch?
 
     /// Keeps the library, and the thumbnails and files from the web, in these
-    /// folders, which need not exist. The first time, the library starts with
-    /// what the Electron app has in its own.
-    init(configDirectory: URL, thumbnailCache: URL, webCache: URL, electronDirectory: URL) {
-        library = Library(directory: configDirectory, webCache: webCache, electronDirectory: electronDirectory)
+    /// folders, which need not exist. `webLock` is the file that lets one app
+    /// at a time use the web. The first time, the library starts with what the
+    /// Electron app has in its own folder.
+    init(configDirectory: URL, thumbnailCache: URL, webCache: URL, webLock: URL, electronDirectory: URL) {
+        library = Library(directory: configDirectory, webCache: webCache, webLock: webLock,
+                          electronDirectory: electronDirectory)
         thumbnailer = Thumbnailer(directory: thumbnailCache)
         pv_library_settings(library.handle, &settings)
         looping = settings.video_loop
@@ -586,9 +588,9 @@ private final class Library: @unchecked Sendable {
     /// Called when `pv_library_rate_limited` or the downloads have changed.
     @MainActor var onWakeup: (() -> Void)?
 
-    init(directory: URL, webCache: URL, electronDirectory: URL) {
+    init(directory: URL, webCache: URL, webLock: URL, electronDirectory: URL) {
         handle = pv_library_open(directory.path(percentEncoded: false), webCache.path(percentEncoded: false),
-                                 electronDirectory.path(percentEncoded: false))
+                                 webLock.path(percentEncoded: false), electronDirectory.path(percentEncoded: false))
         pv_library_set_wakeup_callback(handle, { @Sendable context in
             // On the core's thread. Closing the library waits for this.
             let library = Unmanaged<Library>.fromOpaque(context!).takeUnretainedValue()

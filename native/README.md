@@ -116,7 +116,9 @@ The library is `~/.config/pixvitta-native-dev/library.json`, and thumbnails
 are cached in `~/.cache/pixvitta-native-dev/thumbnails` (without `-dev` in a
 stable build). Files from the web are in `~/.cache/pixvitta-native/web` for
 every flavor, which is emptied each time the app starts using it. Only one app
-at a time can: two would send a site more requests than it allows. The account for ExHentai is in
+at a time can: two would send a site more requests than it allows. The one that
+does holds a lock on `~/.config/pixvitta-native-web.lock`, which is not in the
+cache because that can be cleared at any time. The account for ExHentai is in
 `exhentai.json` next to the library, which only the user can read. None of
 them is shared with the Electron app. The first time it starts, without a
 library, the app takes over the Electron app's settings, recent sources, mixes
@@ -187,7 +189,8 @@ It opens folders, images and videos from the Finder too (Open With), and
 The library and the account for ExHentai are in
 `~/Library/Application Support/Pixvitta Native Dev`, and the thumbnails in
 `~/Library/Caches/Pixvitta Native Dev`; without the `Dev` for a stable build.
-Files from the web are in `~/Library/Caches/Pixvitta Native/web` for both.
+Files from the web are in `~/Library/Caches/Pixvitta Native/web` for both, and
+the lock is `~/Library/Application Support/Pixvitta Native Web.lock`.
 
 The core's tests need the settings in `core/.cargo/config.toml`, which cargo
 only reads there:

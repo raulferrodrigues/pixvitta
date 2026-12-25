@@ -114,18 +114,26 @@ typedef struct pv_collection pv_collection;
 
 /* Reads the library from the app's configuration folder, which need not
  * exist. Whatever is missing or damaged there has its default. NULL keeps
- * the library in memory only. The other folder is for files from the web, and
- * is emptied each time the app starts using it; NULL allows no web sources.
+ * the library in memory only. The web cache folder is for files from the web,
+ * and is emptied each time the app starts using it.
+ *
+ * The app keeps `web_lock_file` locked from the first web source it tries to
+ * open until the library is closed and its collections and downloads are
+ * released. Every copy of the app on this account must be given the same one,
+ * as two would together send a site more requests than it allows. It must be
+ * outside the cache, which the user may clear while the app runs: a lock on a
+ * deleted file stops nobody. NULL for the web folder or the lock allows no web
+ * sources.
  *
  * The first time, when there is no library yet, it starts with the settings,
  * recent sources and mixes of the Electron app, and what its folders remember.
- * The last folder is that app's. Nothing in there is changed, and it need not
- * exist; NULL starts afresh.
+ * `electron_directory` is that app's folder. Nothing in there is changed, and
+ * it need not exist; NULL starts afresh.
  *
  * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
  * https://host/path go to http://127.0.0.1:port/host/path instead. */
 pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory,
-                            const char *electron_directory);
+                            const char *web_lock_file, const char *electron_directory);
 /* Closing does not save. */
 void pv_library_close(pv_library *library);
 /* Writes what has changed since the last save, if anything has. Nothing else
@@ -143,12 +151,13 @@ int pv_library_change_settings(pv_library *library, const pv_settings *settings)
 
 /* Loads the media files at the top level of a folder, in the order that
  * folder remembers. The path may also be a file: its folder is loaded, with
- * the file selected. An address starting with https:// loads what is there
- * instead: a thread or a gallery. It waits for the disk or the site, so call
- * it from a worker thread. It changes nothing in the library, and its result
- * can be dropped; pass it to pv_library_show to open it. PV_ERROR_NOT_FOUND
- * if there is no such thing, PV_ERROR_UNSUPPORTED for a file that is not an
- * image or a video. */
+ * the file selected. A hidden file brings in the folder's other hidden files,
+ * which stay through reloads until include_hidden is turned on and off again.
+ * An address starting with https:// loads what is there instead: a thread or a
+ * gallery. It waits for the disk or the site, so call it from a worker thread.
+ * It changes nothing in the library, and its result can be dropped; pass it to
+ * pv_library_show to open it. PV_ERROR_NOT_FOUND if there is no such thing,
+ * PV_ERROR_UNSUPPORTED for a file that is not an image or a video. */
 int pv_library_load(const pv_library *library, const char *location, pv_collection **out);
 /* Loads the open collection again, with the settings now in effect. The item
  * at `index` stays selected, or the one that takes its place if it is

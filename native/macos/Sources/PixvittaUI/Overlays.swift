@@ -38,9 +38,6 @@ final class VideoControlsState {
         scrubbing = false
         resumes = false
     }
-
-    /// A drag belongs to the video it started on.
-    func sourceChanged() { endScrub() }
 }
 
 /// Playback controls that float over a video: play or pause, the time, a seek
@@ -285,12 +282,18 @@ struct FilenameFlash: View {
 struct ErrorNotice: View {
     let viewer: Viewer
     /// Stays while the notice fades away.
-    private let last = State(initialValue: "")
+    private let last = State(initialValue: (text: "", isError: false))
+
+    private var shown: (text: String, isError: Bool) {
+        if let error = viewer.error { return (error, true) }
+        if let notice = viewer.notice { return (notice, false) }
+        return last.wrappedValue
+    }
 
     var body: some View {
         HStack(spacing: 10) {
-            if viewer.notice == nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
-            Text(viewer.error ?? viewer.notice ?? last.wrappedValue).lineLimit(2)
+            if shown.isError { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
+            Text(shown.text).lineLimit(2)
             if viewer.signInNeeded { SignInButton().buttonStyle(.glass).controlSize(.small) }
             Button {
                 viewer.dismissError()
@@ -309,7 +312,7 @@ struct ErrorNotice: View {
         .glassEffect(.overMedia, in: .capsule)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .onChange(of: viewer.error ?? viewer.notice, initial: true) { _, text in
-            if let text { last.wrappedValue = text }
+            if text != nil { last.wrappedValue = shown }
         }
     }
 }

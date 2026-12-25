@@ -188,9 +188,10 @@ impl From<web::Error> for LoadError {
 /// What the web needs, which starts when the first address is opened.
 #[derive(Default)]
 struct WebAccess {
-    /// Where files from the web are kept while the app runs. None allows no
-    /// web sources.
+    /// Where files from the web are kept while the app runs, and the file it
+    /// locks meanwhile. Without both there are no web sources.
     cache: Option<PathBuf>,
+    lock: Option<PathBuf>,
     service: Mutex<Option<Arc<Service>>>,
     limited: Arc<AtomicBool>,
     /// No request may start any more, as the app is quitting.
@@ -232,9 +233,15 @@ impl Library {
     /// `directory` holds the app's configuration and need not exist. A
     /// missing or unreadable file, or a part of it, means the defaults.
     /// `web_cache` is for files from the web, and is emptied when it is used.
+    /// `web_lock` is the file that lets one app at a time use the web.
     /// Without a file yet, the library starts with what the Electron app has in
     /// its own folder, `electron`.
-    pub fn open(directory: Option<&Path>, web_cache: Option<&Path>, electron: Option<&Path>) -> Library {
+    pub fn open(
+        directory: Option<&Path>,
+        web_cache: Option<&Path>,
+        web_lock: Option<&Path>,
+        electron: Option<&Path>,
+    ) -> Library {
         let file = directory.map(|directory| directory.join(FILE_NAME));
         let stored = file.as_ref().map(std::fs::read);
         let first_start = matches!(&stored, Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound);
@@ -256,7 +263,8 @@ impl Library {
             changed,
             ..State::default()
         };
-        let web = WebAccess { cache: web_cache.map(Path::to_path_buf), ..WebAccess::default() };
+        let (cache, lock) = (web_cache.map(Path::to_path_buf), web_lock.map(Path::to_path_buf));
+        let web = WebAccess { cache, lock, ..WebAccess::default() };
         let account = Account::open(directory.map(|directory| directory.join(ACCOUNT_FILE_NAME)));
         let notice = Arc::default();
         let downloads = Downloads::new(Arc::clone(&notice));
@@ -391,11 +399,11 @@ impl Library {
         if let Some(service) = &*service {
             return Ok(service.clone());
         }
-        let cache = self.web.cache.clone();
-        let cache = cache.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
+        let places = self.web.cache.clone().zip(self.web.lock.clone());
+        let (cache, lock) = places.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
         let test_port = std::env::var(TEST_PORT).ok().and_then(|port| port.parse().ok());
         let transport = move || Https::new(test_port);
-        let started = Service::start(cache, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
+        let started = Service::start(cache, lock, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
         Ok(service.insert(Arc::new(started)).clone())
     }
 
@@ -597,7 +605,7 @@ mod tests {
         }
 
         fn library(&self) -> Library {
-            Library::open(Some(&self.0.join("config")), None, Some(&self.0.join("electron")))
+            Library::open(Some(&self.0.join("config")), None, None, Some(&self.0.join("electron")))
         }
 
         fn show(&self, library: &Library, name: &str) {
@@ -796,6 +804,49 @@ mod tests {
         std::fs::remove_file(fixture.0.join("one/one-3.jpg")).unwrap();
         let folder = library.reload(&folder, 2, false).unwrap();
         assert_eq!(names(&folder)[folder.selected], "one-1");
+    }
+
+    #[test]
+    fn hidden_files_stay_after_opening_one_until_the_setting_hides_them() {
+        let fixture = with_files("hidden", &[("one", 2), ("two", 1)]);
+        for name in [".a", ".b"] {
+            std::fs::write(fixture.0.join(format!("one/{name}.jpg")), "x").unwrap();
+        }
+        let library = fixture.library();
+        let shown = |collection: &Collection| names(collection)[collection.selected].clone();
+        let include_hidden = |include_hidden| library.change_settings(Settings { include_hidden, ..library.settings() });
+
+        let opened = library.load(&fixture.0.join("one/.b.jpg")).unwrap();
+        library.show(&opened);
+        library.change_settings(Settings { reverse_file_order: true, ..library.settings() });
+        let folder = library.reload(&opened, opened.selected, true).unwrap();
+        assert_eq!((names(&folder), shown(&folder)), (["one-2", "one-1", ".b", ".a"].map(String::from).to_vec(), ".b".into()));
+        // Every reload after that keeps them too.
+        let folder = library.reload(&folder, folder.selected, false).unwrap();
+        assert_eq!((folder.count(), shown(&folder)), (4, ".b".into()));
+
+        // In a mix as well, also when making it puts the folder in another
+        // order. The other sources keep to the setting.
+        std::fs::write(fixture.0.join("two/.c.jpg"), "x").unwrap();
+        library.show(&library.load(&fixture.0.join("two")).unwrap());
+        library.change_settings(Settings { reverse_file_order: false, ..library.settings() });
+        let mix = library.add(&folder, folder.selected, &fixture.0.join("two")).unwrap();
+        library.show(&mix);
+        let expected = [".a", "two-1", ".b", "one-1", "one-2"].map(String::from).to_vec();
+        assert_eq!((names(&mix), shown(&mix)), (expected.clone(), ".b".into()));
+        let mix = library.reload(&mix, mix.selected, false).unwrap();
+        assert_eq!((names(&mix), shown(&mix)), (expected, ".b".into()));
+
+        // Turning the setting on and off hides them, and the one on screen
+        // makes way for the file that takes its place.
+        for (collection, left, next) in [(folder, vec!["one-2", "one-1"], "one-1"), (mix, vec!["one-1", "two-1", "one-2"], "one-2")] {
+            library.show(&collection);
+            include_hidden(true);
+            let all = library.reload(&collection, collection.selected, true).unwrap();
+            include_hidden(false);
+            let rest = library.reload(&all, all.selected, true).unwrap();
+            assert_eq!((shown(&all), names(&rest), shown(&rest)), (".b".into(), left.into_iter().map(String::from).collect(), next.into()));
+        }
     }
 
     #[test]

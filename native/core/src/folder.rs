@@ -81,6 +81,9 @@ pub struct Folder {
     order: Order,
     /// Decides a random order.
     seed: u64,
+    /// It has its hidden files although the options leave them out, as it was
+    /// opened with one of them.
+    reveals_hidden: bool,
 }
 
 pub struct Entry {
@@ -151,15 +154,14 @@ pub fn open(path: &Path, options: Options) -> Result<Folder, OpenError> {
     let path = absolute(path)?;
     let metadata = path.metadata()?;
     if metadata.is_dir() {
-        return read(&path, options, new_seed());
+        return read(&path, options, new_seed(), false);
     }
     // Before its folder is read, which would be once for each of many.
     if !metadata.is_file() || listing(&path).is_none() {
         return Err(OpenError::Unsupported);
     }
     let hidden = path.file_name().is_some_and(is_hidden);
-    let options = Options { include_hidden: options.include_hidden || hidden, ..options };
-    let mut folder = read(path.parent().ok_or(OpenError::Unsupported)?, options, new_seed())?;
+    let mut folder = read(path.parent().ok_or(OpenError::Unsupported)?, options, new_seed(), hidden)?;
     folder.selected = folder.find(path.as_os_str().as_bytes()).ok_or(OpenError::Unsupported)?;
     Ok(folder)
 }
@@ -173,11 +175,13 @@ pub fn location(path: &Path) -> Result<PathBuf, OpenError> {
     }
 }
 
-/// Reads the folder again. A random order stays as it was.
+/// Reads the folder again. A random order stays as it was, and so do the
+/// hidden files that opening one of them let in. Once the options include
+/// hidden files themselves, a later refresh without them leaves them out.
 pub fn refresh(folder: &Folder, options: Options) -> Result<Folder, OpenError> {
     let location = Path::new(OsStr::from_bytes(folder.location.as_bytes()));
     let seed = if folder.order == Order::Random { folder.seed } else { new_seed() };
-    read(location, options, seed)
+    read(location, options, seed, folder.reveals_hidden)
 }
 
 impl Folder {
@@ -222,12 +226,13 @@ struct Found {
     entry: Entry,
 }
 
-fn read(location: &Path, options: Options, seed: u64) -> Result<Folder, OpenError> {
+/// `reveal` lets hidden files in whatever the options say.
+fn read(location: &Path, options: Options, seed: u64, reveal: bool) -> Result<Folder, OpenError> {
     let mut found: Vec<Found> = std::fs::read_dir(location)?
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| {
             let name = entry.file_name();
-            if !options.include_hidden && is_hidden(&name) {
+            if !options.include_hidden && !reveal && is_hidden(&name) {
                 return None;
             }
             let path = location.join(&name);
@@ -254,6 +259,7 @@ fn read(location: &Path, options: Options, seed: u64) -> Result<Folder, OpenErro
         selected: 0,
         order: options.order,
         seed,
+        reveals_hidden: reveal && !options.include_hidden,
     })
 }
 

@@ -87,9 +87,11 @@ class Viewer : public QObject
 
 public:
     // Keeps the library, the thumbnails and files from the web in these
-    // folders.
+    // folders. `webLock` is the file that lets one app at a time use the web.
+    // The first time, the library starts with what the Electron app has in
+    // `electronDirectory`.
     Viewer(const QString &configDirectory, const QString &thumbnailDirectory, const QString &webDirectory,
-           const QString &electronDirectory);
+           const QString &webLock, const QString &electronDirectory);
     ~Viewer() override;
 
     static Viewer *instance();
