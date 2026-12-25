@@ -39,6 +39,7 @@ The samples, from those references:
 | `jpeg/orientation-N.jpg` | the pattern stored rotated, then `python3 exif_orientation.py IN OUT N` |
 | `png/animated.png` | Pillow 12.1: the three frames as RGB, `save(save_all=True, append_images=..., duration=[100, 200, 300], loop=0)`; `png/animated-default-image.png` also has `default_image=True`, with the mirrored pattern as the still |
 | `png/animated-parts.png` | `python3 animated_png.py` |
+| `png/animated-large.png` | `ffmpeg -f lavfi -i "color=white:s=6700x6700:r=10:d=0.2,negate=enable='eq(n,1)'" -pix_fmt gray -fflags +bitexact -f apng` |
 | `gif/animated.gif` | `convert -delay 10 a.png -delay 20 b.png -delay 30 c.png -loop 0` (b and c are the pattern mirrored and flipped) |
 | `gif/short-delays.gif` | `convert -size 8x8 -delay 0 xc:'rgb(220,40,40)' -delay 1 xc:'rgb(40,180,60)' -delay 2 xc:'rgb(40,70,210)' -loop 0` |
 | `webp/animated.webp` | Pillow 10.2: the three frames as RGB, `save(save_all=True, append_images=..., duration=[100, 200, 300], loop=0, lossless=True)` (ffmpeg's libwebp_anim does not keep the durations it is given) |
