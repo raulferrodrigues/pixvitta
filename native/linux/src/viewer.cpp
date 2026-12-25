@@ -395,9 +395,16 @@ void Viewer::openRecent(int index)
 
 void Viewer::add(const QByteArray &location)
 {
+    if (location.isEmpty())
+        return;
     // One at a time, as it adds to what is open now.
-    if (!location.isEmpty() && !(m_loading && m_collection))
-        startAdding(location);
+    if (m_loading && m_collection) {
+        setError(QString());
+        setNotice(tr("“%1” was not added, as something else was still loading. Add it again.")
+                      .arg(requestFor(location).name));
+        return;
+    }
+    startAdding(location);
 }
 
 void Viewer::startAdding(const QByteArray &location)
