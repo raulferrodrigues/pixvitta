@@ -11,11 +11,15 @@ use crate::sniff::{self, Format};
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::metadata::Orientation;
-use image::{AnimationDecoder, Delay, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader};
+use image::{AnimationDecoder, Delay, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// Larger pictures are refused, in bytes as the `image` crate decodes them.
+/// Its default, half of this, is too little for a 200-megapixel photo.
+const MAX_BYTES: u64 = 1 << 30;
 
 pub struct Decoded {
     pub width: u32,
@@ -92,6 +96,7 @@ fn open(path: &Path) -> Result<(File, Option<Format>), DecodeError> {
 
 fn decode_reader<R: BufRead + Seek>(reader: ImageReader<R>) -> Result<Decoded, DecodeError> {
     let mut decoder = reader.into_decoder()?;
+    check_size(&decoder)?;
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
@@ -102,6 +107,15 @@ fn decode_reader<R: BufRead + Seek>(reader: ImageReader<R>) -> Result<Decoded, D
         .and_then(|icc| srgb_transform(&icc));
     let picture = DynamicImage::from_decoder(decoder)?;
     Ok(finish(picture, orientation, srgb.as_deref()))
+}
+
+/// Call it before decoding: a small file can claim any size, and the `image`
+/// crate only checks it in `ImageReader::decode`.
+fn check_size(decoder: &impl ImageDecoder) -> Result<(), DecodeError> {
+    if decoder.total_bytes() > MAX_BYTES {
+        return Err(DecodeError::Decode);
+    }
+    Ok(())
 }
 
 fn finish(mut picture: DynamicImage, orientation: Orientation, srgb: Option<&Transform>) -> Decoded {
@@ -245,6 +259,8 @@ impl Playback {
             Some(Format::HeifSequence) => return Playback::of_sequence(read_all(file)?),
             Some(Format::Image(ImageFormat::Gif)) => {
                 let mut decoder = GifDecoder::new(BufReader::new(file))?;
+                // It has no limits unless given some. One too large to play is a still.
+                decoder.set_limits(Limits::default())?;
                 (look(&mut decoder), decoder.into_frames())
             }
             Some(Format::Image(ImageFormat::Png)) => {
@@ -259,6 +275,7 @@ impl Playback {
                 if !decoder.has_animation() {
                     return Ok(None);
                 }
+                check_size(&decoder)?;
                 (look(&mut decoder), decoder.into_frames())
             }
             _ => return Ok(None),
@@ -314,5 +331,22 @@ fn frame_duration(frame: &Frame) -> u32 {
         100
     } else {
         milliseconds
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_still_too_large_for_memory_is_refused() {
+        // Terabytes, says its header.
+        let path = std::env::temp_dir().join(format!("pixvitta-huge-{}.png", std::process::id()));
+        let mut encoder = png::Encoder::new(File::create(&path).unwrap(), 2_000_000, 2_000_000);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.write_header().unwrap().write_chunk(png::chunk::IDAT, &[]).unwrap();
+        let result = decode(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert!(matches!(result, Err(DecodeError::Decode)));
     }
 }
