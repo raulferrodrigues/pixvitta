@@ -4,12 +4,11 @@ import Pixvitta
 
 // The settings, and the keyboard shortcuts as a second page of the same
 // dialog.
-T.Popup {
+DialogFrame {
     id: dialog
 
     property string page: "settings"
     readonly property bool shortcuts: page === "shortcuts"
-    readonly property FocusMemory memory: FocusMemory { target: dialog }
 
     // Keeps the page at its end while it is still being laid out.
     property bool atEnd: false
@@ -23,32 +22,15 @@ T.Popup {
             scroll.scrollTo(scroll.maximum, false)
     }
 
-    parent: T.Overlay.overlay
-    // Not anchored, as that doesn't follow the scale.
-    x: Math.round((parent.width - width * scale) / 2)
-    y: Math.round((parent.height - height * scale) / 2)
-    scale: Ui.scale
-    transformOrigin: T.Popup.TopLeft
+    shade: "#a6000000"
     width: Math.min(720, parent.width / scale - 32)
     height: Math.min(implicitHeight, Math.min(900, parent.height / scale * 0.88))
     implicitHeight: header.height + body.contentHeight + 1
-    modal: true
-    focus: true
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
     onPageChanged: body.contentY = 0
     onAboutToShow: body.contentY = 0
     onOpened: atEnd = false
 
-    T.Overlay.modal: Rectangle {
-        color: "#a6000000"
-        Behavior on opacity { NumberAnimation { duration: Ui.duration(120) } }
-    }
-    enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Ui.duration(120) }
-    }
-    exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Ui.duration(90) }
-    }
     background: Rectangle {
         radius: 16
         color: Theme.background
