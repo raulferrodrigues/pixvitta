@@ -178,6 +178,7 @@ final class PictureView: NSView {
         updateLoading()
         if !source.isVideo, !source.thumbnailOnly, let preload = preloads.removeValue(forKey: source.file) ?? nil {
             reader = preload
+            preload.preload = false
             if let first = preload.first { decoded(first, by: preload) }
         } else {
             let reader = Reader(source, preload: false, thumbnailer: thumbnailer)
@@ -302,12 +303,13 @@ private final class Reader {
     /// The first frame, for when the view shows this file.
     var first: Frame?
     var cancelled: Bool { job.cancelled.value }
+    /// It is for a neighbour, which isn't on screen yet.
+    var preload: Bool
 
     private let job: Job
     /// What to read, each unless it isn't wanted, or once a job has it.
     private var thumbnail: Fetch?
     private var media: Fetch?
-    private let preload: Bool
     private var tell: (@MainActor @Sendable (Result) -> Void)?
 
     init(_ source: PictureView.Source, preload: Bool, thumbnailer: Thumbnailer) {
