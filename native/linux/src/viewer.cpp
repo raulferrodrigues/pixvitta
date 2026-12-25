@@ -45,9 +45,10 @@ bool isAddress(const QString &location)
 } // namespace
 
 Viewer::Viewer(const QString &configDirectory, const QString &thumbnailDirectory, const QString &webDirectory,
-               const QString &webLock)
+               const QString &webLock, const QString &electronDirectory)
     : m_library(pv_library_open(QFile::encodeName(configDirectory).constData(),
-                                QFile::encodeName(webDirectory).constData(), QFile::encodeName(webLock).constData()))
+                                QFile::encodeName(webDirectory).constData(), QFile::encodeName(webLock).constData(),
+                                QFile::encodeName(electronDirectory).constData()))
     , m_thumbnailer(std::shared_ptr<pv_thumbnailer>(
           pv_thumbnailer_create(QFile::encodeName(thumbnailDirectory).constData()), pv_thumbnailer_release))
     , m_settings(new Settings(m_library, this))
@@ -633,7 +634,7 @@ void Viewer::setLoading(bool loading)
 
 void Viewer::setError(const QString &error, bool signInNeeded)
 {
-    if (error == m_error)
+    if (error.isEmpty() && m_error.isEmpty())
         return;
     m_error = error;
     m_signInNeeded = signInNeeded;
