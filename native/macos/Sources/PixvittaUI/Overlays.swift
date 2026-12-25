@@ -38,9 +38,6 @@ final class VideoControlsState {
         scrubbing = false
         resumes = false
     }
-
-    /// A drag belongs to the video it started on.
-    func sourceChanged() { endScrub() }
 }
 
 /// Playback controls that float over a video: play or pause, the time, a seek
