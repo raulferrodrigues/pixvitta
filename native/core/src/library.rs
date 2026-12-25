@@ -34,7 +34,8 @@ const FILE_NAME: &str = "library.json";
 const ACCOUNT_FILE_NAME: &str = "exhentai.json";
 const MAX_FOLDERS: usize = 1000;
 /// Names the port the fake web answers on, for trying the app without
-/// sending anything to a real site.
+/// sending anything to a real site. The app then uses a cache and a lock of
+/// its own, named like the given ones with `.test` added.
 const TEST_PORT: &str = "PIXVITTA_TEST_WEB_PORT";
 
 /// Matches `pv_layout` in pixvitta.h.
@@ -331,9 +332,12 @@ impl Library {
     /// Loads one more source into the open collection, which makes it a mix.
     /// The item at `index` stays selected.
     pub fn add(&self, collection: &Collection, index: usize, location: &Path) -> Result<Collection, LoadError> {
-        let known = if is_address(location) { location.to_path_buf() } else { folder::location(location)? };
-        let known = CString::new(known.as_os_str().as_bytes().trim_ascii()).unwrap_or_default();
-        if collection.is_member(&known) {
+        let known = if is_address(location) {
+            CString::new(location.as_os_str().as_bytes().trim_ascii())
+        } else {
+            CString::new(folder::location(location)?.as_os_str().as_bytes())
+        };
+        if collection.is_member(&known.unwrap_or_default()) {
             return Err(LoadError::AlreadyThere);
         }
         let options = self.scan_options(None);
@@ -388,7 +392,15 @@ impl Library {
         }
         let places = self.web.cache.clone().zip(self.web.lock.clone());
         let (cache, lock) = places.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
-        let test_port = std::env::var(TEST_PORT).ok().and_then(|port| port.parse().ok());
+        let (cache, lock, test_port) = match std::env::var_os(TEST_PORT) {
+            Some(port) => {
+                let port = port.to_str().and_then(|port| port.parse().ok());
+                // Not the real web instead, which the run is not meant for.
+                let port = port.ok_or_else(|| web::Error::unavailable(format!("{TEST_PORT} is not a port")))?;
+                (cache.with_added_extension("test"), lock.with_added_extension("test"), Some(port))
+            }
+            None => (cache, lock, None),
+        };
         let transport = move || Https::new(test_port);
         let started = Service::start(cache, lock, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
         Ok(service.insert(Arc::new(started)).clone())
@@ -792,5 +804,21 @@ mod tests {
 
         library.show(&mix.without(0, 0));
         assert_eq!(titles(&library), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_folder_is_known_by_its_exact_name() {
+        let fixture = with_files("exact-name", &[("one", 1)]);
+        // The same but for a space at the end.
+        std::fs::create_dir_all(fixture.0.join("one ")).unwrap();
+        std::fs::write(fixture.0.join("one /other.jpg"), "x").unwrap();
+        let library = fixture.library();
+        let one = library.load(&fixture.0.join("one")).unwrap();
+        let mix = library.add(&one, 0, &fixture.0.join("one ")).unwrap();
+        assert_eq!(names(&mix), ["one-1", "other"]);
+        assert!(matches!(library.add(&mix, 0, &fixture.0.join("one ")), Err(LoadError::AlreadyThere)));
+        // Spaces around an address don't count.
+        let page = Collection::alone(Source::missing(c"https://nhentai.net/g/1/".into(), c"".into()));
+        assert!(matches!(library.add(&page, 0, Path::new(" https://nhentai.net/g/1/ ")), Err(LoadError::AlreadyThere)));
     }
 }
