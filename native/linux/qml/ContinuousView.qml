@@ -36,10 +36,10 @@ Item {
             scroll.scrollBy(page, smooth)
         else if (event.key === Qt.Key_PageUp)
             scroll.scrollBy(-page, smooth)
-        else if (event.key === Qt.Key_Home)
-            scroll.scrollTo(0, false)
-        else if (event.key === Qt.Key_End)
-            scroll.scrollTo(layout.maxY, false)
+        else if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+            scroll.stop()
+            layout.scrollTo(event.key === Qt.Key_Home ? -Infinity : Infinity)
+        }
         // Space keeps playing and pausing while a video is current.
         else if (event.key === Qt.Key_Space && !Viewer.currentIsVideo)
             scroll.scrollBy(event.modifiers & Qt.ShiftModifier ? -page : page, smooth)

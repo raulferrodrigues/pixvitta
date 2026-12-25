@@ -51,7 +51,8 @@ public:
     // Makes a file on screen the current one where it is, until the user
     // scrolls.
     Q_INVOKABLE void lookAt(int index);
-    // Scrolls as the user asks; the current file follows.
+    // Scrolls as the user asks, to either end for an infinite `y`; the current
+    // file follows.
     Q_INVOKABLE void scrollTo(qreal y);
     // Makes the column wider by keyboard steps, or narrower.
     Q_INVOKABLE void widen(int steps);

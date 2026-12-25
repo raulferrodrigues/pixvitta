@@ -211,12 +211,10 @@ void ScrollLayout::lookAt(int index)
 void ScrollLayout::scrollTo(qreal y)
 {
     // `y` is from the layout on screen. If sizes are waiting, the files move
-    // first and it moves along, but the ends stay the ends.
-    const bool toEnd = y <= 0 || y == maxY();
+    // first, and it moves along.
     const qreal shown = m_y;
     restorePlace();
-    if (!toEnd)
-        y += m_y - shown;
+    y += m_y - shown;
     const qreal before = m_y;
     setY(y);
     // Pushing against either end doesn't choose another file.

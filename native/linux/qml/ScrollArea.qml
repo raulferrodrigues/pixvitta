@@ -24,7 +24,7 @@ MouseArea {
     // Scrolls by a distance, smoothly if asked to. Distances that arrive
     // while it is still moving add up.
     function scrollBy(distance, smooth) {
-        scrollTo((animation.running ? animation.to + shifted : position) + distance, smooth)
+        scrollTo((animation.running ? limited(animation.to + shifted) : position) + distance, smooth)
     }
 
     function scrollTo(to, smooth) {
