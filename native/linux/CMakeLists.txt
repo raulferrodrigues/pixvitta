@@ -155,6 +155,7 @@ qt_add_qml_module(pixvitta
         qml/ContinuousView.qml
         qml/ControlButtons.qml
         qml/Dialog.qml
+        qml/DialogFrame.qml
         qml/DigitText.qml
         qml/DownloadBadge.qml
         qml/DownloadsPanel.qml

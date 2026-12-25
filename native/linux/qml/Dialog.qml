@@ -4,7 +4,7 @@ import Pixvitta
 
 // A small dialog: its title, and its content in a column below. It scrolls
 // where the window is too low for it.
-T.Popup {
+DialogFrame {
     id: dialog
 
     property string title
@@ -12,31 +12,12 @@ T.Popup {
     property bool closable: true
     property int maximumWidth: 600
     default property alias items: column.data
-    readonly property FocusMemory memory: FocusMemory { target: dialog }
 
-    parent: T.Overlay.overlay
-    // Not anchored, as that doesn't follow the scale.
-    x: Math.round((parent.width - width * scale) / 2)
-    y: Math.round((parent.height - height * scale) / 2)
-    scale: Ui.scale
-    transformOrigin: T.Popup.TopLeft
     width: Math.min(maximumWidth, parent.width / scale - 32)
     height: Math.min(implicitHeight, parent.height / scale - 32)
     implicitHeight: body.contentHeight
-    modal: true
-    focus: true
     closePolicy: closable ? T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside : T.Popup.NoAutoClose
 
-    T.Overlay.modal: Rectangle {
-        color: "#b3000000"
-        Behavior on opacity { NumberAnimation { duration: Ui.duration(120) } }
-    }
-    enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Ui.duration(120) }
-    }
-    exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Ui.duration(90) }
-    }
     background: Rectangle {
         radius: 12
         color: Theme.background
