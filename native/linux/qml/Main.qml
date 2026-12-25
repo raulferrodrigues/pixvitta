@@ -92,10 +92,9 @@ Window {
             const modifiers = event.modifiers & ~Qt.KeypadModifier
             const plain = modifiers === Qt.NoModifier
             const control = modifiers === Qt.ControlModifier
-            // Keys a field has no use for don't move the media either.
+            // Keys a field has no use for don't move the media either. While it
+            // is read-only, that is all that is typed.
             const typing = root.Window.activeFocusItem instanceof TextInput
-            // A field passes on what is typed while it is read-only.
-            const typed = typing && !(event.modifiers & Qt.ControlModifier)
             event.accepted = true
             if (control && event.key === Qt.Key_O)
                 Ui.folderWanted()
@@ -107,9 +106,9 @@ Window {
             }
             else if (control && event.key === Qt.Key_Comma)
                 Ui.settingsWanted("settings")
-            else if (event.text === "?" && !typed)
+            else if (event.text === "?" && !typing)
                 Ui.settingsWanted("shortcuts")
-            else if ((event.key === Qt.Key_F && !typed) || (plain && event.key === Qt.Key_F11))
+            else if ((event.key === Qt.Key_F && (!typing || control)) || (plain && event.key === Qt.Key_F11))
                 Ui.fullscreen = !Ui.fullscreen
             else if (event.key === Qt.Key_Escape) {
                 // Back from a button reached with Tab, before anything else.
