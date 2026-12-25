@@ -10,8 +10,8 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     private let updates: Updates
     /// Set by the app once there is a window.
     weak var window: MainWindow?
-    private lazy var settingsWindow = SmallWindow(title: "Settings", content: SettingsView(viewer: viewer, updates: updates).followingInterfaceZoom(ofWindowFor: viewer))
-    private lazy var shortcutsWindow = SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView().followingInterfaceZoom(ofWindowFor: viewer), closingKey: "?")
+    private lazy var settingsWindow = makeSettingsWindow()
+    private lazy var shortcutsWindow = makeShortcutsWindow()
 
     private var signInWindow: SignInWindow?
 
@@ -23,6 +23,16 @@ final class Commands: NSResponder, NSMenuItemValidation, NSToolbarItemValidation
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    // Made here because the compiler warns about these views in a property's
+    // initial value.
+    private func makeSettingsWindow() -> SmallWindow {
+        SmallWindow(title: "Settings", content: SettingsView(viewer: viewer, updates: updates).followingInterfaceZoom(ofWindowFor: viewer))
+    }
+
+    private func makeShortcutsWindow() -> SmallWindow {
+        SmallWindow(title: "Keyboard Shortcuts", content: ShortcutsView().followingInterfaceZoom(ofWindowFor: viewer), closingKey: "?")
+    }
 
     // MARK: Actions
 
