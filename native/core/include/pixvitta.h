@@ -137,12 +137,13 @@ int pv_library_change_settings(pv_library *library, const pv_settings *settings)
 
 /* Loads the media files at the top level of a folder, in the order that
  * folder remembers. The path may also be a file: its folder is loaded, with
- * the file selected. An address starting with https:// loads what is there
- * instead: a thread or a gallery. It waits for the disk or the site, so call
- * it from a worker thread. It changes nothing in the library, and its result
- * can be dropped; pass it to pv_library_show to open it. PV_ERROR_NOT_FOUND
- * if there is no such thing, PV_ERROR_UNSUPPORTED for a file that is not an
- * image or a video. */
+ * the file selected. A hidden file brings in the folder's other hidden files,
+ * which stay through reloads until include_hidden is turned on and off again.
+ * An address starting with https:// loads what is there instead: a thread or a
+ * gallery. It waits for the disk or the site, so call it from a worker thread.
+ * It changes nothing in the library, and its result can be dropped; pass it to
+ * pv_library_show to open it. PV_ERROR_NOT_FOUND if there is no such thing,
+ * PV_ERROR_UNSUPPORTED for a file that is not an image or a video. */
 int pv_library_load(const pv_library *library, const char *location, pv_collection **out);
 /* Loads the open collection again, with the settings now in effect. The item
  * at `index` stays selected, or the one that takes its place if it is
