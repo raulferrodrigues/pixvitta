@@ -269,7 +269,7 @@ fn check_scan(entries: &[toml::Value]) -> Vec<String> {
     unsafe {
         let path = CString::new(folder.clone().into_os_string().into_encoded_bytes()).unwrap();
         let mut handle: *mut PvCollection = ptr::null_mut();
-        let library = pv_library_open(ptr::null(), ptr::null(), ptr::null());
+        let library = pv_library_open(ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let status = pv_library_load(library, path.as_ptr(), &mut handle);
         pv_library_close(library);
         if status != PV_OK {
