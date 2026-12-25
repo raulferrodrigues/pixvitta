@@ -8,7 +8,7 @@
 //! mix doesn't load the others again or stop what they are fetching.
 
 use crate::downloads;
-use crate::folder::Folder;
+use crate::folder::{hash, Folder};
 use crate::image::{self, DecodeError};
 use crate::library::LoadError;
 use crate::recents::mix_title;
@@ -20,7 +20,7 @@ use crate::web::service::{Callback, Fetch, Fetched, Page, Part};
 use crate::web::source::name_for_type;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, OsStr};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::Hash;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -435,9 +435,7 @@ pub fn text(text: &str) -> CString {
 }
 
 fn id(value: impl Hash) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish().max(1)
+    hash(value).max(1)
 }
 
 /// The last part of a path as text. The root folder has none, so it is

@@ -15,6 +15,7 @@
 //! use. An unambiguous signature overrides the extension, so an MP4 named
 //! `.gif` plays as a video. HEIF sequences keep the kind from the extension.
 
+use crate::library::new_id;
 use crate::sniff::{self, Format, Kind};
 use icu_collator::options::{CollatorOptions, Strength};
 use icu_collator::preferences::CollationNumericOrdering;
@@ -154,14 +155,14 @@ pub fn open(path: &Path, options: Options) -> Result<Folder, OpenError> {
     let path = absolute(path)?;
     let metadata = path.metadata()?;
     if metadata.is_dir() {
-        return read(&path, options, new_seed(), false);
+        return read(&path, options, new_id(), false);
     }
     // Before its folder is read, which would be once for each of many.
     if !metadata.is_file() || listing(&path).is_none() {
         return Err(OpenError::Unsupported);
     }
     let hidden = path.file_name().is_some_and(is_hidden);
-    let mut folder = read(path.parent().ok_or(OpenError::Unsupported)?, options, new_seed(), hidden)?;
+    let mut folder = read(path.parent().ok_or(OpenError::Unsupported)?, options, new_id(), hidden)?;
     folder.selected = folder.find(&path).ok_or(OpenError::Unsupported)?;
     Ok(folder)
 }
@@ -180,7 +181,7 @@ pub fn location(path: &Path) -> Result<PathBuf, OpenError> {
 /// hidden files themselves, a later refresh without them leaves them out.
 pub fn refresh(folder: &Folder, options: Options) -> Result<Folder, OpenError> {
     let location = Path::new(OsStr::from_bytes(folder.location.as_bytes()));
-    let seed = if folder.order == Order::Random { folder.seed } else { new_seed() };
+    let seed = if folder.order == Order::Random { folder.seed } else { new_id() };
     read(location, options, seed, folder.reveals_hidden)
 }
 
@@ -213,12 +214,7 @@ fn absolute(path: &Path) -> Result<PathBuf, OpenError> {
     Ok(result)
 }
 
-fn new_seed() -> u64 {
-    // Each RandomState has its own random keys.
-    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)
-}
-
-fn hash(value: impl Hash) -> u64 {
+pub(crate) fn hash(value: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
     hasher.finish()
