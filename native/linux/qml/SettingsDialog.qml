@@ -392,14 +392,9 @@ T.Popup {
         width: parent ? parent.width : 0
         spacing: 8
 
-        Text {
+        SectionHeading {
             leftPadding: 4
             text: section.title
-            color: Theme.section
-            font.pixelSize: 11
-            font.weight: Font.DemiBold
-            font.capitalization: Font.AllUppercase
-            font.letterSpacing: 0.9
         }
         Rectangle {
             width: parent.width

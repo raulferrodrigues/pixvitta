@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Templates as T
 import Pixvitta
 
 // The sources the open collection is made of, in the order their items take
@@ -110,8 +109,9 @@ Rectangle {
                 width: parent.width
                 height: 38
 
-                Heading {
+                SectionHeading {
                     id: heading
+                    leftPadding: 6
                     anchors.verticalCenter: name.verticalCenter
                     text: qsTr("In the mix")
                 }
@@ -157,7 +157,8 @@ Rectangle {
                     delegate: MemberRow { width: content.width }
                 }
             }
-            Heading {
+            SectionHeading {
+                leftPadding: 6
                 visible: panel.others.length > 0
                 topPadding: 14
                 bottomPadding: 6
@@ -211,15 +212,6 @@ Rectangle {
         width: 1
         height: parent.height
         color: Theme.borderSubtle
-    }
-
-    component Heading: Text {
-        leftPadding: 6
-        color: Theme.section
-        font.pixelSize: 11
-        font.weight: Font.DemiBold
-        font.capitalization: Font.AllUppercase
-        font.letterSpacing: 0.8
     }
 
     // What the rows of both lists are made of.
@@ -317,20 +309,16 @@ Rectangle {
                 color: Theme.alert
                 wrapMode: Text.Wrap
             }
-            T.AbstractButton {
+            Button {
                 id: signIn
                 visible: member.modelData.needsSignIn
                 enabled: !Viewer.loading
                 implicitWidth: contentItem.implicitWidth
                 implicitHeight: contentItem.implicitHeight
-                focusPolicy: Qt.TabFocus
                 text: qsTr("Sign in")
                 Accessible.name: qsTr("Sign in to open %1").arg(member.modelData.title)
                 onClicked: Ui.signInWanted()
-                Keys.onReturnPressed: click()
-                Keys.onEnterPressed: click()
 
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
                 FocusRing { visible: signIn.visualFocus; radius: 3; gap: 1 }
                 contentItem: Text {
                     text: signIn.text
@@ -381,13 +369,11 @@ Rectangle {
 
         HoverHandler { id: hover }
 
-        T.AbstractButton {
+        Button {
             id: row
             anchors.fill: parent
             enabled: !Viewer.loading && !recent.renaming
             opacity: Viewer.loading ? 0.55 : 1
-            hoverEnabled: true
-            focusPolicy: Qt.TabFocus
             text: recent.entry.title
             Accessible.name: (recent.isMix ? qsTr("Open %1") : qsTr("Add %1")).arg(text)
             Accessible.description: recent.entry.detail
@@ -398,11 +384,8 @@ Rectangle {
                 else
                     Viewer.addRecent(recent.modelData.index)
             }
-            Keys.onReturnPressed: click()
-            Keys.onEnterPressed: click()
             Keys.onPressed: (event) => event.accepted = recent.isMix && Ui.pressMixKey(event, recent.entry, row)
 
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
             MenuGesture {
                 enabled: recent.isMix
                 onWanted: (position, spot) => Ui.mixMenuWanted(recent.entry, spot)

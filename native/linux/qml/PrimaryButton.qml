@@ -1,9 +1,8 @@
 import QtQuick
-import QtQuick.Templates as T
 import Pixvitta
 
 // A button with a label, and an icon before it if `glyph` is set.
-T.AbstractButton {
+Button {
     id: button
 
     property string glyph
@@ -17,12 +16,6 @@ T.AbstractButton {
     horizontalPadding: 16
     font.pixelSize: 16
     font.weight: Font.Medium
-    focusPolicy: Qt.TabFocus
-    hoverEnabled: true
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
-
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
 
     background: Rectangle {
         radius: 8

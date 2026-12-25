@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Templates as T
 import Pixvitta
 
 // What shows until a source is open: ways to open one, and the recent ones.
@@ -140,7 +139,7 @@ Item {
                 width: parent.width - 32
                 spacing: 10
 
-                Heading { text: qsTr("Open from the web") }
+                SectionHeading { text: qsTr("Open from the web") }
                 WebForm {
                     id: form
                     width: parent.width
@@ -152,7 +151,7 @@ Item {
             width: parent.width
             spacing: 10
 
-            Heading {
+            SectionHeading {
                 leftPadding: 4
                 text: qsTr("Recent sources")
             }
@@ -227,15 +226,7 @@ Item {
         }
     }
 
-    component Heading: Text {
-        color: Theme.section
-        font.pixelSize: 11
-        font.weight: Font.DemiBold
-        font.capitalization: Font.AllUppercase
-        font.letterSpacing: 0.9
-    }
-
-    component RecentRow: T.AbstractButton {
+    component RecentRow: Button {
         id: row
 
         required property var modelData
@@ -244,8 +235,6 @@ Item {
         readonly property bool renaming: isMix && Ui.renamingMix === modelData.mix
 
         height: 58
-        hoverEnabled: true
-        focusPolicy: Qt.TabFocus
         text: modelData.title
         Accessible.description: modelData.detail
         onRenamingChanged: Qt.callLater(() => Ui.focusRenamed(row.modelData, row))
@@ -255,12 +244,9 @@ Item {
             if (visualFocus)
                 ListView.view.positionViewAtIndex(index, ListView.Contain)
         }
-        Keys.onReturnPressed: click()
-        Keys.onEnterPressed: click()
         Keys.onDeletePressed: list.forget(index)
         Keys.onPressed: (event) => event.accepted = isMix && Ui.pressMixKey(event, modelData, row)
 
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
         MenuGesture {
             enabled: row.isMix
             onWanted: (position, spot) => Ui.mixMenuWanted(row.modelData, spot)

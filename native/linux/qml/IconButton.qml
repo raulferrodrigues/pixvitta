@@ -1,9 +1,8 @@
 import QtQuick
-import QtQuick.Templates as T
 import Pixvitta
 
 // A button with an icon, named by `text` in its tooltip.
-T.AbstractButton {
+Button {
     id: button
 
     property string glyph
@@ -21,13 +20,7 @@ T.AbstractButton {
     implicitWidth: 30
     implicitHeight: 30
     opacity: enabled ? 1 : 0.45
-    focusPolicy: Qt.TabFocus
-    hoverEnabled: true
     Accessible.name: text
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
-
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
 
     background: Rectangle {
         radius: button.radius
