@@ -113,25 +113,17 @@ impl Viewing {
         // Take the new item before letting go of the old ones, so that work
         // they share is not dropped.
         let selected = index.map(|index| self.hold(index));
-        let unwanted: Vec<_> = {
-            let mut window = self.window.borrow_mut();
-            let all = std::mem::take(&mut *window);
-            let (kept, unwanted): (BTreeMap<_, _>, _) =
-                all.into_iter().partition(|(item, _)| self.demand(*item).is_some());
-            *window = kept;
-            unwanted.into_values().collect()
-        };
-        let kept: Vec<_> = self
-            .window
-            .borrow()
-            .iter()
-            .map(|(item, lease)| (*item, lease.clone()))
-            .collect();
-        for (item, lease) in kept {
-            if let Some(priority) = self.demand(item) {
+        let mut unwanted = Vec::new();
+        self.window.borrow_mut().retain(|item, lease| match self.demand(*item) {
+            Some(priority) => {
                 lease.set_priority(priority);
+                true
             }
-        }
+            None => {
+                unwanted.push(lease.clone());
+                false
+            }
+        });
         // A prefetch may still hold one of these, so dropping isn't enough.
         unwanted.iter().for_each(|lease| lease.release());
         if let (true, Some(index), Some(selected)) = (restart, index, selected) {
