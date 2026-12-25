@@ -162,7 +162,7 @@ pub fn open(path: &Path, options: Options) -> Result<Folder, OpenError> {
     }
     let hidden = path.file_name().is_some_and(is_hidden);
     let mut folder = read(path.parent().ok_or(OpenError::Unsupported)?, options, new_seed(), hidden)?;
-    folder.selected = folder.find(path.as_os_str().as_bytes()).ok_or(OpenError::Unsupported)?;
+    folder.selected = folder.find(&path).ok_or(OpenError::Unsupported)?;
     Ok(folder)
 }
 
@@ -185,8 +185,16 @@ pub fn refresh(folder: &Folder, options: Options) -> Result<Folder, OpenError> {
 }
 
 impl Folder {
-    fn find(&self, path: &[u8]) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.path.as_bytes() == path)
+    /// Where a file is listed. On a disk that ignores letter case, its entry
+    /// can have another name than the path, and is found as the same file.
+    fn find(&self, path: &Path) -> Option<usize> {
+        let mut entries = self.entries.iter().map(|entry| Path::new(OsStr::from_bytes(entry.path.as_bytes())));
+        // Of a symlink itself, as what it links to can be listed too.
+        let identity = |path: &Path| path.symlink_metadata().ok().map(|metadata| (metadata.dev(), metadata.ino()));
+        entries.clone().position(|entry| entry == path).or_else(|| {
+            let file = identity(path)?;
+            entries.position(|entry| identity(entry) == Some(file))
+        })
     }
 }
 
@@ -428,5 +436,21 @@ mod tests {
         assert_eq!(names(&folder)[folder.selected], ".hidden.jpg");
         assert_eq!(open(&fixture.0.join("notes.txt"), by(Order::Name)).err(), Some(OpenError::Unsupported));
         assert_eq!(open(&fixture.0.join("gone"), by(Order::Name)).err(), Some(OpenError::NotFound));
+    }
+
+    #[test]
+    fn a_file_is_found_under_the_name_it_is_listed_with() {
+        let fixture = Fixture::new("names", FILES);
+        // Links to it, before it in the list and after.
+        for link in ["1.png", "z.png"] {
+            std::os::unix::fs::symlink("a.png", fixture.0.join(link)).unwrap();
+        }
+        let folder = fixture.open(by(Order::Name));
+        // Stands in for "A.PNG" on a disk that ignores letter case.
+        let elsewhere = Fixture::new("other-names", &[]);
+        let other_name = elsewhere.0.join("A.PNG");
+        std::fs::hard_link(fixture.0.join("a.png"), &other_name).unwrap();
+        assert_eq!(names(&folder)[folder.find(&other_name).unwrap()], "a.png");
+        assert_eq!(folder.find(&fixture.0.join("notes.txt")), None);
     }
 }
