@@ -331,9 +331,12 @@ impl Library {
     /// Loads one more source into the open collection, which makes it a mix.
     /// The item at `index` stays selected.
     pub fn add(&self, collection: &Collection, index: usize, location: &Path) -> Result<Collection, LoadError> {
-        let known = if is_address(location) { location.to_path_buf() } else { folder::location(location)? };
-        let known = CString::new(known.as_os_str().as_bytes().trim_ascii()).unwrap_or_default();
-        if collection.is_member(&known) {
+        let known = if is_address(location) {
+            CString::new(location.as_os_str().as_bytes().trim_ascii())
+        } else {
+            CString::new(folder::location(location)?.as_os_str().as_bytes())
+        };
+        if collection.is_member(&known.unwrap_or_default()) {
             return Err(LoadError::AlreadyThere);
         }
         let options = self.scan_options(None);
@@ -792,5 +795,21 @@ mod tests {
 
         library.show(&mix.without(0, 0));
         assert_eq!(titles(&library), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_folder_is_known_by_its_exact_name() {
+        let fixture = with_files("exact-name", &[("one", 1)]);
+        // The same but for a space at the end.
+        std::fs::create_dir_all(fixture.0.join("one ")).unwrap();
+        std::fs::write(fixture.0.join("one /other.jpg"), "x").unwrap();
+        let library = fixture.library();
+        let one = library.load(&fixture.0.join("one")).unwrap();
+        let mix = library.add(&one, 0, &fixture.0.join("one ")).unwrap();
+        assert_eq!(names(&mix), ["one-1", "other"]);
+        assert!(matches!(library.add(&mix, 0, &fixture.0.join("one ")), Err(LoadError::AlreadyThere)));
+        // Spaces around an address don't count.
+        let page = Collection::alone(Source::missing(c"https://nhentai.net/g/1/".into(), c"".into()));
+        assert!(matches!(library.add(&page, 0, Path::new(" https://nhentai.net/g/1/ ")), Err(LoadError::AlreadyThere)));
     }
 }
