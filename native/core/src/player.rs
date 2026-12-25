@@ -292,7 +292,11 @@ impl Player {
         }
         // Without a duration there may be no file, and nowhere to move.
         if duration > 0.0 {
-            lock(&self.reported).playback.position = position.min(duration);
+            let mut reported = lock(&self.reported);
+            reported.playback.position = position.min(duration);
+            // The seek leaves the end, if it was there, which mpv also takes a
+            // while to report.
+            reported.playback.ended = false;
         }
         true
     }
@@ -577,6 +581,25 @@ mod tests {
         assert!(player.set_paused(false));
         wait_for(&player, &wakeups, |playback| !playback.ended && !playback.paused && playback.position > 0.2);
         assert!(player.playback().position < 1.5);
+    }
+
+    #[test]
+    fn a_seek_from_the_end_of_a_video_shows_at_once() {
+        let (sender, wakeups) = channel();
+        let player = silent_player(&sender);
+        assert!(player.set_looping(false));
+        load_sample(&player, &wakeups);
+        assert!(player.seek(1.8) && player.set_paused(false));
+        wait_for(&player, &wakeups, |playback| playback.ended && playback.paused);
+        assert!(player.seek(1.5));
+        let Playback { position, ended, .. } = player.playback();
+        assert_eq!((position, ended), (1.5, false));
+        // It plays on from there, not from the beginning, and ends again.
+        assert!(player.set_paused(false));
+        wait_for(&player, &wakeups, |playback| {
+            assert!(playback.position > 1.4);
+            playback.ended && playback.paused
+        });
     }
 
     #[test]

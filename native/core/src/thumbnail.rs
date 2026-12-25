@@ -23,7 +23,7 @@ use std::time::SystemTime;
 const SHORT_SIDE: f64 = 320.0;
 const LONG_SIDE: f64 = 1280.0;
 /// Change it when thumbnails should be made again.
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 /// A cached file starts with this and the source's width and height, then
 /// holds a JPEG, or a PNG for a picture with transparency.
 const MAGIC: &[u8; 4] = b"PVT1";
@@ -97,8 +97,11 @@ fn make(path: &Path) -> Result<Thumbnail, DecodeError> {
         return Ok(Thumbnail { picture: source, width, height });
     }
     let side = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
-    let source = RgbaImage::from_raw(width, height, source.rgba).ok_or(DecodeError::Decode)?;
-    let small = ::image::imageops::thumbnail(&source, side(width), side(height));
+    let mut source = RgbaImage::from_raw(width, height, source.rgba).ok_or(DecodeError::Decode)?;
+    // Premultiplied, or the colour of transparent pixels gets into the average.
+    image::premultiply(&mut source);
+    let mut small = ::image::imageops::thumbnail(&source, side(width), side(height));
+    image::unpremultiply(&mut small);
     let picture = Decoded { width: small.width(), height: small.height(), rgba: small.into_raw() };
     Ok(Thumbnail { picture, width, height })
 }
@@ -217,6 +220,18 @@ mod tests {
                 assert!(close(pixel[0], 200) && close(pixel[1], 100) && close(pixel[2], 50) && close(pixel[3], alpha));
             }
         }
+    }
+
+    #[test]
+    fn transparent_pixels_do_not_colour_the_edges() {
+        let fixture = Fixture::new("edges");
+        let source = fixture.0.join("edges.png");
+        // Each pixel of the thumbnail is half white and half transparent black.
+        let paint = |x, _| ::image::Rgba(if x % 2 == 0 { [255; 4] } else { [0; 4] });
+        RgbaImage::from_fn(640, 640, paint).save(&source).unwrap();
+        let thumbnail = Thumbnailer { directory: None }.load(&source).ok().unwrap();
+        assert_eq!((thumbnail.picture.width, thumbnail.picture.height), (320, 320));
+        assert!(thumbnail.picture.rgba.chunks_exact(4).all(|pixel| pixel == [255, 255, 255, 128]));
     }
 
     #[test]
