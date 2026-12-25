@@ -319,18 +319,14 @@ void Viewer::load(const Request &request, const Load &load)
 
 void Viewer::open(const QByteArray &location)
 {
-    // Asked for twice in a row, such as with a double click, it loads once.
-    if (location.isEmpty() || (m_loading && location == m_opening))
-        return;
-    load(requestFor(location), [library = m_library, location](pv_collection **out) {
-        return pv_library_load(library, location.constData(), out);
-    });
-    m_opening = location;
+    if (!location.isEmpty())
+        open(QList<QByteArray>{location});
 }
 
 void Viewer::open(const QList<QByteArray> &locations)
 {
     const QByteArray opening = locations.join('\n');
+    // Asked for twice in a row, such as with a double click, it loads once.
     if (locations.isEmpty() || (m_loading && opening == m_opening))
         return;
     load(requestFor(locations.first()), [library = m_library, locations](pv_collection **out) {
