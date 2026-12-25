@@ -180,9 +180,12 @@ impl Player {
         reported.playback.failed = false;
     }
 
-    /// Playing a video that stopped at its end starts it again.
+    /// Playing a video that is at its end starts it again.
     pub fn set_paused(&self, paused: bool) -> bool {
-        if !paused && self.playback().ended && !self.seek(0.0) {
+        let Playback { position, duration, ended, .. } = self.playback();
+        // mpv doesn't report the end after a paused seek to it.
+        let at_end = ended || (duration > 0.0 && position > duration - 0.05);
+        if !paused && at_end && !self.seek(0.0) {
             return false;
         }
         self.pause(paused)
