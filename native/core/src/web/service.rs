@@ -8,13 +8,14 @@ use super::source::{Item, Loaded, Web};
 use super::transport::Transport;
 use super::viewing::Viewing;
 use super::{Error, ErrorKind, Result};
+use crate::lock;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::sync::{mpsc as jobs, oneshot};
@@ -45,10 +46,6 @@ impl Notice {
             unsafe { (callback.call)(callback.ctx) };
         }
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// What lives on the web thread.
@@ -126,17 +123,17 @@ impl Service {
             tokio::task::spawn_local(async move {
                 let result = here.web.load(&location, refresh).await;
                 let _ = sender.send(result.map(|loaded| {
-                    let Loaded { provider, location, title, origin, can_download_all, items, selected, viewing } = loaded;
+                    let Loaded { location, title, origin, can_download_all, items, selected, viewing } = loaded;
                     let id = here.opened.replace(here.opened.get() + 1);
                     here.open.borrow_mut().insert(id, viewing);
-                    (id, provider, location, title, origin, can_download_all, items, selected)
+                    (id, location, title, origin, can_download_all, items, selected)
                 }));
             });
         });
         let result = receiver.recv().unwrap_or_else(|_| Err(Error::halted()))?;
-        let (id, provider, location, title, origin, can_download_all, items, selected) = result;
+        let (id, location, title, origin, can_download_all, items, selected) = result;
         let service = self.clone();
-        Ok(Page { provider, location, title, origin, can_download_all, items, selected, id, service })
+        Ok(Page { location, title, origin, can_download_all, items, selected, id, service })
     }
 
     /// Ends every request, now and later. Loads that are waiting return.
@@ -160,7 +157,6 @@ impl Drop for Service {
 
 /// A source as it was when it was loaded.
 pub struct Page {
-    pub provider: &'static str,
     pub location: String,
     pub title: String,
     pub origin: String,

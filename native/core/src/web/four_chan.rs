@@ -228,7 +228,6 @@ fn loaded(acquisitions: Acquisitions, thread: Rc<Thread>) -> Loaded {
         size: attachment.size,
     });
     Loaded {
-        provider: "4chan",
         location: thread.reference.page_url.clone(),
         title: thread.title.clone(),
         origin: format!("/{}/ · 4chan", thread.reference.board),

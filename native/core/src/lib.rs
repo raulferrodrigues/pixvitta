@@ -37,6 +37,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::ptr;
+use std::sync::{Mutex, MutexGuard};
 use web::service::{Callback, Part};
 
 pub const PV_OK: c_int = 0;
@@ -93,6 +94,11 @@ pub extern "C" fn pv_error_string(code: c_int) -> *const c_char {
 /// unwinding into C.
 fn catching_panics(call: impl FnOnce() -> c_int) -> c_int {
     catch_unwind(AssertUnwindSafe(call)).unwrap_or(PV_ERROR_DECODE)
+}
+
+/// Locks a mutex, also when a thread panicked while it held it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn web_error(error: &web::Error) -> c_int {

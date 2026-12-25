@@ -35,11 +35,7 @@ pub mod transport;
 pub mod viewing;
 
 /// Says who is asking, as every one of these sites wants to know.
-pub const USER_AGENT: &str = concat!(
-    "Pixvitta media viewer (+",
-    "https://github.com/raulferrodrigues/pixvitta",
-    ")"
-);
+pub const USER_AGENT: &str = "Pixvitta media viewer (+https://github.com/raulferrodrigues/pixvitta)";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorKind {
