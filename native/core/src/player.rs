@@ -8,24 +8,12 @@
 //! before the core; the shared `Arc` guarantees that.
 
 use crate::lock;
-use crate::mpv;
+use crate::mpv::{self, param, Core};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
 pub type WakeupCallback = unsafe extern "C" fn(ctx: *mut c_void);
-
-struct Core(*mut mpv::Handle);
-
-// libmpv's client API is thread-safe.
-unsafe impl Send for Core {}
-unsafe impl Sync for Core {}
-
-impl Drop for Core {
-    fn drop(&mut self) {
-        unsafe { mpv::mpv_terminate_destroy(self.0) };
-    }
-}
 
 struct Wakeup {
     callback: Option<WakeupCallback>,
@@ -90,17 +78,9 @@ pub struct Renderer {
     render_node: Option<std::fs::File>,
 }
 
-// Options that this libmpv doesn't know are skipped. `config=no` keeps the
-// user's mpv.conf and scripts out of the viewer.
 const OPTIONS: &[(&CStr, &CStr)] = &[
-    (c"config", c"no"),
-    (c"load-scripts", c"no"),
-    (c"terminal", c"no"),
-    (c"input-default-bindings", c"no"),
-    (c"osc", c"no"),
     (c"vo", c"libmpv"),
     (c"hwdec", c"auto-safe"),
-    (c"idle", c"yes"),
     (c"keep-open", c"yes"),
     // The UI gives the video a framebuffer of its shape. On whole pixels that
     // is never exact, which mpv would make up for with a black line.
@@ -111,24 +91,14 @@ const OPTIONS: &[(&CStr, &CStr)] = &[
 impl Player {
     pub fn new() -> Option<Player> {
         unsafe {
-            let handle = mpv::mpv_create();
-            if handle.is_null() {
-                return None;
-            }
-            let core = Arc::new(Core(handle));
-            for (name, value) in OPTIONS {
-                mpv::mpv_set_option_string(handle, name.as_ptr(), value.as_ptr());
-            }
-            if mpv::mpv_initialize(handle) < 0 {
-                return None;
-            }
+            let core = Arc::new(Core::new(OPTIONS)?);
             for (id, name, format) in [
                 (POSITION, c"time-pos", mpv::FORMAT_DOUBLE),
                 (DURATION, c"duration", mpv::FORMAT_DOUBLE),
                 (PAUSED, c"pause", mpv::FORMAT_FLAG),
                 (ENDED, c"eof-reached", mpv::FORMAT_FLAG),
             ] {
-                if mpv::mpv_observe_property(handle, id, name.as_ptr(), format) < 0 {
+                if mpv::mpv_observe_property(core.0, id, name.as_ptr(), format) < 0 {
                     return None;
                 }
             }
@@ -138,7 +108,7 @@ impl Player {
             }));
             // The pointer stays valid because whichever of the player and the
             // renderer drops the mpv core last still holds this Arc then.
-            mpv::mpv_set_wakeup_callback(handle, Some(on_wakeup), Arc::as_ptr(&wakeup) as *mut c_void);
+            mpv::mpv_set_wakeup_callback(core.0, Some(on_wakeup), Arc::as_ptr(&wakeup) as *mut c_void);
             Some(Player {
                 core,
                 wakeup,
@@ -366,14 +336,8 @@ impl Player {
             get_proc_address_ctx: ctx,
         };
         let mut params = vec![
-            mpv::RenderParam {
-                kind: mpv::PARAM_API_TYPE,
-                data: mpv::RENDER_API_TYPE_OPENGL.as_ptr() as *mut c_void,
-            },
-            mpv::RenderParam {
-                kind: mpv::PARAM_OPENGL_INIT_PARAMS,
-                data: (&mut init as *mut mpv::OpenGlInitParams).cast(),
-            },
+            param(mpv::PARAM_API_TYPE, mpv::RENDER_API_TYPE_OPENGL.as_ptr() as *mut c_void),
+            param(mpv::PARAM_OPENGL_INIT_PARAMS, (&mut init as *mut mpv::OpenGlInitParams).cast()),
         ];
         #[cfg(target_os = "linux")]
         let render_node = crate::render_node::open_current();
@@ -387,15 +351,9 @@ impl Player {
             render_fd: render_node.as_ref().map_or(-1, std::os::fd::AsRawFd::as_raw_fd),
         };
         if render_node.is_some() {
-            params.push(mpv::RenderParam {
-                kind: mpv::PARAM_DRM_DISPLAY_V2,
-                data: (&mut drm as *mut mpv::DrmParamsV2).cast(),
-            });
+            params.push(param(mpv::PARAM_DRM_DISPLAY_V2, (&mut drm as *mut mpv::DrmParamsV2).cast()));
         }
-        params.push(mpv::RenderParam {
-            kind: mpv::PARAM_INVALID,
-            data: ptr::null_mut(),
-        });
+        params.push(param(mpv::PARAM_INVALID, ptr::null_mut()));
         let mut context = ptr::null_mut();
         unsafe {
             if mpv::mpv_render_context_create(&mut context, self.core.0, params.as_mut_ptr()) < 0 || context.is_null() {
@@ -453,18 +411,9 @@ impl Renderer {
         };
         let mut flip: c_int = flip_y.into();
         let mut params = [
-            mpv::RenderParam {
-                kind: mpv::PARAM_OPENGL_FBO,
-                data: (&mut target as *mut mpv::OpenGlFbo).cast(),
-            },
-            mpv::RenderParam {
-                kind: mpv::PARAM_FLIP_Y,
-                data: (&mut flip as *mut c_int).cast(),
-            },
-            mpv::RenderParam {
-                kind: mpv::PARAM_INVALID,
-                data: ptr::null_mut(),
-            },
+            param(mpv::PARAM_OPENGL_FBO, (&mut target as *mut mpv::OpenGlFbo).cast()),
+            param(mpv::PARAM_FLIP_Y, (&mut flip as *mut c_int).cast()),
+            param(mpv::PARAM_INVALID, ptr::null_mut()),
         ];
         unsafe {
             mpv::mpv_render_context_update(self.context);
