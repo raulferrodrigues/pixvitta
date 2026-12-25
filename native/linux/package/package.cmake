@@ -87,7 +87,6 @@ set(CPACK_PACKAGE_VENDOR "Raul Rodrigues")
 set(CPACK_PACKAGE_CONTACT "Raul Rodrigues <48070394+raulferrodrigues@users.noreply.github.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "A lightweight desktop image and video viewer.")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/raulferrodrigues/pixvitta")
-set(CPACK_DEBIAN_PACKAGE_NAME "${PIXVITTA_ID}")
 # A "~" sorts before the release, as a nightly version should.
 string(REPLACE "-" "~" CPACK_DEBIAN_PACKAGE_VERSION "${PIXVITTA_VERSION}")
 set(CPACK_DEBIAN_PACKAGE_SECTION graphics)

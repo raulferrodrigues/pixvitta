@@ -6,7 +6,6 @@
 #include "medialist.h"
 #include "settings.h"
 
-#include <QFile>
 #include <QObject>
 #include <QRectF>
 #include <QThreadPool>
@@ -81,8 +80,8 @@ class Viewer : public QObject
     Q_PROPERTY(QStringList neighbours READ neighbours NOTIFY currentChanged)
     // Pinned mixes first, then the newest. Each has a `title`, a `detail` to
     // tell it apart, whether it is `open` or part of what is, and the ID of the
-    // `mix` it is. A mix has a `count` of sources and can be `pinned`. A source
-    // has its `location`, and whether it is from the `web`.
+    // `mix` it is. A mix can be `pinned`. A source has its `location`,
+    // and whether it is from the `web`.
     Q_PROPERTY(QVariantList recents READ recents NOTIFY recentsChanged)
 
 public:

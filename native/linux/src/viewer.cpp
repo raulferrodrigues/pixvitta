@@ -205,16 +205,14 @@ QVariantList Viewer::recents() const
     pv_recent recent;
     for (size_t index = 0; pv_library_recent(m_library, index, &recent) == PV_OK; ++index) {
         const QString location = QFile::decodeName(recent.location);
-        const int count = int(recent.source_count);
         recents.append(QVariantMap{
             {QStringLiteral("title"), QString::fromUtf8(recent.title)},
             {QStringLiteral("detail"), recent.mix == 0 ? location
-                                                       : tr("%1 sources").arg(count) + QStringLiteral(" · ")
-                                                             + QString::fromUtf8(recent.sources)},
+                                                       : tr("%1 sources").arg(recent.source_count)
+                                                             + QStringLiteral(" · ") + QString::fromUtf8(recent.sources)},
             {QStringLiteral("location"), location},
             {QStringLiteral("web"), recent.web},
             {QStringLiteral("mix"), recent.mix == 0 ? QString() : QString::number(qulonglong(recent.mix), 16)},
-            {QStringLiteral("count"), count},
             {QStringLiteral("pinned"), recent.pinned},
             {QStringLiteral("open"), recent.mix == 0 ? open.contains(recent.location) : recent.mix == openMix}});
     }

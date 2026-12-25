@@ -8,7 +8,6 @@ Item {
     id: overlay
 
     property string mediaId
-    property bool isVideo: false
     property bool running: false
 
     clip: true
@@ -23,7 +22,6 @@ Item {
     ImageItem {
         anchors.fill: parent
         source: overlay.running ? overlay.mediaId : ""
-        video: overlay.isVideo
         thumbnailOnly: true
         cover: true
         opacity: 0.3

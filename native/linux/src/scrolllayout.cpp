@@ -110,7 +110,6 @@ void ScrollLayout::setColumn(qreal column)
         return;
     m_column = column;
     readView();
-    emit viewChanged();
 }
 
 // Sizes tend to arrive together, so the layout settles once for all of them.

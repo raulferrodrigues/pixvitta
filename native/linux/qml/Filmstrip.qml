@@ -141,7 +141,6 @@ Item {
             anchors.fill: parent
             anchors.margins: 0.5
             source: tile.mediaId
-            video: tile.isVideo
             thumbnailOnly: true
             cover: true
             radius: 7.5

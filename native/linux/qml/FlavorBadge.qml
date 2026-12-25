@@ -1,9 +1,8 @@
 import QtQuick
 import Pixvitta
 
-// Marks a nightly or development build. A stable one shows nothing.
+// Marks a nightly or development build. Keep it hidden on a stable one.
 Rectangle {
-    visible: !Build.stable
     width: label.implicitWidth + 16
     height: 20
     radius: 10

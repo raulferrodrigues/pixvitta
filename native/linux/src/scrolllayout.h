@@ -19,8 +19,6 @@ class ScrollLayout : public QAbstractListModel
     QML_ELEMENT
     Q_PROPERTY(qreal viewWidth READ viewWidth WRITE setViewWidth NOTIFY viewChanged)
     Q_PROPERTY(qreal viewHeight READ viewHeight WRITE setViewHeight NOTIFY viewChanged)
-    // How much of the view's width the column takes, up to 1.
-    Q_PROPERTY(qreal column READ column NOTIFY viewChanged)
     // How far the view is scrolled, and the furthest it goes.
     Q_PROPERTY(qreal y READ y NOTIFY yChanged)
     Q_PROPERTY(qreal maxY READ maxY NOTIFY laidOut)
@@ -39,7 +37,6 @@ public:
     void setViewWidth(qreal width);
     qreal viewHeight() const { return m_viewHeight; }
     void setViewHeight(qreal height);
-    qreal column() const { return m_column; }
     qreal y() const { return m_y; }
     qreal maxY() const;
     int current() const { return m_current; }
@@ -92,6 +89,7 @@ private:
     pv_scroll *m_scroll;
     qreal m_viewWidth = 0;
     qreal m_viewHeight = 0;
+    // How much of the view's width the column takes, up to 1.
     qreal m_column = 1;
     int m_mediaSize = 0;
     qreal m_y = 0;
