@@ -92,8 +92,8 @@ Window {
             const modifiers = event.modifiers & ~Qt.KeypadModifier
             const plain = modifiers === Qt.NoModifier
             const control = modifiers === Qt.ControlModifier
-            // Keys a field has no use for don't move the media either. While it
-            // is read-only, that is all that is typed.
+            // Keys a field has no use for don't act on the media either. While it
+            // is read-only, it has no use for anything typed.
             const typing = root.Window.activeFocusItem instanceof TextInput
             event.accepted = true
             if (control && event.key === Qt.Key_O)
