@@ -228,7 +228,7 @@ impl FakeWeb {
 
     pub fn cache(&self, name: &str) -> Cache {
         let scratch = Scratch::new(&format!("web-{name}"));
-        let cache = Cache::open(&scratch.0).unwrap().unwrap();
+        let cache = Cache::open(&scratch.0.join("web"), &scratch.0.join("lock")).unwrap().unwrap();
         self.0.scratches.borrow_mut().push(scratch);
         cache
     }

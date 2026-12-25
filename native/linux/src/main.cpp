@@ -49,13 +49,16 @@ int run(int argc, char *argv[])
     if (running.handOver(locations, launch))
         return 0;
 
-    // The core lets one app at a time use a web folder. A stable, a nightly and
-    // a development build share it, or together they would send a site more
-    // requests than it allows.
+    // The core lets one app at a time use the web. A stable, a nightly and a
+    // development build share its folder and its lock, or together they would
+    // send a site more requests than it allows. The lock is beside their
+    // configuration folders, as the cache can be cleared while they run.
     const QString web = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
         + QStringLiteral("/pixvitta-native/web");
+    const QString webLock = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/pixvitta-native-web.lock");
     Viewer viewer(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation),
-                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/thumbnails"), web);
+                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/thumbnails"), web, webLock);
     viewer.open(locations);
 
     QQmlApplicationEngine engine;

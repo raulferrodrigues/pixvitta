@@ -58,22 +58,27 @@ pub struct Cache {
     entries: RefCell<HashMap<String, Entry>>,
     /// Numbers the files being written.
     writes: Cell<u64>,
-    /// Held while the app runs, so another one doesn't empty the folder.
+    /// Held while the app runs, so no other one uses the web.
     #[allow(dead_code)]
     lock: File,
 }
 
 impl Cache {
     /// Takes over a folder, and empties it of what the last run left. None if
-    /// another process is using it. That process has its own broker, so two
-    /// of them would send twice what a site allows.
-    pub fn open(directory: &Path) -> std::io::Result<Option<Cache>> {
-        Cache::with_limit(directory, MAX_BYTES)
+    /// another process has locked the file `lock`. That process has its own
+    /// broker, so two of them would send twice what a site allows.
+    ///
+    /// The user may clear the folder at any time, and a lock on a deleted file
+    /// stops nobody, so `lock` must not be in it.
+    pub fn open(directory: &Path, lock: &Path) -> std::io::Result<Option<Cache>> {
+        Cache::with_limit(directory, lock, MAX_BYTES)
     }
 
-    fn with_limit(directory: &Path, max_bytes: u64) -> std::io::Result<Option<Cache>> {
-        std::fs::create_dir_all(directory)?;
-        let lock = File::create(directory.join("lock"))?;
+    fn with_limit(directory: &Path, lock: &Path, max_bytes: u64) -> std::io::Result<Option<Cache>> {
+        if let Some(parent) = lock.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let lock = File::create(lock)?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
@@ -82,7 +87,7 @@ impl Cache {
         let files = directory.join("files");
         match std::fs::remove_dir_all(&files) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => std::fs::create_dir(&files)?,
+            _ => std::fs::create_dir_all(&files)?,
         }
         Ok(Some(Cache {
             directory: files,
@@ -208,7 +213,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_least_recently_used_go_first_but_not_right_after_use() {
         let scratch = Scratch::new("cache-eviction");
-        let cache = Cache::with_limit(&scratch.0, 25).unwrap().unwrap();
+        let folder = scratch.0.join("web");
+        let cache = Cache::with_limit(&folder, &scratch.0.join("lock"), 25).unwrap().unwrap();
         let store = |key: &str| cache.store_bytes(key, "image/png".into(), &[0; 10]).unwrap();
         let first = store("a");
         store("b");
@@ -223,7 +229,7 @@ mod tests {
         std::fs::remove_file(first.path).unwrap();
         assert!(cache.find("a").is_none());
         // The user may clear the whole folder.
-        std::fs::remove_dir_all(&scratch.0).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
         store("a");
         assert!(cache.find("a").is_some());
     }
@@ -231,7 +237,7 @@ mod tests {
     #[test]
     fn a_file_can_have_a_name_of_its_own() {
         let scratch = Scratch::new("cache-names");
-        let cache = Cache::open(&scratch.0).unwrap().unwrap();
+        let cache = Cache::open(&scratch.0.join("web"), &scratch.0.join("lock")).unwrap().unwrap();
         let store = |key: &str| cache.store_bytes(key, "image/png".into(), key.as_bytes()).unwrap();
         let first = store("a").give_name("first.png").unwrap();
         let second = store("b").give_name("second.png").unwrap();
@@ -242,9 +248,22 @@ mod tests {
     #[test]
     fn one_process_at_a_time() {
         let scratch = Scratch::new("cache-lock");
-        let first = Cache::open(&scratch.0).unwrap().unwrap();
-        assert!(Cache::open(&scratch.0).unwrap().is_none());
+        let open = || Cache::open(&scratch.0.join("web"), &scratch.0.join("lock")).unwrap();
+        let first = open().unwrap();
+        assert!(open().is_none());
         drop(first);
-        assert!(Cache::open(&scratch.0).unwrap().is_some());
+        assert!(open().is_some());
+    }
+
+    #[test]
+    fn clearing_the_folder_lets_no_other_process_in() {
+        let scratch = Scratch::new("cache-cleared");
+        let folder = scratch.0.join("web");
+        let open = || Cache::open(&folder, &scratch.0.join("lock")).unwrap();
+        let first = open().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        let file = first.store_bytes("a", "image/png".into(), b"a").unwrap();
+        assert!(open().is_none());
+        assert!(file.path.exists());
     }
 }
