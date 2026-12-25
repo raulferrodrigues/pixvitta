@@ -187,8 +187,7 @@ final class Viewer {
 
     /// Adds a source to the open collection, by its address or whole path, or
     /// opens it if there is none. `added` is called unless that fails.
-    func add(_ text: String, added: (() -> Void)? = nil) {
-        let location = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    func add(_ location: String, added: (() -> Void)? = nil) {
         guard !location.isEmpty else { return }
         guard isAddress(location) || location.hasPrefix("/") else {
             error = "Enter an address, or the whole path of a folder."
