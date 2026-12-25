@@ -29,7 +29,8 @@ enum Undo {
     Restore(FrameControl, RgbaImage),
 }
 
-/// None for a still.
+/// None for a still, and for an animation too large to play, which can be shown
+/// as one.
 pub fn open<R: BufRead + Seek>(file: R) -> ImageResult<Option<Apng<R>>> {
     let mut decoder = png::Decoder::new(file);
     // To grey or RGB, both with alpha.
@@ -43,7 +44,9 @@ pub fn open<R: BufRead + Seek>(file: R) -> ImageResult<Option<Apng<R>>> {
     // The canvas, what is restored on it, and a frame.
     let mut limits = Limits::default();
     for _ in 0..3 {
-        limits.reserve_buffer(width, height, ColorType::Rgba8)?;
+        if limits.reserve_buffer(width, height, ColorType::Rgba8).is_err() {
+            return Ok(None);
+        }
     }
     Ok(Some(Apng {
         remaining: animation.num_frames,

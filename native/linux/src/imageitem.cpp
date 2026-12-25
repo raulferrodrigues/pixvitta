@@ -185,7 +185,6 @@ void ImageItem::setSource(const QString &source)
     m_source = source;
     scheduleLoad();
     emit sourceChanged();
-    setStatus(source.isEmpty() ? Empty : Loading);
 }
 
 void ImageItem::setVideo(bool video)
@@ -258,10 +257,13 @@ void ImageItem::scheduleLoad()
     QMetaObject::invokeMethod(this, &ImageItem::load, Qt::QueuedConnection);
 }
 
-// Brings the readers in line with the properties.
+// Brings the readers in line with the properties, and the status with them: a
+// source that is back to what is loaded by now keeps its status.
 void ImageItem::load()
 {
     m_loadScheduled = false;
+    if (m_source.isEmpty())
+        setStatus(Empty);
     const bool changed = m_source != m_loaded
         || (m_reader && (m_reader->video != m_video || m_reader->thumbnailOnly != m_thumbnailOnly));
     if (changed) {
