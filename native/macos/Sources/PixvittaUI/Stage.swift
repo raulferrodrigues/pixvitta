@@ -499,7 +499,7 @@ final class Stage: NSView {
             if !isRepeat { NSApp.sendAction(#selector(Commands.showShortcuts), to: nil, from: self) }
             return true
         case .character("f"):
-            window?.toggleFullScreen(nil)
+            if !isRepeat { window?.toggleFullScreen(nil) }
             return true
         case .escape where window?.styleMask.contains(.fullScreen) == true:
             window?.toggleFullScreen(nil)

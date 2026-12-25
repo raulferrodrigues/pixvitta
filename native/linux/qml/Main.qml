@@ -108,9 +108,11 @@ Window {
                 Ui.settingsWanted("settings")
             else if (event.text === "?" && !typing)
                 Ui.settingsWanted("shortcuts")
-            else if ((event.key === Qt.Key_F && (!typing || control)) || (plain && event.key === Qt.Key_F11))
-                Ui.fullscreen = !Ui.fullscreen
-            else if (event.key === Qt.Key_Escape) {
+            else if ((event.key === Qt.Key_F && (!typing || control)) || (plain && event.key === Qt.Key_F11)) {
+                // Held, it would enter and leave fullscreen over and over.
+                if (!event.isAutoRepeat)
+                    Ui.fullscreen = !Ui.fullscreen
+            } else if (event.key === Qt.Key_Escape) {
                 // Back from a button reached with Tab, before anything else.
                 if (root.Window.activeFocusItem !== root)
                     root.forceActiveFocus()
