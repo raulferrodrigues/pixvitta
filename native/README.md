@@ -117,7 +117,10 @@ at a time can: two would send a site more requests than it allows. The one that
 does holds a lock on `~/.config/pixvitta-native-web.lock`, which is not in the
 cache because that can be cleared at any time. The account for ExHentai is in
 `exhentai.json` next to the library, which only the user can read. None of
-them is shared with the Electron app.
+them is shared with the Electron app. The first time it starts, without a
+library, the app takes over the Electron app's settings, recent sources, mixes
+and what its folders remember, from `~/.config/Pixvitta Dev` for this flavor. It
+only reads them. The account for ExHentai stays behind.
 
 ### The .deb
 
@@ -185,6 +188,8 @@ The library and the account for ExHentai are in
 `~/Library/Caches/Pixvitta Native Dev`; without the `Dev` for a stable build.
 Files from the web are in `~/Library/Caches/Pixvitta Native/web` for both, and
 the lock is `~/Library/Application Support/Pixvitta Native Web.lock`.
+The first start takes over the Electron app's library as on Linux, from
+`~/Library/Application Support/Pixvitta Dev`, or `Pixvitta` for a stable build.
 
 The core's tests need the settings in `core/.cargo/config.toml`, which cargo
 only reads there:
@@ -202,6 +207,11 @@ variable that sends the app there:
 ```sh
 node native/fake-web.mts
 ```
+
+With the variable set, the app stays apart from the ones on the real web: the
+folder for files from the web and the lock have `.test` added to their names, and
+on Linux it runs beside a Pixvitta that is already open. The library and the
+account are still the build's own.
 
 The gallery on ExHentai needs an account: 42 as `ipb_member_id`, and anything as
 `ipb_pass_hash`.

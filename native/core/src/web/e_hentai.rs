@@ -203,11 +203,13 @@ impl Connection {
         if let Some(access) = &self.access {
             access.note(response);
         }
-        self.check_response(response)
+        self.check_response(self.site.origin, response)
     }
 
-    fn check_response(&self, response: &Response) -> Result<()> {
-        if self.access.is_some() {
+    /// `url` is what was asked. A server that isn't ExHentai's never gets the
+    /// account, so it can't refuse it.
+    fn check_response(&self, url: &str, response: &Response) -> Result<()> {
+        if self.access.is_some() && account::is_ex_hentai(url) {
             // Without an account that may come in, it sends people elsewhere.
             if matches!(response.status, 300..=399 | 401 | 403) {
                 return Err(self.refused());
@@ -583,11 +585,11 @@ impl Gallery {
             let url = io
                 .request(options(PAGES_POLICY, request, source::API_TIMEOUT), handle)
                 .await?;
-            let request = Request::get(url, "image/*").header("referer", &page.url);
+            let request = Request::get(url.as_str(), "image/*").header("referer", &page.url);
             let (check, answering) = (self.check_limit(), connection.clone());
             let check = move |response: &Response| {
                 check(response)?;
-                answering.check_response(response)?;
+                answering.check_response(url.as_str(), response)?;
                 source::check_media(response, Kind::Image)
             };
             io.download(&key, options(IMAGES_POLICY, request, source::FILE_TIMEOUT), check)
@@ -613,7 +615,7 @@ impl Gallery {
                 guard: connection.guard(),
             };
             let check = move |response: &Response| {
-                connection.check_response(response)?;
+                connection.check_response(&thumbnail.url, response)?;
                 source::check_media(response, Kind::Image)
             };
             io.cached(&file_key, || io.download(&file_key, options, check)).await
@@ -933,6 +935,31 @@ mod tests {
             let page = requests.iter().find(|request| request.url.ends_with("/603-2")).unwrap();
             let cookie = page.headers.iter().find(|header| header.0 == "cookie").unwrap();
             assert!(cookie.1.ends_with("; igneous=0123ab"), "{}", cookie.1);
+        });
+    }
+
+    #[test]
+    fn only_ex_hentais_own_servers_can_refuse_the_account() {
+        fake::run(async {
+            let fake = FakeWeb::new();
+            let location = fake.add_ex_hentai_gallery(604, 4);
+            fake.route("https://images.hath.network/604/1.png", 403, "", "");
+            fake.route("https://images.hath.network/604/2.png", 302, "", "");
+            fake.route("https://exhentai.org/s/abcdef/604-3", 302, "", "");
+            fake.route("https://s.exhentai.org/t/604/4.jpg", 403, "", "");
+            let account = Arc::new(Account::default());
+            account.sign_in("42", "abcdef").unwrap();
+            let web = fake.web_for("exhentai-refusal", account);
+            let viewing = web.load(&location, false).await.unwrap().viewing;
+            for (index, kind) in [ErrorKind::Unavailable, ErrorKind::Unavailable, ErrorKind::SignInRequired]
+                .into_iter()
+                .enumerate()
+            {
+                let refused = viewing.media(index, Priority::High).result().await.unwrap_err();
+                assert_eq!(refused.kind, kind, "image {}", index + 1);
+            }
+            let thumbnail = viewing.thumbnail(3, Priority::Normal).unwrap().result().await;
+            assert_eq!(thumbnail.unwrap_err().kind, ErrorKind::SignInRequired);
         });
     }
 

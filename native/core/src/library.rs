@@ -9,6 +9,7 @@
 
 use crate::collection::{Collection, Content, Member, Source};
 use crate::downloads::Downloads;
+use crate::electron;
 use crate::folder::{self, OpenError, Options, Order};
 use crate::lock;
 use crate::recents::{Recent, Recents};
@@ -34,7 +35,8 @@ const FILE_NAME: &str = "library.json";
 const ACCOUNT_FILE_NAME: &str = "exhentai.json";
 const MAX_FOLDERS: usize = 1000;
 /// Names the port the fake web answers on, for trying the app without
-/// sending anything to a real site.
+/// sending anything to a real site. The app then uses a cache and a lock of
+/// its own, named like the given ones with `.test` added.
 const TEST_PORT: &str = "PIXVITTA_TEST_WEB_PORT";
 
 /// Matches `pv_layout` in pixvitta.h.
@@ -234,10 +236,22 @@ impl Library {
     /// missing or unreadable file, or a part of it, means the defaults.
     /// `web_cache` is for files from the web, and is emptied when it is used.
     /// `web_lock` is the file that lets one app at a time use the web.
-    pub fn open(directory: Option<&Path>, web_cache: Option<&Path>, web_lock: Option<&Path>) -> Library {
+    /// Without a file yet, the library starts with what the Electron app has in
+    /// its own folder, `electron`. That alone is nothing to save: until something
+    /// changes, the next start takes it over again.
+    pub fn open(
+        directory: Option<&Path>,
+        web_cache: Option<&Path>,
+        web_lock: Option<&Path>,
+        electron: Option<&Path>,
+    ) -> Library {
         let file = directory.map(|directory| directory.join(FILE_NAME));
-        let stored = file.as_ref().and_then(|file| std::fs::read(file).ok());
-        let stored: Map<String, Value> = stored.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        let stored = file.as_ref().map(std::fs::read);
+        let first_start = matches!(&stored, Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound);
+        let imported = electron.filter(|_| first_start).and_then(electron::library);
+        let stored: Map<String, Value> = imported
+            .or_else(|| serde_json::from_slice(&stored?.ok()?).ok())
+            .unwrap_or_default();
         let list = |name: &str| stored.get(name).and_then(Value::as_array).cloned().unwrap_or_default();
         let settings = lenient::<Settings>(stored.get("settings")).limited();
         let folders = list("folders").into_iter().filter_map(|folder| {
@@ -331,9 +345,12 @@ impl Library {
     /// Loads one more source into the open collection, which makes it a mix.
     /// The item at `index` stays selected.
     pub fn add(&self, collection: &Collection, index: usize, location: &Path) -> Result<Collection, LoadError> {
-        let known = if is_address(location) { location.to_path_buf() } else { folder::location(location)? };
-        let known = CString::new(known.as_os_str().as_bytes().trim_ascii()).unwrap_or_default();
-        if collection.is_member(&known) {
+        let known = if is_address(location) {
+            CString::new(location.as_os_str().as_bytes().trim_ascii())
+        } else {
+            CString::new(folder::location(location)?.as_os_str().as_bytes())
+        };
+        if collection.is_member(&known.unwrap_or_default()) {
             return Err(LoadError::AlreadyThere);
         }
         let options = self.scan_options(None);
@@ -388,7 +405,15 @@ impl Library {
         }
         let places = self.web.cache.clone().zip(self.web.lock.clone());
         let (cache, lock) = places.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
-        let test_port = std::env::var(TEST_PORT).ok().and_then(|port| port.parse().ok());
+        let (cache, lock, test_port) = match std::env::var_os(TEST_PORT) {
+            Some(port) => {
+                let port = port.to_str().and_then(|port| port.parse().ok());
+                // Not the real web instead, which the run is not meant for.
+                let port = port.ok_or_else(|| web::Error::unavailable(format!("{TEST_PORT} is not a port")))?;
+                (cache.with_added_extension("test"), lock.with_added_extension("test"), Some(port))
+            }
+            None => (cache, lock, None),
+        };
         let transport = move || Https::new(test_port);
         let started = Service::start(cache, lock, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
         Ok(service.insert(Arc::new(started)).clone())
@@ -592,7 +617,7 @@ mod tests {
         }
 
         fn library(&self) -> Library {
-            Library::open(Some(&self.0.join("config")), None, None)
+            Library::open(Some(&self.0.join("config")), None, None, Some(&self.0.join("electron")))
         }
 
         fn show(&self, library: &Library, name: &str) {
@@ -662,6 +687,103 @@ mod tests {
         let recents: Vec<_> = library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect());
         assert_eq!(recents, ["a", "One"]);
         std::fs::write(config.join(FILE_NAME), "{").unwrap();
+        assert_eq!(fixture.library().settings(), Settings::default());
+    }
+
+    #[test]
+    fn the_first_start_takes_over_what_the_electron_app_remembers() {
+        let fixture = Fixture::new("electron");
+        let electron = fixture.0.join("electron");
+        std::fs::create_dir_all(&electron).unwrap();
+        let write = |name: &str, contents: Value| std::fs::write(electron.join(name), contents.to_string()).unwrap();
+        let (one, two) = (fixture.0.join("one"), fixture.0.join("two"));
+        let folder = |path: &Path, title: &str| serde_json::json!({ "location": path, "title": title, "providerId": "local-folder", "kind": "folder", "openedMs": 1 });
+        let page = serde_json::json!({ "location": "https://nhentai.net/g/1/", "title": "Page", "providerId": "nhentai", "kind": "web", "openedMs": 3 });
+        write("settings.json", serde_json::json!({
+            "videoAutoplay": true, "videoLoopByDefault": false, "videoVolume": 0.5, "videoMuted": true,
+            "fileOrder": "last-opened", "reverseFileOrder": true, "wrapNavigation": false, "includeHidden": true,
+            "showVideoControls": false, "unobtrusiveViewerControls": true, "mediaScaleMode": "fit-window",
+            "viewerLayout": "immersive", "glowEffects": true
+        }));
+        write("recent-sources.json", serde_json::json!([
+            { "kind": "mix", "id": "0b9f", "name": "Both", "pinned": true, "members": [folder(&one, "one"), page.clone()], "openedMs": 2 },
+            page, 3, folder(&two, ""), folder(&two, "two"),
+            { "kind": "mix", "id": "77aa", "pinned": false, "members": [folder(&two, "two"), folder(&one, "one")], "openedMs": 0 },
+        ]));
+        write("folder-settings.json", serde_json::json!({
+            (one.to_str().unwrap()): { "fileOrder": "size", "viewerLayout": "classic", "mediaScaleMode": "native-or-smaller", "viewMode": "continuous" },
+            "/damaged": 1,
+            "/changed last": { "viewMode": "single" }
+        }));
+
+        let library = fixture.library();
+        let expected = Settings {
+            file_order: Order::LastOpened,
+            reverse_file_order: true,
+            include_hidden: true,
+            wrap_navigation: false,
+            layout: Layout::Immersive,
+            media_size: MediaSize::FitWindow,
+            view_mode: ViewMode::Single,
+            auto_hide_controls: true,
+            glow_effects: true,
+            video_controls: false,
+            video_autoplay: true,
+            video_loop: false,
+            video_muted: true,
+            video_volume: 0.5,
+            interface_zoom: 0,
+        };
+        assert_eq!(library.settings(), expected);
+        let recents = |library: &Library| -> Vec<(String, bool)> {
+            let recent = |entry: &Entry| (title(entry).to_string(), matches!(entry, Entry::Mix(mix) if mix.pinned()));
+            library.recents(|recents| recents.entries().iter().map(recent).collect())
+        };
+        let listed = [("Both", true), ("Page", false), ("two", false), ("two + one", false)];
+        let listed = listed.map(|(title, pinned)| (title.to_string(), pinned));
+        assert_eq!(recents(&library), listed);
+        // Oldest first, as the oldest goes when there are too many.
+        let folders: Vec<_> = library.lock().folders.iter().map(|folder| folder.location.clone()).collect();
+        assert_eq!(folders, [one.to_str().unwrap(), "/changed last"]);
+        // Quitting without a change leaves the next start to do it again.
+        library.save().unwrap();
+        assert!(!fixture.0.join("config").join(FILE_NAME).exists());
+        library.change_recents(|_| {});
+        library.save().unwrap();
+
+        // From then on the library is the app's own.
+        write("settings.json", serde_json::json!({}));
+        write("recent-sources.json", serde_json::json!([]));
+        let library = fixture.library();
+        assert_eq!((library.settings(), recents(&library)), (expected, listed.to_vec()));
+        fixture.show(&library, "one");
+        let settings = library.settings();
+        assert_eq!((settings.file_order, settings.reverse_file_order), (Order::Size, true));
+        assert_eq!((settings.layout, settings.media_size), (Layout::Classic, MediaSize::NativeOrSmaller));
+        assert_eq!(settings.view_mode, ViewMode::Continuous);
+    }
+
+    #[test]
+    fn old_or_damaged_files_of_the_electron_app_give_what_they_can() {
+        let fixture = Fixture::new("electron-damaged");
+        let electron = fixture.0.join("electron");
+        std::fs::create_dir_all(&electron).unwrap();
+        std::fs::write(electron.join("recent-sources.json"), "[{").unwrap();
+        let text = r#"{"fileOrder": "modified-newest", "videoScaleMode": "fit-window", "interfaceZoom": 12, "viewerLayout": "sideways", "videoMuted": true}"#;
+        std::fs::write(electron.join("settings.json"), text).unwrap();
+        let expected =
+            Settings { file_order: Order::Modified, media_size: MediaSize::FitWindow, video_muted: true, ..Settings::default() };
+        assert_eq!(fixture.library().settings(), expected);
+        // A name cut inside an emoji, next to whole ones and what only looks
+        // like an escape.
+        let text = r#"[{"kind": "mix", "id": "a", "name": "\ud83d\ude00 \\ud83d \ud83d", "pinned": true,
+            "members": [{"location": "/a", "title": "a"}, {"location": "/b", "title": "b"}]}, {"location": "/c", "title": "c"}]"#;
+        std::fs::write(electron.join("recent-sources.json"), text).unwrap();
+        let recents = |recents: &Recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect::<Vec<_>>();
+        assert_eq!(fixture.library().recents(recents), ["😀 \\ud83d", "c"]);
+        // A library that is there but can't be read isn't a first start.
+        std::fs::create_dir_all(fixture.0.join("config")).unwrap();
+        std::fs::write(fixture.0.join("config").join(FILE_NAME), "{").unwrap();
         assert_eq!(fixture.library().settings(), Settings::default());
     }
 
@@ -792,5 +914,21 @@ mod tests {
 
         library.show(&mix.without(0, 0));
         assert_eq!(titles(&library), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_folder_is_known_by_its_exact_name() {
+        let fixture = with_files("exact-name", &[("one", 1)]);
+        // The same but for a space at the end.
+        std::fs::create_dir_all(fixture.0.join("one ")).unwrap();
+        std::fs::write(fixture.0.join("one /other.jpg"), "x").unwrap();
+        let library = fixture.library();
+        let one = library.load(&fixture.0.join("one")).unwrap();
+        let mix = library.add(&one, 0, &fixture.0.join("one ")).unwrap();
+        assert_eq!(names(&mix), ["one-1", "other"]);
+        assert!(matches!(library.add(&mix, 0, &fixture.0.join("one ")), Err(LoadError::AlreadyThere)));
+        // Spaces around an address don't count.
+        let page = Collection::alone(Source::missing(c"https://nhentai.net/g/1/".into(), c"".into()));
+        assert!(matches!(library.add(&page, 0, Path::new(" https://nhentai.net/g/1/ ")), Err(LoadError::AlreadyThere)));
     }
 }

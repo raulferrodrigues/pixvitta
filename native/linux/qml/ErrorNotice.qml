@@ -25,9 +25,18 @@ Rectangle {
     MouseArea { anchors.fill: parent }
 
     Timer {
+        id: timer
         interval: notice.failed ? 8000 : 4000
         running: notice.visible
         onTriggered: notice.dismiss()
+    }
+    // One error can follow another without the notice hiding in between.
+    Connections {
+        target: Viewer
+        function onErrorChanged() {
+            if (notice.visible)
+                timer.restart()
+        }
     }
 
     Item {

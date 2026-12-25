@@ -115,8 +115,8 @@ typedef struct pv_collection pv_collection;
 
 /* Reads the library from the app's configuration folder, which need not
  * exist. Whatever is missing or damaged there has its default. NULL keeps
- * the library in memory only. The other folder is for files from the web, and
- * is emptied each time the app starts using it.
+ * the library in memory only. The web cache folder is for files from the web,
+ * and is emptied each time the app starts using it.
  *
  * The app keeps `web_lock_file` locked from the first web source it tries to
  * open until the library is closed and its collections and downloads are
@@ -126,10 +126,18 @@ typedef struct pv_collection pv_collection;
  * deleted file stops nobody. NULL for the web folder or the lock allows no web
  * sources.
  *
+ * As long as there is no library yet, it starts with the settings, recent
+ * sources and mixes of the Electron app, and what its folders remember. They
+ * are saved with the first change.
+ * `electron_directory` is that app's folder. Nothing in there is changed, and
+ * it need not exist; NULL starts afresh.
+ *
  * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
- * https://host/path go to http://127.0.0.1:port/host/path instead. */
+ * https://host/path go to http://127.0.0.1:port/host/path instead. The app
+ * then adds ".test" to the names of the web folder and the lock, and so leaves
+ * alone the ones that apps on the real web use. */
 pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory,
-                            const char *web_lock_file);
+                            const char *web_lock_file, const char *electron_directory);
 /* Closing does not save. */
 void pv_library_close(pv_library *library);
 /* Writes what has changed since the last save, if anything has. Nothing else

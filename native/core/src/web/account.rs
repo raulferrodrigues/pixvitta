@@ -135,7 +135,7 @@ pub fn required(message: impl Into<String>) -> Error {
 }
 
 /// Whether the account's cookies may go to an address.
-fn is_ex_hentai(url: &str) -> bool {
+pub fn is_ex_hentai(url: &str) -> bool {
     let host = |url: Url| url.host_str().is_some_and(|host| host == "exhentai.org" || host.ends_with(".exhentai.org"));
     Url::parse(url).is_ok_and(|url| plain_https(&url) && host(url))
 }

@@ -177,6 +177,30 @@ fn to_srgb(transform: &Transform, rgba: &mut Vec<u8>) {
     }
 }
 
+/// Straight alpha to premultiplied, for RGBA8 pixels.
+pub fn premultiply(rgba: &mut [u8]) {
+    for pixel in rgba.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        if alpha != 255 {
+            for value in &mut pixel[..3] {
+                *value = ((u32::from(*value) * alpha + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
+/// Premultiplied alpha to straight, for RGBA8 pixels.
+pub fn unpremultiply(rgba: &mut [u8]) {
+    for pixel in rgba.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        if alpha != 0 && alpha != 255 {
+            for value in &mut pixel[..3] {
+                *value = ((u32::from(*value) * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
+    }
+}
+
 /// A file played frame by frame, one frame decoded per call, looping
 /// forever. GIF, WebP and PNG animations and HEIF sequences are read as such;
 /// every other file, and an animation with a single frame, is a still.
