@@ -45,10 +45,6 @@ impl Viewing {
         })
     }
 
-    pub fn source(&self) -> &Rc<dyn Source> {
-        &self.source
-    }
-
     /// The item on screen, or None when nothing here is wanted.
     pub fn select(self: &Rc<Self>, index: Option<usize>) {
         self.place(index, true);

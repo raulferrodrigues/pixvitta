@@ -273,7 +273,6 @@ fn loaded(acquisitions: Acquisitions, reference: &Reference, gallery: Rc<Gallery
         .iter()
         .position(|page| Some(page.number) == reference.page);
     Loaded {
-        provider: "nhentai",
         location: reference.page_url(),
         title: gallery.title.clone(),
         origin: format!("nhentai · {} pages", gallery.pages.len()),

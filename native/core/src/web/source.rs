@@ -30,7 +30,6 @@ pub struct Item {
 }
 
 pub struct Loaded {
-    pub provider: &'static str,
     /// The address, always written the same way for the same source.
     pub location: String,
     pub title: String,
