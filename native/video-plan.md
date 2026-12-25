@@ -168,7 +168,7 @@ copying frames back, then software.
 - Seen on an RTX 4070 SUPER with driver 580 under X11: `hwdec-current` is
   `nvdec` for H.264, HEVC (8- and 10-bit) and AV1, with frames reaching OpenGL
   as CUDA surfaces, under GLX and EGL. The other samples decode in software, as
-  expected: the VP9 sample is profile 1 (4:4:4), which no GPU decodes; MPEG-4
+  expected: the VP9 sample is profile 1 (4:4:4), which NVDEC lacks; MPEG-4
   Part 2 isn't in mpv's default `hwdec-codecs`; ProRes and Theora have no
   hardware decoder here.
 - Not built: Vulkan video, VDPAU (deprecated). Vulkan would need the Vulkan
