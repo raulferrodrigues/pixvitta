@@ -85,7 +85,9 @@ private struct AddSourceField: View {
     private func add() {
         let entered = location.wrappedValue
         guard !viewer.loading else { return }
-        viewer.add(entered) { if location.wrappedValue == entered { location.wrappedValue = "" } }
+        viewer.add(entered.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            if location.wrappedValue == entered { location.wrappedValue = "" }
+        }
     }
 }
 
