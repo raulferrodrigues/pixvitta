@@ -150,6 +150,7 @@ qt_add_qml_module(pixvitta
     QML_FILES
         qml/AddSourceField.qml
         qml/BusyIcon.qml
+        qml/Button.qml
         qml/ClassicLayout.qml
         qml/ContinuousView.qml
         qml/ControlButtons.qml
@@ -187,6 +188,7 @@ qt_add_qml_module(pixvitta
         qml/RevealZone.qml
         qml/ScrollArea.qml
         qml/ScrollBar.qml
+        qml/SectionHeading.qml
         qml/Select.qml
         qml/SettingsDialog.qml
         qml/ShortcutsList.qml

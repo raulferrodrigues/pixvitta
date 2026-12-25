@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Templates as T
 import Pixvitta
 
 // The buttons both layouts are made of, used as ControlButtons.OpenFolder and
@@ -257,7 +256,7 @@ QtObject {
     }
 
     // Where a collection from the web is from, and a link to it.
-    component Origin: T.AbstractButton {
+    component Origin: Button {
         id: origin
 
         property bool showText: true
@@ -265,15 +264,9 @@ QtObject {
         visible: Viewer.origin !== ""
         implicitWidth: contentItem.implicitWidth + 14
         implicitHeight: 22
-        focusPolicy: Qt.TabFocus
-        hoverEnabled: true
         text: Viewer.origin
         Accessible.description: qsTr("Open source in browser")
         onClicked: Viewer.openOrigin()
-        Keys.onReturnPressed: click()
-        Keys.onEnterPressed: click()
-
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
 
         background: Rectangle {
             radius: height / 2
