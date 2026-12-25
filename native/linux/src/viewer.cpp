@@ -292,7 +292,7 @@ void Viewer::load(const Request &request, const Load &load)
                 loaded(request, load, status, collection);
                 if (m_outdated)
                     refresh();
-                else if (const auto add = std::exchange(m_addNext, nullptr))
+                else if (const auto add = std::exchange(m_addNext, nullptr); add && request.again)
                     add();
                 if (std::exchange(m_listAgain, false) && canSort())
                     reload(true);
@@ -582,6 +582,10 @@ QString Viewer::webProblem(int status)
 void Viewer::loaded(const Request &request, const Load &load, int status, const CollectionHandle &collection)
 {
     setLoading(false);
+    // Something else is open now, or the site didn't take the account, which
+    // wouldn't get the open collection either.
+    if (!request.again && (collection || status == PV_ERROR_SIGN_IN_REQUIRED))
+        m_outdated = false;
     if (status == PV_ERROR_ALREADY_THERE) {
         setError(QString());
         setNotice(tr("That source is already in the mix."));
@@ -613,10 +617,6 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
     // Keeps up with moves made while it ran.
     const int kept = request.again ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
     show(collection, kept >= 0 ? kept : int(pv_collection_selected(collection.get())));
-    if (!request.again) {
-        m_outdated = false;
-        m_addNext = nullptr;
-    }
     if (!request.quiet)
         setError(QString());
     if (!request.adds.isEmpty())

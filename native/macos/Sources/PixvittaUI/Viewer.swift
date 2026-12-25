@@ -340,14 +340,13 @@ final class Viewer {
             }.value
             guard id == loads else { return }
             loading = false
+            // Something else is open now, or the site didn't take the account,
+            // which wouldn't get the open collection either.
+            if !request.again, status == PV_OK || status == PV_ERROR_SIGN_IN_REQUIRED { outdated = false }
             if let collection, status == PV_OK {
                 // Keeps up with moves made while it ran.
                 let kept = request.again ? self.collection.flatMap { collection.index(of: self.index, in: $0) } : nil
                 show(collection, at: kept ?? collection.selected)
-                if !request.again {
-                    outdated = false
-                    addNext = nil
-                }
                 if !request.quiet { error = nil }
                 request.added?()
             } else if status == PV_ERROR_ALREADY_THERE {
@@ -364,7 +363,7 @@ final class Viewer {
                 refresh()
             } else if let add = addNext {
                 addNext = nil
-                add()
+                if request.again { add() }
             }
             if listAgain {
                 listAgain = false
