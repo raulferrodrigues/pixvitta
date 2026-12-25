@@ -154,12 +154,11 @@ ImageItem::ImageItem(QQuickItem *parent)
     : QQuickItem(parent)
 {
     setFlag(ItemHasContents);
+    // For clipRect() to leave out what is scrolled out of view.
+    setFlag(ItemObservesViewport);
     m_frameTimer.setSingleShot(true);
     m_frameTimer.setTimerType(Qt::PreciseTimer);
-    connect(&m_frameTimer, &QTimer::timeout, this, [this] {
-        m_due = true;
-        showPending();
-    });
+    connect(&m_frameTimer, &QTimer::timeout, this, &ImageItem::endFrame);
     m_staleTimer.setSingleShot(true);
     m_staleTimer.setInterval(staleMilliseconds);
     connect(&m_staleTimer, &QTimer::timeout, this, [this] { show(QImage(), QSizeF()); });
@@ -274,6 +273,8 @@ void ImageItem::load()
         else
             leaveReader(left);
         m_frameTimer.stop();
+        if (window())
+            disconnect(window(), &QQuickWindow::afterAnimating, this, &ImageItem::endFrame);
         m_pending = QImage();
         m_due = true;
         m_loaded = m_source;
@@ -465,6 +466,27 @@ void ImageItem::readFailed(const ReaderHandle &reader)
         return;
     show(QImage(), QSizeF());
     setStatus(Failed);
+}
+
+// Moves on from the frame on screen, which has had its time. An animation out
+// of sight stays at its frame, and so decodes no more, until it is seen again:
+// the window then draws, and draws nothing for it before.
+void ImageItem::endFrame()
+{
+    if (window()) {
+        // In pixels of the screen. Half of one or less draws nothing worth
+        // playing for, and may only be rounding.
+        const QSizeF inView = mapRectToScene(clipRect()).size() * window()->effectiveDevicePixelRatio();
+        // A window too narrow for its panels gives the item a negative size.
+        const bool showing = width() > 0 && height() > 0 && qMin(inView.width(), inView.height()) > 0.5;
+        if (!isVisible() || !window()->isExposed() || !showing) {
+            connect(window(), &QQuickWindow::afterAnimating, this, &ImageItem::endFrame,
+                    Qt::ConnectionType(Qt::UniqueConnection | Qt::SingleShotConnection));
+            return;
+        }
+    }
+    m_due = true;
+    showPending();
 }
 
 void ImageItem::showPending()
