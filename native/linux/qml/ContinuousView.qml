@@ -131,7 +131,6 @@ Item {
                 LoadingOverlay {
                     anchors.fill: parent
                     mediaId: file.mediaId
-                    isVideo: file.isVideo
                     running: !Viewer.isLocal(file.mediaId) && picture.status === ImageItem.Loading
                 }
                 // The controls of a video that isn't the current one yet: it

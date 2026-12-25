@@ -6,8 +6,6 @@
 #include <QSizeF>
 #include <QtQml/qqmlregistration.h>
 
-struct pv_player;
-
 // A QML item that shows the core's video player. libmpv draws each frame
 // into this item's framebuffer on Qt's render thread. It fills the item, so
 // give the item the video's shape; until a video starts it is see-through.

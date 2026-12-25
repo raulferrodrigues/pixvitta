@@ -27,7 +27,7 @@ class ImageItem : public QQuickItem
     // A media id, of the open collection or of a download; empty shows nothing. Changes to the properties that say
     // what to show take effect together, on the next turn of the event loop.
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
-    // The source is a video.
+    // The source is a video. A thumbnail comes without knowing it.
     Q_PROPERTY(bool video READ video WRITE setVideo NOTIFY videoChanged)
     // Shows only the thumbnail, made if need be, at the size of the file's
     // own picture. For a video that is about to play.
