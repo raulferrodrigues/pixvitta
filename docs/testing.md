@@ -153,8 +153,8 @@ from a package of the repository, and are only built when they change.
 
 *Native macOS app compiles* runs only when a pull request touches `native/macos`
 or the core's header. It compiles the Swift code on macOS 27, but doesn't build
-the core or link the app. **It doesn't catch a function that is declared in the
-header but missing from the core**; only a whole build of the app does.
+the core. **It doesn't catch a function that is declared in the header but
+missing from the core**; only a whole build of the app does.
 
 ## Known limits
 
