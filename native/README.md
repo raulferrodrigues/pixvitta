@@ -203,6 +203,10 @@ variable that sends the app there:
 node native/fake-web.mts
 ```
 
+With the variable set, the app keeps its files from the web and its lock apart
+from those of the apps on the real web: both have `.test` added to their names.
+The library and the account are still the build's own.
+
 The gallery on ExHentai needs an account: 42 as `ipb_member_id`, and anything as
 `ipb_pass_hash`.
 

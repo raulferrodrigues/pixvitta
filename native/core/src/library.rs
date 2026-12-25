@@ -34,7 +34,8 @@ const FILE_NAME: &str = "library.json";
 const ACCOUNT_FILE_NAME: &str = "exhentai.json";
 const MAX_FOLDERS: usize = 1000;
 /// Names the port the fake web answers on, for trying the app without
-/// sending anything to a real site.
+/// sending anything to a real site. The app then uses a cache and a lock of
+/// its own, named like the given ones with `.test` added.
 const TEST_PORT: &str = "PIXVITTA_TEST_WEB_PORT";
 
 /// Matches `pv_layout` in pixvitta.h.
@@ -389,6 +390,10 @@ impl Library {
         let places = self.web.cache.clone().zip(self.web.lock.clone());
         let (cache, lock) = places.ok_or_else(|| web::Error::unavailable("there is no folder for files from the web"))?;
         let test_port = std::env::var(TEST_PORT).ok().and_then(|port| port.parse().ok());
+        let (cache, lock) = match test_port {
+            Some(_) => (cache.with_added_extension("test"), lock.with_added_extension("test")),
+            None => (cache, lock),
+        };
         let transport = move || Https::new(test_port);
         let started = Service::start(cache, lock, self.account.clone(), transport, self.web.limited.clone(), self.notice.clone())?;
         Ok(service.insert(Arc::new(started)).clone())
