@@ -277,20 +277,33 @@ void Viewer::load(const Request &request, const Load &load)
 {
     const int id = ++m_loads;
     m_opening.clear();
+    if (!request.again)
+        m_addNext = nullptr;
     setLoading(true);
     if (!request.quiet)
         setNotice(QString());
-    m_pool.start([this, id, request, load] {
+    m_pool.start([this, id, request, load, session = m_sessions] {
         pv_collection *result = nullptr;
         const int status = load(&result);
         const CollectionHandle collection = status == PV_OK ? holdCollection(result) : nullptr;
         // The destructor waits for the pool, so the viewer is still here.
         QMetaObject::invokeMethod(
             this,
-            [this, id, request, load, status, collection] {
+            [this, id, request, load, session, status, collection] {
                 if (id != m_loads)
                     return;
+                // Something else is open now, or this was done with the latest
+                // sign-in. An account the site didn't take wouldn't get the
+                // open collection either.
+                if ((collection && !request.again)
+                    || (session == m_sessions && (request.refreshes || status == PV_ERROR_SIGN_IN_REQUIRED)))
+                    m_outdated = false;
                 loaded(request, load, status, collection);
+                // What the user asked for and didn't get is still said then.
+                if (m_outdated)
+                    reload(false, !collection && !request.refreshes);
+                else if (const auto add = std::exchange(m_addNext, nullptr))
+                    add();
                 if (std::exchange(m_listAgain, false) && canSort())
                     reload(true);
             },
@@ -383,10 +396,14 @@ void Viewer::openRecent(int index)
 void Viewer::add(const QByteArray &location)
 {
     // One at a time, as it adds to what is open now.
-    if (location.isEmpty() || (m_loading && m_collection))
-        return;
+    if (!location.isEmpty() && !(m_loading && m_collection))
+        startAdding(location);
+}
+
+void Viewer::startAdding(const QByteArray &location)
+{
     Request request = requestFor(location);
-    request.adds = true;
+    request.adds = location;
     request.again = opened();
     load(request, [library = m_library, collection = m_collection, index = m_index, location](pv_collection **out) {
         return collection ? pv_library_add(library, collection.get(), size_t(index), location.constData(), out)
@@ -454,15 +471,15 @@ bool Viewer::signIn(const QString &memberId, const QString &passHash)
 void Viewer::signedInNow()
 {
     emit signedInChanged();
-    bool sourceNeedsIt = false;
+    ++m_sessions;
     pv_source source;
     for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index)
-        sourceNeedsIt = sourceNeedsIt || source.error == PV_ERROR_SIGN_IN_REQUIRED;
+        m_outdated = m_outdated || QByteArray(source.location).startsWith("https://exhentai.org/");
     if (m_signInNeeded)
         m_refused();
-    else if (sourceNeedsIt)
-        refresh();
     dismissError();
+    if (m_outdated)
+        refresh();
 }
 
 void Viewer::findBrowsers()
@@ -526,7 +543,7 @@ void Viewer::signOut()
     emit signedInChanged();
 }
 
-void Viewer::reload(bool onlyFolders)
+void Viewer::reload(bool onlyFolders, bool quiet)
 {
     // One request after another would go out while Ctrl+R is held.
     // A new order of the files waits for what is loading.
@@ -539,7 +556,8 @@ void Viewer::reload(bool onlyFolders)
     request.web = pv_collection_origin(m_collection.get()) != nullptr;
     request.mix = pv_collection_source_count(m_collection.get()) > 1;
     request.again = true;
-    request.quiet = onlyFolders;
+    request.refreshes = !onlyFolders;
+    request.quiet = onlyFolders || quiet;
     load(request, [library = m_library, collection = m_collection, index = m_index, onlyFolders](pv_collection **out) {
         return pv_library_reload(library, collection.get(), size_t(index), onlyFolders, out);
     });
@@ -584,10 +602,22 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
     if (!collection) {
         // After a halt, the rate limit's own message says it all.
         if (status != PV_ERROR_HALTED) {
-            m_refused = [this, request, load] { this->load(request, load); };
+            m_refused = [this, request, load] {
+                if (request.adds.isEmpty())
+                    return request.again ? refresh() : this->load(request, load);
+                // What is open first, if that has to be loaded again too.
+                if (m_outdated) {
+                    m_addNext = m_refused;
+                    return;
+                }
+                // To what is open by then. A new order of the files that is
+                // still loading is asked for again afterwards.
+                m_listAgain = m_listAgain || m_loading;
+                startAdding(request.adds);
+            };
             setError(problem(request, status), status == PV_ERROR_SIGN_IN_REQUIRED);
         }
-        if (request.adds)
+        if (!request.adds.isEmpty())
             emit addFinished(false);
         return;
     }
@@ -596,7 +626,7 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
     show(collection, kept >= 0 ? kept : int(pv_collection_selected(collection.get())));
     if (!request.quiet)
         setError(QString());
-    if (request.adds)
+    if (!request.adds.isEmpty())
         emit addFinished(true);
 }
 
