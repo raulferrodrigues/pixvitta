@@ -26,9 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         func directory(_ place: FileManager.SearchPathDirectory, _ name: String) -> URL {
             manager.urls(for: place, in: .userDomainMask)[0].appending(path: name, directoryHint: .isDirectory)
         }
+        let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         viewer = Viewer(configDirectory: directory(.applicationSupportDirectory, Build.dataName),
                         thumbnailCache: directory(.cachesDirectory, Build.dataName).appending(path: "thumbnails"),
-                        webCache: directory(.cachesDirectory, Build.webName).appending(path: "web"))
+                        webCache: directory(.cachesDirectory, Build.webName).appending(path: "web"),
+                        webLock: support.appending(path: Build.webLockName))
         commands = Commands(viewer: viewer, player: player, updates: updates)
         super.init()
     }

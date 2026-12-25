@@ -61,9 +61,10 @@ final class Viewer {
     @ObservationIgnored private var copied: Fetch?
 
     /// Keeps the library, and the thumbnails and files from the web, in these
-    /// folders, which need not exist.
-    init(configDirectory: URL, thumbnailCache: URL, webCache: URL) {
-        library = Library(directory: configDirectory, webCache: webCache)
+    /// folders, which need not exist. `webLock` is the file that lets one app
+    /// at a time use the web.
+    init(configDirectory: URL, thumbnailCache: URL, webCache: URL, webLock: URL) {
+        library = Library(directory: configDirectory, webCache: webCache, webLock: webLock)
         thumbnailer = Thumbnailer(directory: thumbnailCache)
         pv_library_settings(library.handle, &settings)
         looping = settings.video_loop
@@ -585,8 +586,9 @@ private final class Library: @unchecked Sendable {
     /// Called when `pv_library_rate_limited` or the downloads have changed.
     @MainActor var onWakeup: (() -> Void)?
 
-    init(directory: URL, webCache: URL) {
-        handle = pv_library_open(directory.path(percentEncoded: false), webCache.path(percentEncoded: false))
+    init(directory: URL, webCache: URL, webLock: URL) {
+        handle = pv_library_open(directory.path(percentEncoded: false), webCache.path(percentEncoded: false),
+                                 webLock.path(percentEncoded: false))
         pv_library_set_wakeup_callback(handle, { @Sendable context in
             // On the core's thread. Closing the library waits for this.
             let library = Unmanaged<Library>.fromOpaque(context!).takeUnretainedValue()

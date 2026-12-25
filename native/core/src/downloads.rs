@@ -396,7 +396,8 @@ mod tests {
             fake.route("https://e-hentai.org/s/abcdef/1200-1", 509, "", "");
             Ok(fake)
         };
-        let service = Service::start(scratch.0.join("cache"), Arc::default(), transport, Arc::default(), Arc::default());
+        let (cache, lock) = (scratch.0.join("cache"), scratch.0.join("lock"));
+        let service = Service::start(cache, lock, Arc::default(), transport, Arc::default(), Arc::default());
         let service = Arc::new(service.unwrap());
         let page = service.load("https://boards.4chan.org/g/thread/1100", false).unwrap();
         let thread = Collection::alone(Source::from_page(page));
