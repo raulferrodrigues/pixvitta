@@ -281,21 +281,21 @@ void Viewer::load(const Request &request, const Load &load)
     setLoading(true);
     if (!request.quiet)
         setNotice(QString());
-    m_pool.start([this, id, request, load, signIn = m_signIns] {
+    m_pool.start([this, id, request, load, session = m_sessions] {
         pv_collection *result = nullptr;
         const int status = load(&result);
         const CollectionHandle collection = status == PV_OK ? holdCollection(result) : nullptr;
         // The destructor waits for the pool, so the viewer is still here.
         QMetaObject::invokeMethod(
             this,
-            [this, id, request, load, signIn, status, collection] {
+            [this, id, request, load, session, status, collection] {
                 if (id != m_loads)
                     return;
                 // Something else is open now, or this was done with the latest
                 // sign-in. An account the site didn't take wouldn't get the
                 // open collection either.
                 if ((collection && !request.again)
-                    || (signIn == m_signIns && (request.refreshes || status == PV_ERROR_SIGN_IN_REQUIRED)))
+                    || (session == m_sessions && (request.refreshes || status == PV_ERROR_SIGN_IN_REQUIRED)))
                     m_outdated = false;
                 loaded(request, load, status, collection);
                 // What the user asked for and didn't get is still said then.
@@ -470,7 +470,7 @@ bool Viewer::signIn(const QString &memberId, const QString &passHash)
 void Viewer::signedInNow()
 {
     emit signedInChanged();
-    ++m_signIns;
+    ++m_sessions;
     pv_source source;
     for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index)
         m_outdated = m_outdated || QByteArray(source.location).startsWith("https://exhentai.org/");

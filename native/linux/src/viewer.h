@@ -313,7 +313,7 @@ private:
     // loading.
     bool m_outdated = false;
     // How often the user signed in, to tell what was loading before.
-    int m_signIns = 0;
+    int m_sessions = 0;
     // Adds what needed the account, once that is done.
     std::function<void()> m_addNext;
     QString m_error;

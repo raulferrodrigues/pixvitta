@@ -55,7 +55,7 @@ final class Viewer {
     /// loading.
     @ObservationIgnored private var outdated = false
     /// How often the user signed in, to tell what was loading before.
-    @ObservationIgnored private var signIns = 0
+    @ObservationIgnored private var sessions = 0
     /// Adds what needed the account, once that is done.
     @ObservationIgnored private var addNext: (() -> Void)?
     @ObservationIgnored private var saving: Task<Void, Never>?
@@ -238,7 +238,7 @@ final class Viewer {
     func signIn(memberID: String, passHash: String) -> Bool {
         guard pv_library_sign_in(library.handle, memberID, passHash) == PV_OK else { return false }
         signedIn = true
-        signIns += 1
+        sessions += 1
         let sources = collection?.sources ?? []
         outdated = outdated || sources.contains { $0.location.hasPrefix("https://exhentai.org/") }
         if signInNeeded {
@@ -321,7 +321,7 @@ final class Viewer {
         opening = nil
         if !request.again { addNext = nil }
         let id = loads
-        let signIn = signIns
+        let session = sessions
         loading = true
         if !request.quiet { notice = nil }
         let library = library
@@ -351,7 +351,7 @@ final class Viewer {
             // sign-in. An account the site didn't take wouldn't get the open
             // collection either.
             if (status == PV_OK && !request.again)
-                || (signIn == signIns && (request.refreshes || status == PV_ERROR_SIGN_IN_REQUIRED)) {
+                || (session == sessions && (request.refreshes || status == PV_ERROR_SIGN_IN_REQUIRED)) {
                 outdated = false
             }
             if let collection, status == PV_OK {
