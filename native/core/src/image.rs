@@ -11,14 +11,15 @@ use crate::sniff::{self, Format};
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::metadata::Orientation;
-use image::{AnimationDecoder, Delay, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader, Limits};
+use image::{AnimationDecoder, ColorType, Delay, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Larger pictures are refused, in bytes as the `image` crate decodes them.
-/// Its default, half of this, is too little for a 200-megapixel photo.
+/// Larger pictures are refused, in bytes as the `image` crate decodes them, or
+/// as RGB if that is more. Its default, half of this, is too little for a
+/// 200-megapixel photo.
 const MAX_BYTES: u64 = 1 << 30;
 
 pub struct Decoded {
@@ -112,10 +113,20 @@ fn decode_reader<R: BufRead + Seek>(reader: ImageReader<R>) -> Result<Decoded, D
 /// Call it before decoding: a small file can claim any size, and the `image`
 /// crate only checks it in `ImageReader::decode`.
 fn check_size(decoder: &impl ImageDecoder) -> Result<(), DecodeError> {
-    if decoder.total_bytes() > MAX_BYTES {
+    let (width, height) = decoder.dimensions();
+    // A grey picture takes less, but only until `finish` makes it RGBA.
+    let rgb = (u64::from(width) * u64::from(height)).saturating_mul(3);
+    if decoder.total_bytes().max(rgb) > MAX_BYTES {
         return Err(DecodeError::Decode);
     }
     Ok(())
+}
+
+/// Whether there is room to play an animation of this size: the canvas, what
+/// is restored on it, and a frame. A larger one is shown as a still.
+pub fn can_play(width: u32, height: u32) -> bool {
+    let mut limits = Limits::default();
+    (0..3).all(|_| limits.reserve_buffer(width, height, ColorType::Rgba8).is_ok())
 }
 
 fn finish(mut picture: DynamicImage, orientation: Orientation, srgb: Option<&Transform>) -> Decoded {
@@ -296,10 +307,10 @@ impl Playback {
             }
             Some(Format::Image(ImageFormat::WebP)) => {
                 let mut decoder = WebPDecoder::new(BufReader::new(file))?;
-                if !decoder.has_animation() {
+                let (width, height) = decoder.dimensions();
+                if !decoder.has_animation() || !can_play(width, height) {
                     return Ok(None);
                 }
-                check_size(&decoder)?;
                 (look(&mut decoder), decoder.into_frames())
             }
             _ => return Ok(None),
