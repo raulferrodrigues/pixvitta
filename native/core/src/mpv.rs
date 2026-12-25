@@ -1,12 +1,42 @@
 //! Hand-written bindings for the part of libmpv the core uses: the client
-//! API and the render API. libmpv itself is built into the core
-//! from `vendor/` (`build_media.rs`).
+//! API and the render API, and the owner of an mpv core. libmpv itself is
+//! built into the core from `vendor/` (`build_media.rs`).
 
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int, c_void, CStr};
 
 #[repr(C)]
 pub struct Handle {
     private: [u8; 0],
+}
+
+/// Owns an mpv core.
+pub struct Core(pub *mut Handle);
+
+// libmpv's client API is thread-safe.
+unsafe impl Send for Core {}
+unsafe impl Sync for Core {}
+
+impl Core {
+    /// A running core with these options. libmpv's own defaults already keep
+    /// the user's mpv.conf out of the viewer.
+    pub fn new(options: &[(&CStr, &CStr)]) -> Option<Core> {
+        unsafe {
+            let core = Core(mpv_create());
+            if core.0.is_null() {
+                return None;
+            }
+            for (name, value) in options {
+                mpv_set_option_string(core.0, name.as_ptr(), value.as_ptr());
+            }
+            (mpv_initialize(core.0) >= 0).then_some(core)
+        }
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        unsafe { mpv_terminate_destroy(self.0) };
+    }
 }
 
 #[repr(C)]
@@ -18,6 +48,10 @@ pub struct RenderContext {
 pub struct RenderParam {
     pub kind: c_int,
     pub data: *mut c_void,
+}
+
+pub fn param(kind: c_int, data: *mut c_void) -> RenderParam {
+    RenderParam { kind, data }
 }
 
 pub type GetProcAddress = unsafe extern "C" fn(ctx: *mut c_void, name: *const c_char) -> *mut c_void;
@@ -99,8 +133,8 @@ pub const PARAM_SW_FORMAT: c_int = 18;
 pub const PARAM_SW_STRIDE: c_int = 19;
 pub const PARAM_SW_POINTER: c_int = 20;
 
-pub const RENDER_API_TYPE_OPENGL: &std::ffi::CStr = c"opengl";
-pub const RENDER_API_TYPE_SW: &std::ffi::CStr = c"sw";
+pub const RENDER_API_TYPE_OPENGL: &CStr = c"opengl";
+pub const RENDER_API_TYPE_SW: &CStr = c"sw";
 
 extern "C" {
     pub fn mpv_create() -> *mut Handle;
