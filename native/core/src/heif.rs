@@ -10,7 +10,7 @@
 //! sequences) the same way. Other auxiliary images and other codecs are not
 //! decoded.
 
-use crate::image::DecodeError;
+use crate::image::{unpremultiply, DecodeError};
 use image::{DynamicImage, RgbaImage};
 use std::borrow::Cow;
 use std::ffi::{c_int, c_void};
@@ -230,14 +230,7 @@ impl Picture {
             rgba.extend_from_slice(unsafe { std::slice::from_raw_parts(self.rgba.add(y * self.stride), row) });
         }
         if self.premultiplied != 0 {
-            for pixel in rgba.chunks_exact_mut(4) {
-                let alpha = u32::from(pixel[3]);
-                for value in &mut pixel[..3] {
-                    if let Some(straight) = (u32::from(*value) * 255 + alpha / 2).checked_div(alpha) {
-                        *value = straight.min(255) as u8;
-                    }
-                }
-            }
+            unpremultiply(&mut rgba);
         }
         RgbaImage::from_raw(self.width, self.height, rgba).ok_or(DecodeError::Decode)
     }
