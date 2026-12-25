@@ -127,7 +127,9 @@ typedef struct pv_collection pv_collection;
  * sources.
  *
  * With PIXVITTA_TEST_WEB_PORT in the environment, requests for
- * https://host/path go to http://127.0.0.1:port/host/path instead. */
+ * https://host/path go to http://127.0.0.1:port/host/path instead. The app
+ * then adds ".test" to the names of the web folder and the lock, and so leaves
+ * alone the ones that apps on the real web use. */
 pv_library *pv_library_open(const char *config_directory, const char *web_cache_directory,
                             const char *web_lock_file);
 /* Closing does not save. */

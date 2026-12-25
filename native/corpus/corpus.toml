@@ -105,6 +105,12 @@ frames = [100, 200, 300, 400, 500]
 frame_references = ["pattern.png", "pattern.png", "pattern-flipped.png", "pattern-mirrored.png", "pattern-alpha.png"]
 note = "16-bit and interlaced; frames that are part of the picture, are cleared and are put back"
 
+[[sample]]
+file = "png/animated-large.png"
+width = 6700
+height = 6700
+note = "2 frames, too large to play, so it is a still"
+
 # GIF
 [[sample]]
 file = "gif/static.gif"
