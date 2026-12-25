@@ -3,13 +3,11 @@
 //! orientation stored in the codestream. Only the first frame of an animation
 //! is decoded.
 
+use crate::heif::MAX_PIXELS;
 use crate::image::DecodeError;
 use image::{DynamicImage, RgbaImage};
 use jxl_oxide::{AllocTracker, EnumColourEncoding, JxlImage, JxlThreadPool, RenderingIntent};
 use std::borrow::Cow;
-
-/// Larger pictures are refused: 512 MiB of RGBA, as for AVIF.
-const MAX_PIXELS: u64 = 1 << 27;
 
 /// What jxl-oxide may allocate per pixel while decoding. Its buffers hold up
 /// to five channels of 32 bits, some of them twice; RGBA takes about 40.

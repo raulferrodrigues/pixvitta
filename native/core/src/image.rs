@@ -98,16 +98,16 @@ fn open(path: &Path) -> Result<(File, Option<Format>), DecodeError> {
 fn decode_reader<R: BufRead + Seek>(reader: ImageReader<R>) -> Result<Decoded, DecodeError> {
     let mut decoder = reader.into_decoder()?;
     check_size(&decoder)?;
-    let orientation = decoder
-        .orientation()
-        .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let srgb = decoder
-        .icc_profile()
-        .ok()
-        .flatten()
-        .and_then(|icc| srgb_transform(&icc));
+    let (orientation, srgb) = look(&mut decoder);
     let picture = DynamicImage::from_decoder(decoder)?;
     Ok(finish(picture, orientation, srgb.as_deref()))
+}
+
+/// How to turn the picture, and its conversion to sRGB if it needs one.
+fn look(decoder: &mut impl ImageDecoder) -> (Orientation, Option<Arc<Transform>>) {
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let icc = decoder.icc_profile().ok().flatten();
+    (orientation, icc.and_then(|icc| srgb_transform(&icc)))
 }
 
 /// Call it before decoding: a small file can claim any size, and the `image`
@@ -284,11 +284,6 @@ impl Animation {
 impl Playback {
     /// None for a still.
     fn open(path: &Path) -> Result<Option<Playback>, DecodeError> {
-        fn look(decoder: &mut impl ImageDecoder) -> (Orientation, Option<Arc<Transform>>) {
-            let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-            let icc = decoder.icc_profile().ok().flatten();
-            (orientation, icc.and_then(|icc| srgb_transform(&icc)))
-        }
         let (file, format) = open(path)?;
         let ((orientation, srgb), frames) = match format {
             Some(Format::HeifSequence) => return Playback::of_sequence(read_all(file)?),

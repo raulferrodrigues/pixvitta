@@ -3,18 +3,14 @@
 //! outside the file is loaded: `data:` images work, other links are ignored.
 //! Scripts and animations are ignored too, so the static state is shown.
 
+use crate::heif::MAX_PIXELS;
 use crate::image::{unpremultiply, DecodeError};
+use crate::sniff::HEAD_BYTES;
 use flate2::read::GzDecoder;
 use image::{DynamicImage, RgbaImage};
 use resvg::usvg::{fontdb, roxmltree, ImageHrefResolver, Options, Tree};
 use std::io::Read;
 use std::sync::{Arc, OnceLock};
-
-/// Larger pictures are refused: 512 MiB of RGBA, as for AVIF.
-const MAX_PIXELS: u64 = 1 << 27;
-
-/// How much of the file is looked at to tell whether it is an SVG.
-const SNIFF_BYTES: usize = 4096;
 
 /// Larger documents, after decompressing an SVGZ, are refused.
 const MAX_DOCUMENT_BYTES: u64 = 256 << 20;
@@ -30,15 +26,14 @@ const STACK_BYTES: usize = 1 << 30;
 const MAX_STEPS: usize = STACK_BYTES / 8192;
 
 /// Whether the root element of the document (gzip-compressed or not) is
-/// `<svg`, looking only at its start.
+/// `<svg`, from its first `HEAD_BYTES`.
 pub fn is_svg(data: &[u8]) -> bool {
     if data.starts_with(&[0x1f, 0x8b]) {
         let mut start = Vec::new();
-        let _ = GzDecoder::new(data).take(SNIFF_BYTES as u64).read_to_end(&mut start);
+        let _ = GzDecoder::new(data).take(HEAD_BYTES as u64).read_to_end(&mut start);
         return !start.starts_with(&[0x1f, 0x8b]) && is_svg(&start);
     }
-    let mut rest = &data[..data.len().min(SNIFF_BYTES)];
-    rest = rest.strip_prefix(b"\xef\xbb\xbf").unwrap_or(rest);
+    let mut rest = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
     loop {
         rest = rest.trim_ascii_start();
         let end = if rest.starts_with(b"<?") {
