@@ -5,7 +5,7 @@ name: Validate
 # already committed the version. The native app is only built and tested for the
 # PRs that touch it.
 #
-# It also runs on every push to dev, without the native job. PRs can only
+# It also runs on every push to dev, without the native jobs. PRs can only
 # restore caches saved on their own branch or their base branch, so this is what
 # lets the pnpm and apt caches carry over from one PR to the next.
 
@@ -26,16 +26,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides whether the native job runs. It is skipped by a condition rather
-  # than by `paths` on the workflow, because GitHub counts a job skipped that way
-  # as passed where a check is required, and one that never started as missing.
+  # Decides which native jobs run. They are skipped by a condition rather than
+  # by `paths` on the workflow, because GitHub counts a job skipped that way as
+  # passed where a check is required, and one that never started as missing.
   native-changes:
     name: Look for native changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      native: ${{ steps.changes.outputs.native }}
+      linux: ${{ steps.changes.outputs.linux }}
+      macos: ${{ steps.changes.outputs.macos }}
 
     steps:
       # A PR is checked out as its merge into the base branch. With the merge's
@@ -45,17 +46,15 @@ jobs:
         with:
           fetch-depth: 2
 
-      # The paths are what the native job reads.
+      # The paths are what each job reads.
       - name: Compare with the base branch
         id: changes
         run: |
-          native=true
-          if git diff --quiet HEAD^1 HEAD -- \
-            .github/workflows/validate.yml .github/actions/apt-install \
-            native/core native/corpus native/linux package.json assets/pixvitta-dev-icon.png; then
-            native=false
-          fi
-          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
+          changed() { git diff --quiet HEAD^1 HEAD -- .github/workflows/validate.yml "$@" && echo false || echo true; }
+          linux=$(changed .github/actions/apt-install native/core native/corpus native/linux \
+            package.json assets/pixvitta-dev-icon.png)
+          macos=$(changed native/macos native/core/include)
+          printf 'linux=%s\nmacos=%s\n' "$linux" "$macos" | tee -a "$GITHUB_OUTPUT"
 
   validate:
     name: Test, typecheck, and build
@@ -128,7 +127,7 @@ jobs:
     name: Native Linux app and core tests
     needs: native-changes
     # Runs too if the job above failed, instead of passing as skipped.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.native-changes.outputs.native != 'false' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.native-changes.outputs.linux != 'false' }}
     # Its Qt, 6.4, is the oldest the app accepts. The package is built with a
     # new one (native-linux-package.yml).
     runs-on: ubuntu-24.04
@@ -202,3 +201,30 @@ jobs:
           tar -C native/linux/build --exclude='bundled/*/build' -c bundled | docker import - "$IMAGE"
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push --quiet "$IMAGE"
+
+  # Compiles the Swift code against the core's header, without linking, so it
+  # needs neither the core nor the video libraries, which take most of an hour to
+  # build here. Only the whole build (native-macos-package.yml) finds a function
+  # that is in the header but not in the core.
+  native-macos:
+    name: Native macOS app compiles
+    needs: native-changes
+    # Runs too if the job above failed, instead of passing as skipped.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.native-changes.outputs.macos != 'false' }}
+    # The image the package is built on.
+    runs-on: xcode-27
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # As build.sh does, one target at a time, as only a product can be built
+      # whole and that links it.
+      - name: Compile the Swift targets
+        working-directory: native/macos
+        run: |
+          swift build -c release --target PixvittaUI
+          swift build -c release --target Pixvitta
