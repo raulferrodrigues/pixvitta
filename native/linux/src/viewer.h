@@ -185,6 +185,9 @@ public:
     // Unlike showMinimized(), keeps a fullscreen window fullscreen for when it
     // comes back.
     Q_INVOKABLE void minimize(QWindow *window) const;
+    // Unlike showFullScreen(), keeps a maximized window maximized for when it
+    // leaves fullscreen.
+    Q_INVOKABLE void setFullscreen(QWindow *window, bool fullscreen) const;
 
     Q_INVOKABLE void next() { step(1); }
     Q_INVOKABLE void previous() { step(-1); }

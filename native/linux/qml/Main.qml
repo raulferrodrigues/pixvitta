@@ -12,7 +12,6 @@ Window {
     visible: true
     color: Theme.background
     title: Viewer.currentName || Viewer.title
-    visibility: Ui.fullscreen ? Window.FullScreen : Window.AutomaticVisibility
     // The window manager can leave fullscreen too. A minimized window comes back
     // the way it was.
     onVisibilityChanged: {
@@ -23,6 +22,7 @@ Window {
 
     Connections {
         target: Ui
+        function onFullscreenChanged() { Viewer.setFullscreen(window, Ui.fullscreen) }
         function onFolderWanted() { folderDialog.pick(false) }
         function onAnotherFolderWanted() { folderDialog.pick(true) }
         function onWebWanted() { webDialog.open() }
