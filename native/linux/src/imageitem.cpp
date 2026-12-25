@@ -12,7 +12,6 @@
 #include <QThread>
 #include <QThreadPool>
 
-#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -474,14 +473,17 @@ void ImageItem::readFailed(const ReaderHandle &reader)
 // the window then draws, and draws nothing for it before.
 void ImageItem::endFrame()
 {
-    const QRectF inView = clipRect();
-    // Rounding can leave a trace of an item that is just out of view, and a
-    // window too narrow for its panels gives the item a negative size.
-    const bool showing = std::min({width(), height(), inView.width(), inView.height()}) > 0.01;
-    if (window() && !(isVisible() && window()->isExposed() && showing)) {
-        connect(window(), &QQuickWindow::afterAnimating, this, &ImageItem::endFrame,
-                Qt::ConnectionType(Qt::UniqueConnection | Qt::SingleShotConnection));
-        return;
+    if (window()) {
+        // In pixels of the screen. Half of one or less draws nothing worth
+        // playing for, and may only be rounding.
+        const QSizeF inView = mapRectToScene(clipRect()).size() * window()->effectiveDevicePixelRatio();
+        // A window too narrow for its panels gives the item a negative size.
+        const bool showing = width() > 0 && height() > 0 && qMin(inView.width(), inView.height()) > 0.5;
+        if (!isVisible() || !window()->isExposed() || !showing) {
+            connect(window(), &QQuickWindow::afterAnimating, this, &ImageItem::endFrame,
+                    Qt::ConnectionType(Qt::UniqueConnection | Qt::SingleShotConnection));
+            return;
+        }
     }
     m_due = true;
     showPending();
