@@ -657,7 +657,7 @@ void Viewer::setLoading(bool loading)
 
 void Viewer::setError(const QString &error, bool signInNeeded)
 {
-    if (error == m_error)
+    if (error.isEmpty() && m_error.isEmpty())
         return;
     m_error = error;
     m_signInNeeded = signInNeeded;

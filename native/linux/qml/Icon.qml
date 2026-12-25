@@ -15,6 +15,7 @@ Item {
     height: size
     onGlyphChanged: canvas.requestPaint()
     onColorChanged: canvas.requestPaint()
+    onFilledChanged: canvas.requestPaint()
 
     // Drawn at the size it has on the screen, to be sharp.
     Canvas {
