@@ -188,6 +188,8 @@ The library and the account for ExHentai are in
 `~/Library/Caches/Pixvitta Native Dev`; without the `Dev` for a stable build.
 Files from the web are in `~/Library/Caches/Pixvitta Native/web` for both, and
 the lock is `~/Library/Application Support/Pixvitta Native Web.lock`.
+The first start takes over the Electron app's library as on Linux, from
+`~/Library/Application Support/Pixvitta Dev`, or `Pixvitta` for a stable build.
 
 The core's tests need the settings in `core/.cargo/config.toml`, which cargo
 only reads there:
