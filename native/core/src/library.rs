@@ -485,19 +485,16 @@ impl Library {
         }
         // What the folder overrides and didn't change stays the folder's.
         let app = state.settings;
-        let pick = |before: Settings, after: Settings| Settings {
-            file_order: if after.file_order == before.file_order { app.file_order } else { after.file_order },
-            reverse_file_order: if after.reverse_file_order == before.reverse_file_order {
-                app.reverse_file_order
-            } else {
-                after.reverse_file_order
-            },
-            layout: if after.layout == before.layout { app.layout } else { after.layout },
-            media_size: if after.media_size == before.media_size { app.media_size } else { after.media_size },
-            view_mode: if after.view_mode == before.view_mode { app.view_mode } else { after.view_mode },
+        let mut changed = FolderSettings::default();
+        changed.remember(&before, &after);
+        state.settings = changed.over(Settings {
+            file_order: app.file_order,
+            reverse_file_order: app.reverse_file_order,
+            layout: app.layout,
+            media_size: app.media_size,
+            view_mode: app.view_mode,
             ..after
-        };
-        state.settings = pick(before, after);
+        });
         if let Some(location) = state.open.clone() {
             let position = state.folders.iter().position(|folder| folder.location == location);
             let mut folder = match position {
@@ -604,6 +601,10 @@ mod tests {
         }
     }
 
+    fn titles(library: &Library) -> Vec<String> {
+        library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect())
+    }
+
     struct Fixture(PathBuf);
 
     impl Fixture {
@@ -666,12 +667,9 @@ mod tests {
         }
         library.save().unwrap();
         let library = fixture.library();
-        let recent = |library: &Library| -> Vec<String> {
-            library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect())
-        };
-        assert_eq!(recent(&library), ["one", "two"]);
+        assert_eq!(titles(&library), ["one", "two"]);
         library.change_recents(|recents| recents.forget(0));
-        assert_eq!(recent(&library), ["two"]);
+        assert_eq!(titles(&library), ["two"]);
     }
 
     #[test]
@@ -684,8 +682,7 @@ mod tests {
         let library = fixture.library();
         let expected = Settings { video_loop: false, interface_zoom: -15, ..Settings::default() };
         assert_eq!(library.settings(), expected);
-        let recents: Vec<_> = library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect());
-        assert_eq!(recents, ["a", "One"]);
+        assert_eq!(titles(&library), ["a", "One"]);
         std::fs::write(config.join(FILE_NAME), "{").unwrap();
         assert_eq!(fixture.library().settings(), Settings::default());
     }
@@ -779,8 +776,7 @@ mod tests {
         let text = r#"[{"kind": "mix", "id": "a", "name": "\ud83d\ude00 \\ud83d \ud83d", "pinned": true,
             "members": [{"location": "/a", "title": "a"}, {"location": "/b", "title": "b"}]}, {"location": "/c", "title": "c"}]"#;
         std::fs::write(electron.join("recent-sources.json"), text).unwrap();
-        let recents = |recents: &Recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect::<Vec<_>>();
-        assert_eq!(fixture.library().recents(recents), ["😀 \\ud83d", "c"]);
+        assert_eq!(titles(&fixture.library()), ["😀 \\ud83d", "c"]);
         // A library that is there but can't be read isn't a first start.
         std::fs::create_dir_all(fixture.0.join("config")).unwrap();
         std::fs::write(fixture.0.join("config").join(FILE_NAME), "{").unwrap();
@@ -869,9 +865,6 @@ mod tests {
     fn a_mix_is_saved_as_it_is_built_and_opens_again() {
         let fixture = with_files("mix", &[("one", 2), ("two", 2)]);
         let library = fixture.library();
-        let titles = |library: &Library| -> Vec<String> {
-            library.recents(|recents| recents.entries().iter().map(|entry| title(entry).to_string()).collect())
-        };
         fixture.show(&library, "one");
         library.change_settings(Settings { reverse_file_order: true, ..library.settings() });
         let one = library.load(&fixture.0.join("one")).unwrap();

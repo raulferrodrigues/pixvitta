@@ -177,28 +177,12 @@ fn trim(directory: &Path, limit: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Fixture(PathBuf);
-
-    impl Fixture {
-        fn new(name: &str) -> Fixture {
-            let path = std::env::temp_dir().join(format!("pixvitta-thumbnails-{}-{name}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).unwrap();
-            Fixture(path)
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::web::fake::Scratch;
 
     #[test]
     fn makes_a_thumbnail_once_per_version_of_a_file() {
-        let fixture = Fixture::new("cache");
-        let source = fixture.0.join("wide.png");
+        let scratch = Scratch::new("thumbnails-cache");
+        let source = scratch.0.join("wide.png");
         let paint = |alpha: u8| {
             let pixel = ::image::Rgba([200, 100, 50, alpha]);
             RgbaImage::from_pixel(1280, 640, pixel).save(&source).unwrap();
@@ -208,7 +192,7 @@ mod tests {
             // The modification time may not move between two quick writes.
             let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(alpha.into());
             File::options().write(true).open(&source).unwrap().set_modified(time).unwrap();
-            let thumbnailer = Thumbnailer { directory: Some(fixture.0.clone()) };
+            let thumbnailer = Thumbnailer { directory: Some(scratch.0.clone()) };
             assert!(thumbnailer.cached(&source).is_none());
             let made = thumbnailer.load(&source).ok().unwrap();
             let cached = thumbnailer.cached(&source).unwrap();
@@ -224,8 +208,8 @@ mod tests {
 
     #[test]
     fn transparent_pixels_do_not_colour_the_edges() {
-        let fixture = Fixture::new("edges");
-        let source = fixture.0.join("edges.png");
+        let scratch = Scratch::new("thumbnails-edges");
+        let source = scratch.0.join("edges.png");
         // Each pixel of the thumbnail is half white and half transparent black.
         let paint = |x, _| ::image::Rgba(if x % 2 == 0 { [255; 4] } else { [0; 4] });
         RgbaImage::from_fn(640, 640, paint).save(&source).unwrap();
@@ -247,17 +231,17 @@ mod tests {
 
     #[test]
     fn trims_the_oldest() {
-        let fixture = Fixture::new("trim");
+        let scratch = Scratch::new("thumbnails-trim");
         for age in 0..8u64 {
-            let path = fixture.0.join(age.to_string());
+            let path = scratch.0.join(age.to_string());
             std::fs::write(&path, [0; 100]).unwrap();
             let time = SystemTime::now() - std::time::Duration::from_secs(age * 60);
             File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
         }
-        trim(&fixture.0, 800);
-        assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 8);
-        trim(&fixture.0, 400);
-        let left = (0..8).filter(|age| fixture.0.join(age.to_string()).exists());
+        trim(&scratch.0, 800);
+        assert_eq!(std::fs::read_dir(&scratch.0).unwrap().count(), 8);
+        trim(&scratch.0, 400);
+        let left = (0..8).filter(|age| scratch.0.join(age.to_string()).exists());
         assert_eq!(left.collect::<Vec<_>>(), [0, 1, 2]);
     }
 }

@@ -305,32 +305,41 @@ impl FakeWeb {
         format!("https://nhentai.net/g/{id}/")
     }
 
-    /// An E-Hentai gallery with index pages of 20, whose images are at
-    /// `https://images.hath.network/<id>/<page>.png`. Gives its address.
-    pub fn add_e_hentai_gallery(&self, id: u64, pages: usize) -> String {
-        let location = format!("https://e-hentai.org/g/{id}/abcdef1234/");
-        for (index, first) in (1..=pages).step_by(20).enumerate() {
-            let numbers = first..=pages.min(first + 19);
-            let links = numbers.map(|page| {
-                let (image_page, thumbnail) = (
-                    format!("/s/abcdef/{id}-{page}"),
-                    format!("https://ehgt.org/{id}/{page}.png"),
-                );
+    /// The index pages of a gallery at `location`, with the pages and images
+    /// they lead to. `serve` puts a page's HTML at an address.
+    fn add_gallery_pages(
+        &self,
+        location: &str,
+        pages: usize,
+        per_index: usize,
+        thumbnails: &str,
+        serve: impl Fn(&str, String),
+    ) {
+        let (site, rest) = location.split_once("/g/").unwrap();
+        let id = rest.split('/').next().unwrap();
+        for (index, first) in (1..=pages).step_by(per_index).enumerate() {
+            let links = (first..=pages.min(first + per_index - 1)).map(|page| {
+                let thumbnail = format!("{thumbnails}/{page}.jpg");
                 let image = format!("https://images.hath.network/{id}/{page}.png");
                 self.image(&thumbnail);
                 self.image(&image);
                 let html = format!(r#"<html><body><img src="/logo.png"><img id="img" src="{image}"></body></html>"#);
-                self.route(&format!("https://e-hentai.org{image_page}"), 200, "text/html", &html);
-                format!(r#"<a href="{image_page}"><div style="background:url({thumbnail})"></div></a>"#)
+                serve(&format!("{site}/s/abcdef/{id}-{page}"), html);
+                format!(r#"<a href="/s/abcdef/{id}-{page}"><div style="background:url({thumbnail})"></div></a>"#)
             });
             let html = format!(r#"<div id="gdt">{}</div>"#, links.collect::<String>());
-            let query = if index == 0 {
-                String::new()
-            } else {
-                format!("?p={index}")
-            };
-            self.route(&format!("{location}{query}"), 200, "text/html", &html);
+            let query = if index == 0 { String::new() } else { format!("?p={index}") };
+            serve(&format!("{location}{query}"), html);
         }
+    }
+
+    /// An E-Hentai gallery with index pages of 20, whose images are at
+    /// `https://images.hath.network/<id>/<page>.png`. Gives its address.
+    pub fn add_e_hentai_gallery(&self, id: u64, pages: usize) -> String {
+        let location = format!("https://e-hentai.org/g/{id}/abcdef1234/");
+        self.add_gallery_pages(&location, pages, 20, &format!("https://ehgt.org/{id}"), |url, html| {
+            self.route(url, 200, "text/html", &html);
+        });
         self.0.galleries.borrow_mut().insert(id, pages);
         let state = Rc::downgrade(&self.0);
         self.answer("https://api.e-hentai.org/api.php", move |request| {
@@ -360,20 +369,7 @@ impl FakeWeb {
                 answer
             });
         };
-        for (index, first) in (1..=pages).step_by(40).enumerate() {
-            let links = (first..=pages.min(first + 39)).map(|page| {
-                let thumbnail = format!("https://s.exhentai.org/t/{id}/{page}.jpg");
-                let image = format!("https://images.hath.network/{id}/{page}.png");
-                self.image(&thumbnail);
-                self.image(&image);
-                let html = format!(r#"<img id="img" src="{image}">"#);
-                only_for_42(&format!("https://exhentai.org/s/abcdef/{id}-{page}"), html);
-                format!(r#"<a href="/s/abcdef/{id}-{page}"><div style="background:url({thumbnail})"></div></a>"#)
-            });
-            let html = format!(r#"<div id="gdt">{}</div>"#, links.collect::<String>());
-            let query = if index == 0 { String::new() } else { format!("?p={index}") };
-            only_for_42(&format!("{location}{query}"), html);
-        }
+        self.add_gallery_pages(&location, pages, 40, &format!("https://s.exhentai.org/t/{id}"), only_for_42);
         let gallery = json!({"title": format!("Sample gallery {id}"), "filecount": pages.to_string()});
         only_for_42("https://s.exhentai.org/api.php", json!({ "gmetadata": [gallery] }).to_string());
         location
