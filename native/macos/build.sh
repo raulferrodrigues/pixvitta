@@ -28,7 +28,7 @@ esac
 flags=$PWD/build/core-system-libs.txt
 mkdir -p build
 [ -f "$flags" ] || touch ../core/build.rs # writes the list only when it runs
-(cd ../core && PIXVITTA_CORE_SYSTEM_LIBS=$flags cargo build --release)
+(cd ../core && PIXVITTA_CORE_SYSTEM_LIBS=$flags PIXVITTA_VERSION=$version cargo build --release)
 
 # The core's static library, then the system's part, as the core lists it.
 link=(-Xlinker -rpath -Xlinker @executable_path/../Frameworks
