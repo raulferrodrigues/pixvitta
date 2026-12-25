@@ -261,7 +261,7 @@ pub fn build(vendor: &Path, sources: &Path, out: &Path, prefix: &Path) -> Media 
             .arg(format!("--prefix={}", build.prefix.display()))
             .env("CFLAGS", "-O2 -fPIC")
             .current_dir(dir);
-        build.run(&mut configure, "zlib's configure");
+        crate::run(&mut configure, "zlib's configure");
         build.make(dir, &["install"]);
     });
     build.meson(FREETYPE, FREETYPE_OPTIONS);
@@ -290,7 +290,7 @@ pub fn build(vendor: &Path, sources: &Path, out: &Path, prefix: &Path) -> Media 
             .arg(format!("--extra-cflags=-I{}", build.prefix.join("include").display()))
             .arg(format!("--extra-ldflags=-L{}", build.prefix.join("lib").display()))
             .current_dir(dir);
-        build.run(&mut configure, "FFmpeg's configure");
+        crate::run(&mut configure, "FFmpeg's configure");
         build.make(dir, &["install"]);
     });
     build.meson(LIBPLACEBO, LIBPLACEBO_OPTIONS);
@@ -626,10 +626,10 @@ impl Build {
             // fallbacks) are skipped instead of fetched.
             .args(["-Db_staticpic=true", "-Db_ndebug=true", "--wrap-mode=nodownload"])
             .args(options);
-        self.run(&mut setup, &format!("meson setup for {name}"));
+        crate::run(&mut setup, &format!("meson setup for {name}"));
         let mut install = self.command(&self.meson);
         install.args(["install", "-C"]).arg(dir);
-        self.run(&mut install, &format!("building {name}"));
+        crate::run(&mut install, &format!("building {name}"));
     }
 
     /// make with as many jobs as cargo was given. Cargo's jobserver isn't
@@ -640,7 +640,7 @@ impl Build {
         make.args(args)
             .arg(format!("-j{}", std::env::var("NUM_JOBS").unwrap_or_else(|_| "1".into())))
             .current_dir(dir);
-        self.run(&mut make, &format!("make in {}", dir.display()));
+        crate::run(&mut make, &format!("make in {}", dir.display()));
     }
 
     /// A command that sees the bundled libraries first, through the
@@ -656,10 +656,6 @@ impl Build {
             .env_remove("MFLAGS")
             .env_remove("CARGO_MAKEFLAGS");
         command
-    }
-
-    fn run(&self, command: &mut Command, what: &str) {
-        crate::run(command, what);
     }
 }
 
