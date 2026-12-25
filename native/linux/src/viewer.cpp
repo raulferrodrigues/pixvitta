@@ -241,7 +241,10 @@ void Viewer::minimize(QWindow *window) const
 
 void Viewer::setFullscreen(QWindow *window, bool fullscreen) const
 {
-    window->setWindowStates(window->windowStates().setFlag(Qt::WindowFullScreen, fullscreen));
+    // Not when the window manager did it: that may have done more by now, which
+    // this would undo.
+    if (window->windowStates().testFlag(Qt::WindowFullScreen) != fullscreen)
+        window->setWindowStates(window->windowStates() ^ Qt::WindowFullScreen);
 }
 
 void Viewer::forgetRecent(int index)
