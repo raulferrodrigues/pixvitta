@@ -126,17 +126,17 @@ impl Service {
             tokio::task::spawn_local(async move {
                 let result = here.web.load(&location, refresh).await;
                 let _ = sender.send(result.map(|loaded| {
-                    let Loaded { provider, location, title, origin, can_download_all, items, selected, viewing } = loaded;
+                    let Loaded { location, title, origin, can_download_all, items, selected, viewing } = loaded;
                     let id = here.opened.replace(here.opened.get() + 1);
                     here.open.borrow_mut().insert(id, viewing);
-                    (id, provider, location, title, origin, can_download_all, items, selected)
+                    (id, location, title, origin, can_download_all, items, selected)
                 }));
             });
         });
         let result = receiver.recv().unwrap_or_else(|_| Err(Error::halted()))?;
-        let (id, provider, location, title, origin, can_download_all, items, selected) = result;
+        let (id, location, title, origin, can_download_all, items, selected) = result;
         let service = self.clone();
-        Ok(Page { provider, location, title, origin, can_download_all, items, selected, id, service })
+        Ok(Page { location, title, origin, can_download_all, items, selected, id, service })
     }
 
     /// Ends every request, now and later. Loads that are waiting return.
@@ -160,7 +160,6 @@ impl Drop for Service {
 
 /// A source as it was when it was loaded.
 pub struct Page {
-    pub provider: &'static str,
     pub location: String,
     pub title: String,
     pub origin: String,
