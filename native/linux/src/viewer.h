@@ -251,6 +251,8 @@ private:
         // It is the open collection, changed or as it is now, so the current
         // item stays.
         bool again = false;
+        // It loads all of the open collection again, not only its folders.
+        bool refreshes = false;
         // The source it adds to the open collection. Empty for anything else.
         QByteArray adds;
         // The user didn't ask for it, so what the interface says stays.
@@ -268,7 +270,7 @@ private:
     // The same, in place of what is being loaded.
     void startAdding(const QByteArray &location);
     void openMix(uint64_t mix, const QString &title);
-    void reload(bool onlyFolders);
+    void reload(bool onlyFolders, bool quiet = false);
     // Does it at once, or once the user agrees that it replaces a mix.
     void replacing(std::function<void()> open);
     static QString problem(const Request &request, int status);
@@ -310,6 +312,8 @@ private:
     // and gets nothing more until it is loaded again. That waits for what is
     // loading.
     bool m_outdated = false;
+    // How often the user signed in, to tell what was loading before.
+    int m_signIns = 0;
     // Adds what needed the account, once that is done.
     std::function<void()> m_addNext;
     QString m_error;

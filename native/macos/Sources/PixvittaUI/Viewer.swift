@@ -54,6 +54,8 @@ final class Viewer {
     /// and gets nothing more until it is loaded again. That waits for what is
     /// loading.
     @ObservationIgnored private var outdated = false
+    /// How often the user signed in, to tell what was loading before.
+    @ObservationIgnored private var signIns = 0
     /// Adds what needed the account, once that is done.
     @ObservationIgnored private var addNext: (() -> Void)?
     @ObservationIgnored private var saving: Task<Void, Never>?
@@ -103,6 +105,8 @@ final class Viewer {
         /// It is the open collection, changed or as it is now, so the current
         /// item stays.
         var again = false
+        /// It loads all of the open collection again, not only its folders.
+        var refreshes = false
         /// The user didn't ask for it, so what the interface says stays.
         var quiet = false
         /// The source it adds to the open collection. Nil for anything else.
@@ -234,6 +238,7 @@ final class Viewer {
     func signIn(memberID: String, passHash: String) -> Bool {
         guard pv_library_sign_in(library.handle, memberID, passHash) == PV_OK else { return false }
         signedIn = true
+        signIns += 1
         let sources = collection?.sources ?? []
         outdated = outdated || sources.contains { $0.location.hasPrefix("https://exhentai.org/") }
         if signInNeeded {
@@ -252,7 +257,7 @@ final class Viewer {
     /// Loads the open collection again, staying at the current item.
     func refresh() { reload(onlyFolders: false) }
 
-    private func reload(onlyFolders: Bool) {
+    private func reload(onlyFolders: Bool, quiet: Bool = false) {
         guard let collection else { return }
         // One request after another would go out while Command-R is held. A
         // new order of the files waits for what is loading.
@@ -262,8 +267,8 @@ final class Viewer {
         }
         let index = index
         let request = Request(name: collection.title, isFromWeb: collection.origin != nil,
-                              isMix: collection.sources.count > 1, again: true, quiet: onlyFolders)
-        outdated = outdated && onlyFolders
+                              isMix: collection.sources.count > 1, again: true, refreshes: !onlyFolders,
+                              quiet: onlyFolders || quiet)
         load(request) { library in
             var out: OpaquePointer?
             return (pv_library_reload(library.handle, collection.handle, index, onlyFolders, &out), out)
@@ -314,7 +319,9 @@ final class Viewer {
     private func load(_ request: Request, _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
         loads += 1
         opening = nil
+        if !request.again { addNext = nil }
         let id = loads
+        let signIn = signIns
         loading = true
         if !request.quiet { notice = nil }
         let library = library
@@ -340,9 +347,13 @@ final class Viewer {
             }.value
             guard id == loads else { return }
             loading = false
-            // Something else is open now, or the site didn't take the account,
-            // which wouldn't get the open collection either.
-            if !request.again, status == PV_OK || status == PV_ERROR_SIGN_IN_REQUIRED { outdated = false }
+            // Something else is open now, or this was done with the latest
+            // sign-in. An account the site didn't take wouldn't get the open
+            // collection either.
+            if (status == PV_OK && !request.again)
+                || (signIn == signIns && (request.refreshes || status == PV_ERROR_SIGN_IN_REQUIRED)) {
+                outdated = false
+            }
             if let collection, status == PV_OK {
                 // Keeps up with moves made while it ran.
                 let kept = request.again ? self.collection.flatMap { collection.index(of: self.index, in: $0) } : nil
@@ -359,11 +370,12 @@ final class Viewer {
                 error = problem(request, status)
                 signInNeeded = status == PV_ERROR_SIGN_IN_REQUIRED
             }
+            // What the user asked for and didn't get is still said then.
             if outdated {
-                refresh()
+                reload(onlyFolders: false, quiet: status != PV_OK && !request.refreshes)
             } else if let add = addNext {
                 addNext = nil
-                if request.again { add() }
+                add()
             }
             if listAgain {
                 listAgain = false
