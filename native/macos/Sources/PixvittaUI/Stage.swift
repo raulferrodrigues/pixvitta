@@ -150,7 +150,8 @@ final class Stage: NSView {
         if reloaded { picture.retry() }
         if file != shownFile || reloaded && player.failed {
             shownFile = file
-            controls.sourceChanged()
+            // A drag belongs to the video it started on.
+            controls.endScrub()
             player.load(isVideo ? file : nil, paused: !settings.video_autoplay && file != playing)
             playing = nil
             wake()
