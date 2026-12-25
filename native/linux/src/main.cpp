@@ -59,8 +59,12 @@ int run(int argc, char *argv[])
         + QStringLiteral("/pixvitta-native/web");
     const QString webLock = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
         + QStringLiteral("/pixvitta-native-web.lock");
+    // Where the same flavor of the Electron app keeps what it remembers.
+    const QString electron = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/" PIXVITTA_PRODUCT_NAME);
     Viewer viewer(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation),
-                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/thumbnails"), web, webLock);
+                  QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/thumbnails"), web,
+                  webLock, electron);
     viewer.open(locations);
 
     QQmlApplicationEngine engine;
