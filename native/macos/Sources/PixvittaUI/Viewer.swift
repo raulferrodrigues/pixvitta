@@ -289,8 +289,9 @@ final class Viewer {
         saveSoon()
     }
 
+    /// All but the pinned mixes.
     func forgetAllRecent() {
-        for recent in recents { forgetRecent(recent) }
+        for recent in recents where !recent.pinned { forgetRecent(recent) }
     }
 
     private func load(_ request: Request, _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
