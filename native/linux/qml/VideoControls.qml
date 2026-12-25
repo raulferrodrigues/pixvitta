@@ -35,10 +35,6 @@ Item {
         idle.restart()
     }
 
-    function togglePlayback() {
-        player.paused = !player.paused
-    }
-
     function formatTime(seconds) {
         const total = Math.max(0, Math.floor(seconds))
         const hours = Math.floor(total / 3600)
@@ -75,7 +71,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         cursorShape: controls.revealed ? Qt.ArrowCursor : Qt.BlankCursor
-        onClicked: controls.togglePlayback()
+        onClicked: Ui.togglePlayback()
     }
 
     Rectangle {
@@ -119,7 +115,7 @@ Item {
                     glyph: controls.showsPaused ? Icons.play : Icons.pause
                     filled: true
                     text: controls.showsPaused ? qsTr("Play") : qsTr("Pause")
-                    onClicked: controls.togglePlayback()
+                    onClicked: Ui.togglePlayback()
                 }
                 BarButton {
                     id: mute
