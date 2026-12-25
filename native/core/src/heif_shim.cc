@@ -180,11 +180,6 @@ const char* name() { return "rav1d"; }
 
 int priority(heif_compression_format format) { return format == heif_compression_AV1 ? 100 : 0; }
 
-int priority2(const heif_decoder_plugin_compressed_format_description* format)
-{
-  return format ? priority(format->format) : 0;
-}
-
 // The number of threads comes from heif_decoding_options' num_codec_threads;
 // 0 is rav1d's minimum.
 heif_error new_decoder2(void** out, const heif_decoder_plugin_options* options)
@@ -193,14 +188,13 @@ heif_error new_decoder2(void** out, const heif_decoder_plugin_options* options)
   return *out ? ok : out_of_memory;
 }
 
+// libheif refuses a plugin without this one, but calls new_decoder2.
 heif_error new_decoder(void** out)
 {
   return new_decoder2(out, nullptr);
 }
 
 void free_decoder(void* decoder) { pv_av1_close(static_cast<pv_av1_decoder*>(decoder)); }
-
-void set_strict_decoding(void*, int) {}
 
 // The number that libheif gives a sample is not used: it is for the frame's
 // auxiliary information.
@@ -209,8 +203,6 @@ heif_error push_data2(void* decoder, const void* data, size_t size, uintptr_t)
   int result = pv_av1_push(static_cast<pv_av1_decoder*>(decoder), static_cast<const uint8_t*>(data), size);
   return result == 0 ? ok : out_of_memory;
 }
-
-heif_error push_data(void* decoder, const void* data, size_t size) { return push_data2(decoder, data, size, 0); }
 
 // Data is decoded as far as it goes whenever a picture is asked for.
 heif_error flush_data(void*) { return ok; }
@@ -338,18 +330,9 @@ heif_error decode_next_image2(void* raw, heif_image** out, uintptr_t* user_data,
   }
 }
 
-heif_error decode_next_image(void* decoder, heif_image** out, const heif_security_limits* limits)
-{
-  return decode_next_image2(decoder, out, nullptr, limits);
-}
-
-heif_error decode_image(void* decoder, heif_image** out)
-{
-  return decode_next_image2(decoder, out, nullptr, nullptr);
-}
-
 // Filled by field name for plugin API version 6, the latest in the pinned
-// headers; fields a later version adds stay zero.
+// headers; callbacks libheif doesn't call for that version, and fields a
+// later version adds, stay zero.
 heif_decoder_plugin make()
 {
   heif_decoder_plugin plugin{};
@@ -358,13 +341,8 @@ heif_decoder_plugin make()
   plugin.does_support_format = priority;
   plugin.new_decoder = new_decoder;
   plugin.free_decoder = free_decoder;
-  plugin.push_data = push_data;
-  plugin.decode_image = decode_image;
-  plugin.set_strict_decoding = set_strict_decoding;
   plugin.id_name = "rav1d";
-  plugin.decode_next_image = decode_next_image;
   plugin.minimum_required_libheif_version = LIBHEIF_MAKE_VERSION(1, 23, 0);
-  plugin.does_support_format2 = priority2;
   plugin.new_decoder2 = new_decoder2;
   plugin.push_data2 = push_data2;
   plugin.flush_data = flush_data;
