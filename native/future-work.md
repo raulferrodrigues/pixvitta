@@ -89,6 +89,7 @@ real KDE desktop.
 - VA-API decoding of any kind, zero-copy (Wayland) or `vaapi-copy` (X11).
   Only NVDEC has been seen working, on an NVIDIA card. Under EGL the render
   node reaches libva, which found no VA-API driver on that machine.
+- Subtitles through the bundled libass. No sample has any.
 - The macOS app with a real pointer and trackpad, in full screen, with
   sound, and opened from the Finder. It has only been driven by events sent
   to a window off the screen.

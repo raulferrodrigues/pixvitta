@@ -29,12 +29,9 @@ Downloads folder, one at a time or a whole source. What is known to be missing o
   of an animation) and SVG and SVGZ (through resvg, at the size the file
   declares; only `data:` images, nothing outside the file). Animated GIF,
   WebP, PNG and AVIF files and HEIF sequences play. Not yet: playing
-  animated JPEG XL. Known limits,
-  both libheif's: an image whose coded size is larger than the size the
-  file declares for it (a damaged file, or a layered AV1 image showing a
-  smaller layer) is refused; and an image cropped (`clap`) at an odd offset
-  in 4:2:0 or 4:2:2 shows wrong colours. A sequence that says to turn or
-  crop its frames plays as it is stored.
+  animated JPEG XL. Some HEIC and AVIF images are refused or show wrong colours:
+  see [the limits that come from libheif](future-work.md#limits-that-come-from-libheif).
+  A sequence that says to turn or crop its frames plays as it is stored.
   Web sources (4chan, E-Hentai, ExHentai and nhentai) are in
   [`core/src/web/`](core/src/web/mod.rs), with the request limits, cache and
   prefetching of the Electron app. Its tests answer from memory, and never

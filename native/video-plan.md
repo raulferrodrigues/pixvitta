@@ -1,16 +1,8 @@
 # Video plan
 
-Tracks the video work in the native app: bundling libmpv and FFmpeg first,
-then player parity with the Electron app. Decisions are recorded here with
-their trade-offs as they are made; remove this file, or fold what is left
-into [`future-work.md`](future-work.md), when the work is done.
-
-## Status
-
-The whole video stack builds from `core/vendor/` and links into the core,
-always: there is no build that uses the system's libmpv or FFmpeg. The
-corpus check passes through it, AV1 included, and the Linux app plays
-video through it, decoded on the GPU with NVDEC on NVIDIA.
+What the native app's video stack is made of, and the decisions behind it with
+their trade-offs. What is missing or not yet seen working is in
+[`future-work.md`](future-work.md).
 
 ## What is bundled
 
@@ -100,7 +92,12 @@ that ships, is the one tested.
   and the development packages of the system libraries above, even to
   work on images only. Ubuntu 24.04's meson (1.3.2) is new enough.
 - The macOS build has its own list of system frameworks and options in the
-  same place (step 5).
+  same place: VideoToolbox for hardware decoding, CoreText for libass instead
+  of fontconfig, and CoreAudio, with no DRM, VA-API, PulseAudio or ALSA. mpv's
+  own macOS window needs its Swift app, so Cocoa is off, and two small changes
+  to mpv's `meson.build` (`MPV_PATCHES` in `core/build_media.rs`) keep
+  VideoToolbox's OpenGL frames and CoreAudio building without it. On an M2 with
+  macOS 27.3 the corpus passes, and H.264 decodes with VideoToolbox in the app.
 
 ### Bundle the subtitle text stack too
 
@@ -168,6 +165,12 @@ copying frames back, then software.
 - AV1: mpv opens `libdav1d` (rav1d) as the decoder, and with hardware
   decoding on it switches to FFmpeg's own `av1` decoder, which drives the
   hardware. Without hardware AV1, or if that fails, it stays on rav1d.
+- Seen on an RTX 4070 SUPER with driver 580 under X11: `hwdec-current` is
+  `nvdec` for H.264, HEVC (8- and 10-bit) and AV1, with frames reaching OpenGL
+  as CUDA surfaces, under GLX and EGL. The other samples decode in software, as
+  expected: the VP9 sample is profile 1 (4:4:4), which no GPU decodes; MPEG-4
+  Part 2 isn't in mpv's default `hwdec-codecs`; ProRes and Theora have no
+  hardware decoder here.
 - Not built: Vulkan video, VDPAU (deprecated). Vulkan would need the Vulkan
   loader and mpv's Vulkan output, which the OpenGL render API doesn't use.
 
@@ -215,8 +218,9 @@ its own controls.
 
 FFmpeg is built without its GPL parts (LGPL-2.1+). mpv is built with its
 default `gpl=true` (GPL-2.0+). Everything bundled can be combined with
-Pixvitta's GPL-3.0. Packaging (plan step 6) has to ship the notices of
-every bundled library; the list is in the vendor README.
+Pixvitta's GPL-3.0. Packages have to ship the notices of every bundled
+library, which [`licenses.py`](licenses.py) collects; the list is in the
+vendor README.
 
 ### Which machines it runs on
 
@@ -225,45 +229,3 @@ above, at their build-time sonames. Build releases on the oldest system
 supported (Ubuntu 24.04), as is usual. The .deb then depends on `libva2`,
 `libva-drm2`, `libdrm2`, `libegl1`, `libpulse0`, `libasound2t64` and
 `libfontconfig1`, which every Ubuntu and Mint desktop has installed.
-
-## Steps
-
-1. **Done:** build a pinned FFmpeg in the core.
-2. **Done:** build libmpv and everything under it, link it into the core,
-   and check the corpus through it. The corpus video check now requires a
-   decoded video frame, and decoded audio when there is an audio track. An
-   AV1 sample was added.
-3. **Done:** always use the bundled libmpv. The app and CI no longer use
-   the system's libmpv at all.
-4. **Done (NVDEC seen working; VA-API not yet):** hardware decoding in the
-   app. The core passes the render node under EGL; Qt stays on GLX on X11
-   (see the decision above). On an RTX 4070 SUPER with driver 580 under
-   X11, `hwdec-current` is `nvdec` for H.264, HEVC (8- and 10-bit) and AV1,
-   with frames reaching OpenGL as CUDA surfaces, under GLX and EGL. AV1
-   goes through FFmpeg's `av1` decoder. The other samples decode in
-   software, as expected: the VP9 sample is profile 1 (4:4:4), which no
-   GPU decodes; MPEG-4 Part 2 isn't in mpv's default `hwdec-codecs`;
-   ProRes and Theora have no hardware decoder here. The first video the app showed used to
-   play without a picture, because it was loaded before the render context
-   existed; the item now loads a file only once it has one, from the GUI
-   thread, since libmpv's render thread may only use the render API.
-5. **Done:** macOS: the same libraries with VideoToolbox, CoreText for
-   libass instead of fontconfig, and CoreAudio. No DRM, VA-API, PulseAudio,
-   ALSA or fontconfig. mpv's own macOS window needs its Swift app, so Cocoa
-   is off, and two small changes to mpv's `meson.build` (`MPV_PATCHES` in
-   `core/build_media.rs`) keep VideoToolbox's OpenGL frames and CoreAudio
-   building without it. On an M2 with macOS 27.3 the corpus passes, and
-   H.264 decodes with VideoToolbox in the app.
-6. Player parity, drawn by the app from state the core reports. **Done on
-   Linux:** seek, time, volume, mute and J/K/L. Left: "native or smaller"
-   sizing (libmpv scales a small video up to the window), and loop and
-   autoplay, which are settings in the Electron app and wait for settings
-   here; a video always loops and starts by itself for now.
-
-## Not yet seen working
-
-- Subtitles through the bundled libass (no sample has subtitles).
-- VA-API, on Intel or AMD: zero-copy under Wayland, `vaapi-copy` under
-  X11. The machine step 4 was checked on has no VA-API driver. Under EGL,
-  libva got the render node and found no driver to load, so the
-  hand-over itself works.
