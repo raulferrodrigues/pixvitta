@@ -97,6 +97,27 @@ fn catching_panics(call: impl FnOnce() -> c_int) -> c_int {
     catch_unwind(AssertUnwindSafe(call)).unwrap_or(PV_ERROR_DECODE)
 }
 
+/// Gives the caller what `call` makes, through `out`, or returns its error
+/// and leaves `out` null.
+unsafe fn hand_out<T>(out: *mut *mut T, call: impl FnOnce() -> Result<T, c_int>) -> c_int {
+    if out.is_null() {
+        return PV_ERROR_INVALID_ARGUMENT;
+    }
+    *out = ptr::null_mut();
+    match call() {
+        Ok(value) => {
+            *out = Box::into_raw(Box::new(value));
+            PV_OK
+        }
+        Err(error) => error,
+    }
+}
+
+/// `hand_out` for a call that opens or decodes a file.
+unsafe fn hand_out_catching<T>(out: *mut *mut T, call: impl FnOnce() -> Result<T, c_int>) -> c_int {
+    catching_panics(|| hand_out(out, call))
+}
+
 /// Locks a mutex, also when a thread panicked while it held it.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -266,14 +287,12 @@ pub unsafe extern "C" fn pv_library_load(
     path: *const c_char,
     out: *mut *mut PvCollection,
 ) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let (Some(library), Some(path)) = (library.as_ref(), path_from(path)) else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    catching_panics(|| loaded(library.0.load(path), out))
+    hand_out_catching(out, || {
+        let (Some(library), Some(path)) = (library.as_ref(), path_from(path)) else {
+            return Err(PV_ERROR_INVALID_ARGUMENT);
+        };
+        loaded(library.0.load(path))
+    })
 }
 
 #[no_mangle]
@@ -284,29 +303,21 @@ pub unsafe extern "C" fn pv_library_reload(
     only_folders: bool,
     out: *mut *mut PvCollection,
 ) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let (Some(library), Some(collection)) = (library.as_ref(), collection.as_ref()) else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    catching_panics(|| loaded(library.0.reload(&collection.0, index, only_folders), out))
+    hand_out_catching(out, || {
+        let (Some(library), Some(collection)) = (library.as_ref(), collection.as_ref()) else {
+            return Err(PV_ERROR_INVALID_ARGUMENT);
+        };
+        loaded(library.0.reload(&collection.0, index, only_folders))
+    })
 }
 
-unsafe fn loaded(result: Result<collection::Collection, library::LoadError>, out: *mut *mut PvCollection) -> c_int {
-    match result {
-        Ok(collection) => {
-            *out = Box::into_raw(Box::new(PvCollection(collection)));
-            PV_OK
+fn loaded(result: Result<collection::Collection, library::LoadError>) -> Result<PvCollection, c_int> {
+    result.map(PvCollection).map_err(|error| {
+        if let library::LoadError::Web(error) = &error {
+            eprintln!("Pixvitta: {error}");
         }
-        Err(error) => {
-            if let library::LoadError::Web(error) = &error {
-                eprintln!("Pixvitta: {error}");
-            }
-            load_error(&error)
-        }
-    }
+        load_error(&error)
+    })
 }
 
 fn load_error(error: &library::LoadError) -> c_int {
@@ -328,26 +339,19 @@ pub unsafe extern "C" fn pv_library_add(
     location: *const c_char,
     out: *mut *mut PvCollection,
 ) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let (Some(library), Some(collection), Some(location)) = (library.as_ref(), collection.as_ref(), path_from(location)) else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    catching_panics(|| loaded(library.0.add(&collection.0, index, location), out))
+    hand_out_catching(out, || {
+        let (Some(library), Some(collection), Some(location)) =
+            (library.as_ref(), collection.as_ref(), path_from(location))
+        else {
+            return Err(PV_ERROR_INVALID_ARGUMENT);
+        };
+        loaded(library.0.add(&collection.0, index, location))
+    })
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_library_load_mix(library: *const PvLibrary, mix: u64, out: *mut *mut PvCollection) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let Some(library) = library.as_ref() else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    catching_panics(|| loaded(library.0.load_mix(mix), out))
+    hand_out_catching(out, || loaded(library.as_ref().ok_or(PV_ERROR_INVALID_ARGUMENT)?.0.load_mix(mix)))
 }
 
 #[no_mangle]
@@ -835,26 +839,19 @@ pub struct PvImage {
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_image_decode(path: *const c_char, out: *mut *mut PvImage) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let Some(path) = path_from(path) else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    catching_panics(|| decoded(image::decode(path), out))
+    hand_out_catching(out, || decoded(image::decode(path_from(path).ok_or(PV_ERROR_INVALID_ARGUMENT)?)))
 }
 
-fn image_from(decoded: image::Decoded) -> *mut PvImage {
-    let mut result = Box::new(PvImage {
+fn image_from(decoded: image::Decoded) -> PvImage {
+    let mut result = PvImage {
         width: decoded.width,
         height: decoded.height,
         stride: decoded.width * 4,
         pixels: ptr::null(),
         storage: decoded.rgba,
-    });
+    };
     result.pixels = result.storage.as_ptr();
-    Box::into_raw(result)
+    result
 }
 
 fn decode_error(error: image::DecodeError) -> c_int {
@@ -872,27 +869,13 @@ pub unsafe extern "C" fn pv_image_release(image: *mut PvImage) {
     }
 }
 
-/// Hands out a decoded picture, or says why there is none.
-unsafe fn decoded(result: Result<image::Decoded, image::DecodeError>, out: *mut *mut PvImage) -> c_int {
-    match result {
-        Ok(decoded) => {
-            *out = image_from(decoded);
-            PV_OK
-        }
-        Err(error) => decode_error(error),
-    }
+fn decoded(result: Result<image::Decoded, image::DecodeError>) -> Result<PvImage, c_int> {
+    result.map(image_from).map_err(decode_error)
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_video_first_frame(path: *const c_char, out: *mut *mut PvImage) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let Some(path) = path_from(path) else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    catching_panics(|| decoded(video_frame::decode(path), out))
+    hand_out_catching(out, || decoded(video_frame::decode(path_from(path).ok_or(PV_ERROR_INVALID_ARGUMENT)?)))
 }
 
 // Thumbnails
@@ -942,7 +925,7 @@ pub unsafe extern "C" fn pv_thumbnailer_load(
         *out = PvThumbnail {
             source_width: thumbnail.width,
             source_height: thumbnail.height,
-            image: image_from(thumbnail.picture),
+            image: Box::into_raw(Box::new(image_from(thumbnail.picture))),
         };
         PV_OK
     })
@@ -959,19 +942,10 @@ pub struct PvAnimation {
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_animation_open(path: *const c_char, out: *mut *mut PvAnimation) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let Some(path) = path_from(path) else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    catching_panics(|| match image::Animation::open(path) {
-        Ok(animation) => {
-            *out = Box::into_raw(Box::new(PvAnimation { animation, broken: false }));
-            PV_OK
-        }
-        Err(error) => decode_error(error),
+    hand_out_catching(out, || {
+        let path = path_from(path).ok_or(PV_ERROR_INVALID_ARGUMENT)?;
+        let animation = image::Animation::open(path).map_err(decode_error)?;
+        Ok(PvAnimation { animation, broken: false })
     })
 }
 
@@ -999,7 +973,7 @@ pub unsafe extern "C" fn pv_animation_next_frame(
         animation.broken = false;
         match frame {
             Ok((decoded, duration)) => {
-                *out = image_from(decoded);
+                *out = Box::into_raw(Box::new(image_from(decoded)));
                 *duration_ms = duration;
                 PV_OK
             }
@@ -1164,17 +1138,7 @@ pub struct PvVideoRenderer(player::Renderer);
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_create(out: *mut *mut PvPlayer) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    match player::Player::new() {
-        Some(player) => {
-            *out = Box::into_raw(Box::new(PvPlayer(player)));
-            PV_OK
-        }
-        None => PV_ERROR_MPV,
-    }
+    hand_out(out, || player::Player::new().map(PvPlayer).ok_or(PV_ERROR_MPV))
 }
 
 #[no_mangle]
@@ -1203,6 +1167,10 @@ fn status(ok: bool) -> c_int {
     }
 }
 
+unsafe fn on_player(player: *mut PvPlayer, command: impl FnOnce(&player::Player) -> bool) -> c_int {
+    player.as_ref().map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(command(&player.0)))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_load(player: *mut PvPlayer, path: *const c_char, paused: bool) -> c_int {
     match (player.as_ref(), path.is_null()) {
@@ -1213,23 +1181,17 @@ pub unsafe extern "C" fn pv_player_load(player: *mut PvPlayer, path: *const c_ch
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_stop(player: *mut PvPlayer) -> c_int {
-    player
-        .as_ref()
-        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.stop()))
+    on_player(player, |player| player.stop())
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_set_paused(player: *mut PvPlayer, paused: bool) -> c_int {
-    player
-        .as_ref()
-        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_paused(paused)))
+    on_player(player, |player| player.set_paused(paused))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_set_looping(player: *mut PvPlayer, looping: bool) -> c_int {
-    player
-        .as_ref()
-        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_looping(looping)))
+    on_player(player, |player| player.set_looping(looping))
 }
 
 /// `out` gets zeros if there is no player.
@@ -1249,30 +1211,22 @@ pub unsafe extern "C" fn pv_player_playback(player: *mut PvPlayer, out: *mut pla
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_seek(player: *mut PvPlayer, position: f64) -> c_int {
-    player
-        .as_ref()
-        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.seek(position)))
+    on_player(player, |player| player.seek(position))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_seek_by(player: *mut PvPlayer, seconds: f64) -> c_int {
-    player
-        .as_ref()
-        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.seek_by(seconds)))
+    on_player(player, |player| player.seek_by(seconds))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_set_volume(player: *mut PvPlayer, volume: f64) -> c_int {
-    player
-        .as_ref()
-        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_volume(volume)))
+    on_player(player, |player| player.set_volume(volume))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pv_player_set_muted(player: *mut PvPlayer, muted: bool) -> c_int {
-    player
-        .as_ref()
-        .map_or(PV_ERROR_INVALID_ARGUMENT, |player| status(player.0.set_muted(muted)))
+    on_player(player, |player| player.set_muted(muted))
 }
 
 #[no_mangle]
@@ -1282,20 +1236,13 @@ pub unsafe extern "C" fn pv_video_renderer_create(
     get_proc_address_ctx: *mut c_void,
     out: *mut *mut PvVideoRenderer,
 ) -> c_int {
-    if out.is_null() {
-        return PV_ERROR_INVALID_ARGUMENT;
-    }
-    *out = ptr::null_mut();
-    let (Some(player), Some(get_proc_address)) = (player.as_ref(), get_proc_address) else {
-        return PV_ERROR_INVALID_ARGUMENT;
-    };
-    match player.0.create_renderer(get_proc_address, get_proc_address_ctx) {
-        Some(renderer) => {
-            *out = Box::into_raw(Box::new(PvVideoRenderer(renderer)));
-            PV_OK
-        }
-        None => PV_ERROR_MPV,
-    }
+    hand_out(out, || {
+        let (Some(player), Some(get_proc_address)) = (player.as_ref(), get_proc_address) else {
+            return Err(PV_ERROR_INVALID_ARGUMENT);
+        };
+        let renderer = player.0.create_renderer(get_proc_address, get_proc_address_ctx);
+        renderer.map(PvVideoRenderer).ok_or(PV_ERROR_MPV)
+    })
 }
 
 #[no_mangle]
