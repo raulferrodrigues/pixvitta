@@ -7,10 +7,11 @@
 //! render thread, in either order. mpv requires the render context to be freed
 //! before the core; the shared `Arc` guarantees that.
 
+use crate::lock;
 use crate::mpv;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 pub type WakeupCallback = unsafe extern "C" fn(ctx: *mut c_void);
 
@@ -150,7 +151,7 @@ impl Player {
     /// its events are read, so a wake-up from before the callback was set
     /// would otherwise be the last.
     pub fn set_wakeup(&self, callback: Option<WakeupCallback>, ctx: *mut c_void) {
-        let mut wakeup = self.wakeup.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut wakeup = lock(&self.wakeup);
         wakeup.callback = callback;
         wakeup.ctx = ctx;
         if let Some(callback) = callback {
@@ -172,7 +173,7 @@ impl Player {
     fn leave_file(&self) {
         // Takes in the file's own start first, if it is still waiting.
         self.playback();
-        let mut reported = self.lock_reported();
+        let mut reported = lock(&self.reported);
         reported.opened = false;
         reported.started = false;
         reported.playback.ended = false;
@@ -192,7 +193,7 @@ impl Player {
         self.playback();
         let done = self.set(c"pause", if paused { c"yes" } else { c"no" });
         if done {
-            self.lock_reported().playback.paused = paused;
+            lock(&self.reported).playback.paused = paused;
         }
         done
     }
@@ -206,7 +207,7 @@ impl Player {
     /// has reported since the last call. It asks mpv itself only for a new
     /// video's size and whether it has sound, when that video starts.
     pub fn playback(&self) -> Playback {
-        let mut reported = self.lock_reported();
+        let mut reported = lock(&self.reported);
         loop {
             // The event is valid until the next mpv_wait_event call, which
             // the lock keeps to one thread at a time.
@@ -291,7 +292,7 @@ impl Player {
         }
         // Without a duration there may be no file, and nowhere to move.
         if duration > 0.0 {
-            self.lock_reported().playback.position = position.min(duration);
+            lock(&self.reported).playback.position = position.min(duration);
         }
         true
     }
@@ -300,10 +301,6 @@ impl Player {
     /// sent in quick succession add up.
     pub fn seek_by(&self, seconds: f64) -> bool {
         self.seek_command(seconds, c"relative+exact")
-    }
-
-    fn lock_reported(&self) -> MutexGuard<'_, Reported> {
-        self.reported.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn seek_command(&self, seconds: f64, flags: &CStr) -> bool {
@@ -427,7 +424,7 @@ fn argument_pointers(args: &[&CStr]) -> Vec<*const c_char> {
 /// data; the UI redraws and asks for the playback state.
 unsafe extern "C" fn on_wakeup(ctx: *mut c_void) {
     let wakeup = &*(ctx as *const Mutex<Wakeup>);
-    let wakeup = wakeup.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let wakeup = lock(wakeup);
     if let Some(callback) = wakeup.callback {
         callback(wakeup.ctx);
     }

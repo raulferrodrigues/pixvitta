@@ -8,13 +8,14 @@ use super::source::{Item, Loaded, Web};
 use super::transport::Transport;
 use super::viewing::Viewing;
 use super::{Error, ErrorKind, Result};
+use crate::lock;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::sync::{mpsc as jobs, oneshot};
@@ -45,10 +46,6 @@ impl Notice {
             unsafe { (callback.call)(callback.ctx) };
         }
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// What lives on the web thread.

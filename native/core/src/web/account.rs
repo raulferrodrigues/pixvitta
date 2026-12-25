@@ -9,12 +9,13 @@ use super::broker::Guard;
 use super::source::plain_https;
 use super::transport::{Request, Response};
 use super::{Error, ErrorKind, Result};
+use crate::lock;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use url::Url;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,12 +63,8 @@ impl Account {
         Account { file, state: Mutex::new(state) }
     }
 
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
     pub fn signed_in(&self) -> bool {
-        self.lock().cookies.is_some()
+        lock(&self.state).cookies.is_some()
     }
 
     /// Takes the values of the forum's `ipb_member_id` and `ipb_pass_hash`
@@ -88,7 +85,7 @@ impl Account {
     }
 
     fn change(&self, cookies: Option<Cookies>) {
-        let mut state = self.lock();
+        let mut state = lock(&self.state);
         state.session += 1;
         state.cookies = cookies;
         self.store(&state);
@@ -114,7 +111,7 @@ impl Account {
     /// What a gallery uses the account through, for as long as the session
     /// lasts.
     pub fn access(self: &Arc<Account>) -> Result<Access> {
-        let state = self.lock();
+        let state = lock(&self.state);
         let cookies = state.cookies.as_ref().ok_or_else(|| required("nobody is signed in"))?;
         Ok(Access { account: self.clone(), session: state.session, member_id: cookies.member_id.clone() })
     }
@@ -163,7 +160,7 @@ impl Access {
     }
 
     pub fn check(&self) -> Result<()> {
-        match self.account.lock().session == self.session {
+        match lock(&self.account.state).session == self.session {
             true => Ok(()),
             false => Err(required("the gallery belongs to an earlier sign-in")),
         }
@@ -177,7 +174,7 @@ impl Access {
     /// Adds the account's cookies to a request for ExHentai, and nothing to
     /// one for elsewhere.
     pub fn sign(&self, request: Request) -> Request {
-        let state = self.account.lock();
+        let state = lock(&self.account.state);
         let ours = state.session == self.session && is_ex_hentai(&request.url);
         let Some(cookies) = state.cookies.as_ref().filter(|_| ours) else {
             return request;
@@ -199,7 +196,7 @@ impl Access {
         let Some(igneous) = igneous.into_iter().next_back() else {
             return;
         };
-        let mut state = self.account.lock();
+        let mut state = lock(&self.account.state);
         if state.session != self.session {
             return;
         }
