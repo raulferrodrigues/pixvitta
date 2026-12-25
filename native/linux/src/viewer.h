@@ -166,7 +166,8 @@ public:
     Q_INVOKABLE void openOrigin() const;
     // Where the account for ExHentai is, in the browser.
     Q_INVOKABLE void openForums() const;
-    // Signing in goes on with what needed it: the error, or a failed source.
+    // Signing in goes on with what needed it, and loads the open collection
+    // again if something in it is from ExHentai.
     //
     // Takes the values of two cookies of the forums. False if they can't be.
     Q_INVOKABLE bool signIn(const QString &memberId, const QString &passHash);
@@ -304,6 +305,12 @@ private:
     bool m_loading = false;
     // The settings for the order of the files changed meanwhile.
     bool m_listAgain = false;
+    // Something in the open collection was opened before the user signed in,
+    // and gets nothing more until it is loaded again. That waits for what is
+    // loading.
+    bool m_outdated = false;
+    // Adds what needed the account, once that is done.
+    std::function<void()> m_addNext;
     QString m_error;
     bool m_signInNeeded = false;
     // Tries again what needs the account.

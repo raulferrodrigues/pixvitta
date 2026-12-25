@@ -290,6 +290,10 @@ void Viewer::load(const Request &request, const Load &load)
                 if (id != m_loads)
                     return;
                 loaded(request, load, status, collection);
+                if (m_outdated)
+                    refresh();
+                else if (const auto add = std::exchange(m_addNext, nullptr))
+                    add();
                 if (std::exchange(m_listAgain, false) && canSort())
                     reload(true);
             },
@@ -457,15 +461,14 @@ bool Viewer::signIn(const QString &memberId, const QString &passHash)
 void Viewer::signedInNow()
 {
     emit signedInChanged();
-    bool sourceNeedsIt = false;
     pv_source source;
     for (size_t index = 0; pv_collection_source(m_collection.get(), index, &source) == PV_OK; ++index)
-        sourceNeedsIt = sourceNeedsIt || source.error == PV_ERROR_SIGN_IN_REQUIRED;
+        m_outdated = m_outdated || QByteArray(source.location).startsWith("https://exhentai.org/");
     if (m_signInNeeded)
         m_refused();
-    else if (sourceNeedsIt)
-        refresh();
     dismissError();
+    if (m_outdated)
+        refresh();
 }
 
 void Viewer::findBrowsers()
@@ -543,6 +546,7 @@ void Viewer::reload(bool onlyFolders)
     request.mix = pv_collection_source_count(m_collection.get()) > 1;
     request.again = true;
     request.quiet = onlyFolders;
+    m_outdated = m_outdated && onlyFolders;
     load(request, [library = m_library, collection = m_collection, index = m_index, onlyFolders](pv_collection **out) {
         return pv_library_reload(library, collection.get(), size_t(index), onlyFolders, out);
     });
@@ -589,7 +593,12 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
         if (status != PV_ERROR_HALTED) {
             m_refused = [this, request, load] {
                 if (request.adds.isEmpty())
-                    return this->load(request, load);
+                    return request.again ? refresh() : this->load(request, load);
+                // What is open first, if that has to be loaded again too.
+                if (m_outdated) {
+                    m_addNext = m_refused;
+                    return;
+                }
                 // To what is open by then. A new order of the files that is
                 // still loading is asked for again afterwards.
                 m_listAgain = m_listAgain || m_loading;
@@ -604,6 +613,10 @@ void Viewer::loaded(const Request &request, const Load &load, int status, const 
     // Keeps up with moves made while it ran.
     const int kept = request.again ? int(pv_collection_find_same(collection.get(), m_collection.get(), size_t(m_index))) : -1;
     show(collection, kept >= 0 ? kept : int(pv_collection_selected(collection.get())));
+    if (!request.again) {
+        m_outdated = false;
+        m_addNext = nullptr;
+    }
     if (!request.quiet)
         setError(QString());
     if (!request.adds.isEmpty())

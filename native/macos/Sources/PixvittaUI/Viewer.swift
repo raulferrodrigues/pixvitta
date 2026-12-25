@@ -50,6 +50,12 @@ final class Viewer {
     @ObservationIgnored private var opening: String?
     /// The settings for the order of the files changed while something loads.
     @ObservationIgnored private var listAgain = false
+    /// Something in the open collection was opened before the user signed in,
+    /// and gets nothing more until it is loaded again. That waits for what is
+    /// loading.
+    @ObservationIgnored private var outdated = false
+    /// Adds what needed the account, once that is done.
+    @ObservationIgnored private var addNext: (() -> Void)?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// Tries again what needs the account.
     @ObservationIgnored private var refused: (() -> Void)?
@@ -223,16 +229,18 @@ final class Viewer {
     }
 
     /// Takes the values of two cookies of the E-Hentai forums. False if they
-    /// can't be. It goes on with what needed them.
+    /// can't be. It goes on with what needed them, and loads the open
+    /// collection again if something in it is from ExHentai.
     func signIn(memberID: String, passHash: String) -> Bool {
         guard pv_library_sign_in(library.handle, memberID, passHash) == PV_OK else { return false }
         signedIn = true
+        let sources = collection?.sources ?? []
+        outdated = outdated || sources.contains { $0.location.hasPrefix("https://exhentai.org/") }
         if signInNeeded {
             error = nil
             refused?()
-        } else if collection?.sources.contains(where: \.needsSignIn) == true {
-            refresh()
         }
+        if outdated { refresh() }
         return true
     }
 
@@ -255,6 +263,7 @@ final class Viewer {
         let index = index
         let request = Request(name: collection.title, isFromWeb: collection.origin != nil,
                               isMix: collection.sources.count > 1, again: true, quiet: onlyFolders)
+        outdated = outdated && onlyFolders
         load(request) { library in
             var out: OpaquePointer?
             return (pv_library_reload(library.handle, collection.handle, index, onlyFolders, &out), out)
@@ -311,7 +320,14 @@ final class Viewer {
         let library = library
         let retry = { [weak self] () -> Void in
             guard let self else { return }
-            guard let location = request.adds, let open = self.collection else { return self.load(request, load) }
+            guard let location = request.adds, let open = self.collection else {
+                return request.again ? refresh() : self.load(request, load)
+            }
+            // What is open first, if that has to be loaded again too.
+            guard !outdated else {
+                addNext = refused
+                return
+            }
             // To what is open by then. A new order of the files that is still
             // loading is asked for again afterwards.
             listAgain = listAgain || loading
@@ -328,6 +344,10 @@ final class Viewer {
                 // Keeps up with moves made while it ran.
                 let kept = request.again ? self.collection.flatMap { collection.index(of: self.index, in: $0) } : nil
                 show(collection, at: kept ?? collection.selected)
+                if !request.again {
+                    outdated = false
+                    addNext = nil
+                }
                 if !request.quiet { error = nil }
                 request.added?()
             } else if status == PV_ERROR_ALREADY_THERE {
@@ -339,6 +359,12 @@ final class Viewer {
                 refused = retry
                 error = problem(request, status)
                 signInNeeded = status == PV_ERROR_SIGN_IN_REQUIRED
+            }
+            if outdated {
+                refresh()
+            } else if let add = addNext {
+                addNext = nil
+                add()
             }
             if listAgain {
                 listAgain = false
