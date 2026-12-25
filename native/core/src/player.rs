@@ -294,8 +294,8 @@ impl Player {
         if duration > 0.0 {
             let mut reported = lock(&self.reported);
             reported.playback.position = position.min(duration);
-            // The seek leaves the end, if it was there. mpv reports the end
-            // again if playback gets back to it.
+            // The seek leaves the end, if it was there, which mpv also takes a
+            // while to report.
             reported.playback.ended = false;
         }
         true
