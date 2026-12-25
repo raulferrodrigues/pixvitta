@@ -126,8 +126,9 @@ typedef struct pv_collection pv_collection;
  * deleted file stops nobody. NULL for the web folder or the lock allows no web
  * sources.
  *
- * The first time, when there is no library yet, it starts with the settings,
- * recent sources and mixes of the Electron app, and what its folders remember.
+ * As long as there is no library yet, it starts with the settings, recent
+ * sources and mixes of the Electron app, and what its folders remember. They
+ * are saved with the first change.
  * `electron_directory` is that app's folder. Nothing in there is changed, and
  * it need not exist; NULL starts afresh.
  *

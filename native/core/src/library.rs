@@ -237,7 +237,8 @@ impl Library {
     /// `web_cache` is for files from the web, and is emptied when it is used.
     /// `web_lock` is the file that lets one app at a time use the web.
     /// Without a file yet, the library starts with what the Electron app has in
-    /// its own folder, `electron`.
+    /// its own folder, `electron`. That alone is nothing to save: until something
+    /// changes, the next start takes it over again.
     pub fn open(
         directory: Option<&Path>,
         web_cache: Option<&Path>,
@@ -248,7 +249,6 @@ impl Library {
         let stored = file.as_ref().map(std::fs::read);
         let first_start = matches!(&stored, Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound);
         let imported = electron.filter(|_| first_start).and_then(electron::library);
-        let changed = imported.is_some();
         let stored: Map<String, Value> = imported
             .or_else(|| serde_json::from_slice(&stored?.ok()?).ok())
             .unwrap_or_default();
@@ -262,7 +262,6 @@ impl Library {
             settings,
             folders: folders.collect(),
             recents: Recents::from_stored(&list("recent")),
-            changed,
             ..State::default()
         };
         let (cache, lock) = (web_cache.map(Path::to_path_buf), web_lock.map(Path::to_path_buf));
@@ -746,6 +745,10 @@ mod tests {
         // Oldest first, as the oldest goes when there are too many.
         let folders: Vec<_> = library.lock().folders.iter().map(|folder| folder.location.clone()).collect();
         assert_eq!(folders, [one.to_str().unwrap(), "/changed last"]);
+        // Quitting without a change leaves the next start to do it again.
+        library.save().unwrap();
+        assert!(!fixture.0.join("config").join(FILE_NAME).exists());
+        library.change_recents(|_| {});
         library.save().unwrap();
 
         // From then on the library is the app's own.
