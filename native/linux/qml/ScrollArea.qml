@@ -18,17 +18,20 @@ MouseArea {
     signal zoomed(real distance, bool touchpad)
 
     property real animated: 0
+    // How far the content has moved by itself since the animation started.
+    property real shifted: 0
 
     // Scrolls by a distance, smoothly if asked to. Distances that arrive
     // while it is still moving add up.
     function scrollBy(distance, smooth) {
-        scrollTo((animation.running ? animation.to : position) + distance, smooth)
+        scrollTo((animation.running ? limited(animation.to + shifted) : position) + distance, smooth)
     }
 
     function scrollTo(to, smooth) {
         const target = limited(to)
         stop()
         if (smooth && !Ui.desktop.lessMotion && target !== position) {
+            shifted = 0
             animation.from = position
             animation.to = target
             animation.start()
@@ -37,10 +40,10 @@ MouseArea {
         }
     }
 
-    // The content moved by `distance`, and `position` with it.
+    // The content moved by `distance`, and `position` with it. A smooth scroll
+    // goes on from there.
     function shift(distance) {
-        if (animation.running && distance !== 0)
-            scrollTo(animation.to + distance, true)
+        shifted += distance
     }
 
     function stop() {
@@ -55,7 +58,7 @@ MouseArea {
     acceptedButtons: Qt.NoButton
     onAnimatedChanged: {
         if (animation.running)
-            moved(animated)
+            moved(animated + shifted)
     }
     onWheel: (wheel) => {
         const touchpad = wheel.phase !== Qt.NoScrollPhase || wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
