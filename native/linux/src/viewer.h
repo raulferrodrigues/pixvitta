@@ -213,6 +213,7 @@ public:
 signals:
     void collectionChanged();
     void loadingChanged();
+    // Also when the same error happens again.
     void errorChanged();
     void noticeChanged();
     // Opening something would replace a mix of `count` sources. It can be
