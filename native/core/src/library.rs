@@ -310,15 +310,21 @@ impl Library {
             // No site is asked for a page either.
             Some(source) if only_folders && is_address(source_path(source)) => collection.members.clone(),
             Some(source) => vec![self.load_again(source, options)?.into()],
-            None => self.load_members(&collection.members, options, only_folders)?,
+            None => self.load_members(&collection.members, options, only_folders, true)?,
         };
         Ok(Collection::new(members, collection.mix).select_as(collection, index))
     }
 
     /// Loads the sources of a mix again, all at the same time. One that fails
-    /// stays as it was, with its error. Fails if none that didn't has any
-    /// items.
-    fn load_members(&self, members: &[Member], options: Options, only_folders: bool) -> Result<Vec<Member>, LoadError> {
+    /// stays as it was, with its error. Fails if all of them do, or, unless
+    /// `may_be_empty`, if none that didn't has any items.
+    fn load_members(
+        &self,
+        members: &[Member],
+        options: Options,
+        only_folders: bool,
+        may_be_empty: bool,
+    ) -> Result<Vec<Member>, LoadError> {
         let load = |member: &Member| match only_folders && is_address(source_path(&member.source)) {
             true => member.clone(),
             false => match self.load_again(&member.source, options) {
@@ -335,7 +341,7 @@ impl Library {
             let threads: Vec<_> = members.iter().map(|member| scope.spawn(|| load(member))).collect();
             threads.into_iter().map(|thread| thread.join().expect("loading doesn't panic")).collect()
         });
-        if loaded.iter().any(|member: &Member| member.error.is_none() && member.source.count() > 0) {
+        if loaded.iter().any(|member: &Member| member.error.is_none() && (may_be_empty || member.source.count() > 0)) {
             return Ok(loaded);
         }
         let error = loaded.iter_mut().find_map(|member| member.error.take());
@@ -383,7 +389,7 @@ impl Library {
         let missing = |source: Recent| Member::from(Source::missing(source.location, source.title));
         let missing: Vec<_> = sources.into_iter().map(missing).collect();
         let mut members: Vec<Member> = Vec::new();
-        for member in self.load_members(&missing, self.scan_options(None), false)? {
+        for member in self.load_members(&missing, self.scan_options(None), false, false)? {
             // Two locations can turn out to be the same source.
             if !members.iter().any(|other| other.source.location == member.source.location) {
                 members.push(member);
@@ -866,6 +872,32 @@ mod tests {
     }
 
     #[test]
+    fn hiding_the_only_files_of_a_mix_leaves_it_empty() {
+        let fixture = Fixture::new("only-hidden");
+        for folder in ["one", "two"] {
+            std::fs::write(fixture.0.join(folder).join(".a.jpg"), "x").unwrap();
+        }
+        let library = fixture.library();
+        let include_hidden = |include_hidden| library.change_settings(Settings { include_hidden, ..library.settings() });
+        include_hidden(true);
+        let one = library.load(&fixture.0.join("one")).unwrap();
+        let mix = library.add(&one, 0, &fixture.0.join("two")).unwrap();
+        assert_eq!((one.count(), mix.count()), (1, 2));
+        include_hidden(false);
+        // As a folder by itself.
+        assert_eq!(library.reload(&one, 0, true).unwrap().count(), 0);
+        let empty = library.reload(&mix, 0, true).unwrap();
+        assert_eq!((empty.count(), empty.members.len()), (0, 2));
+        include_hidden(true);
+        assert_eq!(library.reload(&empty, 0, true).unwrap().count(), 2);
+        // Also when the other folder is gone, which keeps what it had.
+        std::fs::remove_dir_all(fixture.0.join("two")).unwrap();
+        include_hidden(false);
+        let mix = library.reload(&mix, 0, true).unwrap();
+        assert_eq!((mix.count(), mix.members[1].error.is_some()), (1, true));
+    }
+
+    #[test]
     fn a_mix_is_saved_as_it_is_built_and_opens_again() {
         let fixture = with_files("mix", &[("one", 2), ("two", 2)]);
         let library = fixture.library();
@@ -900,7 +932,7 @@ mod tests {
         std::fs::write(fixture.0.join("one/back.jpg"), "x").unwrap();
         let mix = library.reload(&mix, 1, false).unwrap();
         assert_eq!((names(&mix), mix.selected), (["back", "two-1", "two-2"].map(String::from).to_vec(), 2));
-        // One that goes missing keeps its items, until nothing else has any.
+        // One that goes missing keeps its items, unless they all do.
         std::fs::remove_dir_all(fixture.0.join("one")).unwrap();
         let mix = library.reload(&mix, 0, true).unwrap();
         assert_eq!((mix.count(), mix.members[0].error.is_some()), (3, true));
