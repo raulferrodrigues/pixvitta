@@ -3,7 +3,7 @@
 //! outside the file is loaded: `data:` images work, other links are ignored.
 //! Scripts and animations are ignored too, so the static state is shown.
 
-use crate::image::DecodeError;
+use crate::image::{unpremultiply, DecodeError};
 use flate2::read::GzDecoder;
 use image::{DynamicImage, RgbaImage};
 use resvg::usvg::{fontdb, roxmltree, ImageHrefResolver, Options, Tree};
@@ -115,14 +115,7 @@ fn render(data: &[u8]) -> Result<DynamicImage, DecodeError> {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or(DecodeError::Decode)?;
     resvg::render(&tree, resvg::tiny_skia::Transform::default(), &mut pixmap.as_mut());
     let mut rgba = pixmap.take();
-    for pixel in rgba.chunks_exact_mut(4) {
-        let alpha = u32::from(pixel[3]);
-        if alpha != 0 && alpha != 255 {
-            for value in &mut pixel[..3] {
-                *value = ((u32::from(*value) * 255 + alpha / 2) / alpha).min(255) as u8;
-            }
-        }
-    }
+    unpremultiply(&mut rgba);
     let rgba = RgbaImage::from_raw(width, height, rgba).ok_or(DecodeError::Decode)?;
     Ok(DynamicImage::ImageRgba8(rgba))
 }
