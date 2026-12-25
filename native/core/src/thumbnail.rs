@@ -134,8 +134,14 @@ fn write(path: &Path, thumbnail: &Thumbnail) -> std::io::Result<()> {
     data.extend(encoded.into_inner());
     // Through a temporary file, so nothing reads half of one.
     let temporary = path.with_extension(format!("{}-{}", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
-    File::create(&temporary)?.write_all(&data)?;
-    std::fs::rename(&temporary, path)
+    let written = File::create(&temporary)
+        .and_then(|mut file| file.write_all(&data))
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if written.is_err() {
+        // Its name is never used again.
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// Deletes the oldest files until the cache is well under its limit.
