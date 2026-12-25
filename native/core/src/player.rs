@@ -200,7 +200,11 @@ impl Player {
 
     /// Whether a video starts again at its end, or stops there.
     pub fn set_looping(&self, looping: bool) -> bool {
+        // mpv's default, "weak", joins the sound of one round to the next.
+        // Without a next one, it keeps mpv from reporting the end after a
+        // paused seek to it.
         self.set(c"loop-file", if looping { c"inf" } else { c"no" })
+            && self.set(c"gapless-audio", if looping { c"weak" } else { c"no" })
     }
 
     /// Where playback is now. Call it after a wake-up: it takes in what mpv
