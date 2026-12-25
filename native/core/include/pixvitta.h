@@ -158,7 +158,7 @@ int pv_library_load(const pv_library *library, const char *location, pv_collecti
 /* Loads the open collection again, with the settings now in effect. The item
  * at `index` stays selected, or the one that takes its place if it is
  * gone. A source of a mix that fails keeps the items it had, with its error,
- * unless no other has any. With `only_folders`, for when only the settings
+ * unless they all fail. With `only_folders`, for when only the settings
  * changed, a mix keeps what it has from the web, and no site is asked. */
 int pv_library_reload(const pv_library *library, const pv_collection *collection, size_t index,
                       bool only_folders, pv_collection **out);
