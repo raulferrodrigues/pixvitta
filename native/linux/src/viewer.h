@@ -88,8 +88,10 @@ class Viewer : public QObject
 public:
     // Keeps the library, the thumbnails and files from the web in these
     // folders. `webLock` is the file that lets one app at a time use the web.
+    // The first time, the library starts with what the Electron app has in
+    // `electronDirectory`.
     Viewer(const QString &configDirectory, const QString &thumbnailDirectory, const QString &webDirectory,
-           const QString &webLock);
+           const QString &webLock, const QString &electronDirectory);
     ~Viewer() override;
 
     static Viewer *instance();
@@ -166,7 +168,8 @@ public:
     Q_INVOKABLE void openOrigin() const;
     // Where the account for ExHentai is, in the browser.
     Q_INVOKABLE void openForums() const;
-    // Signing in goes on with what needed it: the error, or a failed source.
+    // Signing in goes on with what needed it, and loads the open collection
+    // again if something in it is from ExHentai.
     //
     // Takes the values of two cookies of the forums. False if they can't be.
     Q_INVOKABLE bool signIn(const QString &memberId, const QString &passHash);
@@ -250,7 +253,10 @@ private:
         // It is the open collection, changed or as it is now, so the current
         // item stays.
         bool again = false;
-        bool adds = false;
+        // It loads all of the open collection again, not only its folders.
+        bool refreshes = false;
+        // The source it adds to the open collection. Empty for anything else.
+        QByteArray adds;
         // The user didn't ask for it, so what the interface says stays.
         bool quiet = false;
     };
@@ -263,8 +269,10 @@ private:
     // Shows a collection in place of the open one, at an item.
     void show(const CollectionHandle &collection, int index);
     void add(const QByteArray &location);
+    // The same, in place of what is being loaded.
+    void startAdding(const QByteArray &location);
     void openMix(uint64_t mix, const QString &title);
-    void reload(bool onlyFolders);
+    void reload(bool onlyFolders, bool quiet = false);
     // Does it at once, or once the user agrees that it replaces a mix.
     void replacing(std::function<void()> open);
     static QString problem(const Request &request, int status);
@@ -302,6 +310,14 @@ private:
     bool m_loading = false;
     // The settings for the order of the files changed meanwhile.
     bool m_listAgain = false;
+    // Something in the open collection was opened before the user signed in,
+    // and gets nothing more until it is loaded again. That waits for what is
+    // loading.
+    bool m_outdated = false;
+    // How often the user signed in, to tell what was loading before.
+    int m_sessions = 0;
+    // Adds what needed the account, once that is done.
+    std::function<void()> m_addNext;
     QString m_error;
     bool m_signInNeeded = false;
     // Tries again what needs the account.

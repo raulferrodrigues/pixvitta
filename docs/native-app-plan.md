@@ -267,3 +267,7 @@ own OpenGL surface. There is no bridge between graphics stacks.
   app's library or settings. AppImage stays for later. Menus and dialogs on
   Linux have no blur behind them, as that needs a newer Qt than 6.4. The macOS
   app gets signed with an Apple Developer ID, once there is a certificate.
+- 2026-12-24: The native apps no longer start fresh. The first time, they take
+  over the Electron app's settings, recent sources, mixes and what its folders
+  remember, so that the update that replaces it loses as little as possible. The
+  ExHentai account stays behind, as Chromium keeps it: people sign in again.

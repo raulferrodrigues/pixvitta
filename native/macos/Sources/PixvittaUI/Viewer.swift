@@ -50,6 +50,14 @@ final class Viewer {
     @ObservationIgnored private var opening: String?
     /// The settings for the order of the files changed while something loads.
     @ObservationIgnored private var listAgain = false
+    /// Something in the open collection was opened before the user signed in,
+    /// and gets nothing more until it is loaded again. That waits for what is
+    /// loading.
+    @ObservationIgnored private var outdated = false
+    /// How often the user signed in, to tell what was loading before.
+    @ObservationIgnored private var sessions = 0
+    /// Adds what needed the account, once that is done.
+    @ObservationIgnored private var addNext: (() -> Void)?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// Tries again what needs the account.
     @ObservationIgnored private var refused: (() -> Void)?
@@ -62,9 +70,11 @@ final class Viewer {
 
     /// Keeps the library, and the thumbnails and files from the web, in these
     /// folders, which need not exist. `webLock` is the file that lets one app
-    /// at a time use the web.
-    init(configDirectory: URL, thumbnailCache: URL, webCache: URL, webLock: URL) {
-        library = Library(directory: configDirectory, webCache: webCache, webLock: webLock)
+    /// at a time use the web. The first time, the library starts with what the
+    /// Electron app has in its own folder.
+    init(configDirectory: URL, thumbnailCache: URL, webCache: URL, webLock: URL, electronDirectory: URL) {
+        library = Library(directory: configDirectory, webCache: webCache, webLock: webLock,
+                          electronDirectory: electronDirectory)
         thumbnailer = Thumbnailer(directory: thumbnailCache)
         pv_library_settings(library.handle, &settings)
         looping = settings.video_loop
@@ -97,8 +107,12 @@ final class Viewer {
         /// It is the open collection, changed or as it is now, so the current
         /// item stays.
         var again = false
+        /// It loads all of the open collection again, not only its folders.
+        var refreshes = false
         /// The user didn't ask for it, so what the interface says stays.
         var quiet = false
+        /// The source it adds to the open collection. Nil for anything else.
+        var adds: String?
         /// Called once it has been added, or was there already.
         var added: (() -> Void)?
     }
@@ -183,9 +197,15 @@ final class Viewer {
         guard let collection else { return open(location: location) }
         // One at a time, as it adds to what is open now.
         guard !loading else { return }
+        startAdding(location, to: collection, added: added)
+    }
+
+    /// The same, in place of what is being loaded.
+    private func startAdding(_ location: String, to collection: Collection, added: (() -> Void)?) {
         let index = index
         var request = request(for: location)
         request.again = true
+        request.adds = location
         request.added = added
         load(request) { library in
             var out: OpaquePointer?
@@ -215,16 +235,19 @@ final class Viewer {
     }
 
     /// Takes the values of two cookies of the E-Hentai forums. False if they
-    /// can't be. It goes on with what needed them.
+    /// can't be. It goes on with what needed them, and loads the open
+    /// collection again if something in it is from ExHentai.
     func signIn(memberID: String, passHash: String) -> Bool {
         guard pv_library_sign_in(library.handle, memberID, passHash) == PV_OK else { return false }
         signedIn = true
+        sessions += 1
+        let sources = collection?.sources ?? []
+        outdated = outdated || sources.contains { $0.location.hasPrefix("https://exhentai.org/") }
         if signInNeeded {
             error = nil
             refused?()
-        } else if collection?.sources.contains(where: \.needsSignIn) == true {
-            refresh()
         }
+        if outdated { refresh() }
         return true
     }
 
@@ -236,7 +259,7 @@ final class Viewer {
     /// Loads the open collection again, staying at the current item.
     func refresh() { reload(onlyFolders: false) }
 
-    private func reload(onlyFolders: Bool) {
+    private func reload(onlyFolders: Bool, quiet: Bool = false) {
         guard let collection else { return }
         // One request after another would go out while Command-R is held. A
         // new order of the files waits for what is loading.
@@ -246,7 +269,8 @@ final class Viewer {
         }
         let index = index
         let request = Request(name: collection.title, isFromWeb: collection.origin != nil,
-                              isMix: collection.sources.count > 1, again: true, quiet: onlyFolders)
+                              isMix: collection.sources.count > 1, again: true, refreshes: !onlyFolders,
+                              quiet: onlyFolders || quiet)
         load(request) { library in
             var out: OpaquePointer?
             return (pv_library_reload(library.handle, collection.handle, index, onlyFolders, &out), out)
@@ -297,11 +321,27 @@ final class Viewer {
     private func load(_ request: Request, _ load: @escaping @Sendable (Library) -> (Int32, OpaquePointer?)) {
         loads += 1
         opening = nil
+        if !request.again { addNext = nil }
         let id = loads
+        let session = sessions
         loading = true
         if !request.quiet { notice = nil }
         let library = library
-        let retry = { [weak self] () -> Void in self?.load(request, load) }
+        let retry = { [weak self] () -> Void in
+            guard let self else { return }
+            guard let location = request.adds, let open = self.collection else {
+                return request.again ? refresh() : self.load(request, load)
+            }
+            // What is open first, if that has to be loaded again too.
+            guard !outdated else {
+                addNext = refused
+                return
+            }
+            // To what is open by then. A new order of the files that is still
+            // loading is asked for again afterwards.
+            listAgain = listAgain || loading
+            startAdding(location, to: open, added: request.added)
+        }
         Task {
             let (collection, status) = await Task.detached(priority: .userInitiated) {
                 let (status, handle) = load(library)
@@ -309,6 +349,13 @@ final class Viewer {
             }.value
             guard id == loads else { return }
             loading = false
+            // Something else is open now, or this was done with the latest
+            // sign-in. An account the site didn't take wouldn't get the open
+            // collection either.
+            if (status == PV_OK && !request.again)
+                || (session == sessions && (request.refreshes || status == PV_ERROR_SIGN_IN_REQUIRED)) {
+                outdated = false
+            }
             if let collection, status == PV_OK {
                 // Keeps up with moves made while it ran.
                 let kept = request.again ? self.collection.flatMap { collection.index(of: self.index, in: $0) } : nil
@@ -324,6 +371,13 @@ final class Viewer {
                 refused = retry
                 error = problem(request, status)
                 signInNeeded = status == PV_ERROR_SIGN_IN_REQUIRED
+            }
+            // What the user asked for and didn't get is still said then.
+            if outdated {
+                reload(onlyFolders: false, quiet: status != PV_OK && !request.refreshes)
+            } else if let add = addNext {
+                addNext = nil
+                add()
             }
             if listAgain {
                 listAgain = false
@@ -587,9 +641,9 @@ private final class Library: @unchecked Sendable {
     /// Called when `pv_library_rate_limited` or the downloads have changed.
     @MainActor var onWakeup: (() -> Void)?
 
-    init(directory: URL, webCache: URL, webLock: URL) {
+    init(directory: URL, webCache: URL, webLock: URL, electronDirectory: URL) {
         handle = pv_library_open(directory.path(percentEncoded: false), webCache.path(percentEncoded: false),
-                                 webLock.path(percentEncoded: false))
+                                 webLock.path(percentEncoded: false), electronDirectory.path(percentEncoded: false))
         pv_library_set_wakeup_callback(handle, { @Sendable context in
             // On the core's thread. Closing the library waits for this.
             let library = Unmanaged<Library>.fromOpaque(context!).takeUnretainedValue()
