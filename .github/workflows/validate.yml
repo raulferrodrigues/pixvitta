@@ -203,9 +203,9 @@ jobs:
           docker push --quiet "$IMAGE"
 
   # Compiles the Swift code against the core's header, without linking, so it
-  # needs neither the core nor the video libraries, which take most of an hour to
-  # build here. Only the whole build (native-macos-package.yml) finds a function
-  # that is in the header but not in the core.
+  # needs neither the core nor the video libraries, which take up to 45 minutes
+  # to build here. It doesn't catch a function that is declared in the header but
+  # missing from the core; only a whole build (native-macos-package.yml) does.
   native-macos:
     name: Native macOS app compiles
     needs: native-changes
