@@ -7,8 +7,11 @@ Column {
 
     function start() {
         field.clear()
-        field.forceActiveFocus()
+        focusField()
     }
+
+    // Keeps what is typed.
+    function focusField() { field.forceActiveFocus() }
 
     spacing: 10
 

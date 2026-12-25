@@ -141,7 +141,10 @@ Item {
                 spacing: 10
 
                 Heading { text: qsTr("Open from the web") }
-                WebForm { width: parent.width }
+                WebForm {
+                    id: form
+                    width: parent.width
+                }
             }
         }
 
@@ -175,6 +178,25 @@ Item {
 
                 ListView {
                     id: list
+
+                    // For a row that has the keyboard focus, which moves to
+                    // the one that takes its place.
+                    function forget(place) {
+                        Viewer.forgetRecent(place)
+                        if (count === 0) {
+                            form.focusField()
+                            return
+                        }
+                        const next = Math.min(place, count - 1)
+                        // Makes the row, if it was out of view.
+                        positionViewAtIndex(next, ListView.Contain)
+                        const row = itemAtIndex(next)
+                        row.forceActiveFocus(Qt.TabFocusReason)
+                        // The list focuses its first row by itself, for a
+                        // reason that doesn't show.
+                        row.focusReason = Qt.TabFocusReason
+                    }
+
                     anchors.fill: parent
                     spacing: 6
                     interactive: false
@@ -235,7 +257,7 @@ Item {
         }
         Keys.onReturnPressed: click()
         Keys.onEnterPressed: click()
-        Keys.onDeletePressed: Viewer.forgetRecent(index)
+        Keys.onDeletePressed: list.forget(index)
         Keys.onPressed: (event) => event.accepted = isMix && Ui.pressMixKey(event, modelData, row)
 
         HoverHandler { cursorShape: Qt.PointingHandCursor }
