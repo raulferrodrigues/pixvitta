@@ -145,10 +145,11 @@ build* runs `pnpm validate`, the same command the release builds run. *Stage and
 E2E tests* runs both Playwright projects on Linux under `xvfb` and uploads
 `test-results/` when something fails.
 
-*Native Linux app and core tests* runs only when a pull request touches what it
+*Native Linux app and core tests* runs when a pull request touches what it
 reads (the paths are in `validate.yml`). It builds the Linux app on Ubuntu
 24.04, whose Qt 6.4 is the oldest the app accepts, and runs the core's unit tests
-and corpus check (`native/README.md`). The bundled video libraries come prebuilt
+and corpus check (`native/README.md`). A push to dev runs the job if the compiled
+Rust dependencies are missing from the cache, so future PRs can reuse them. The bundled video libraries come prebuilt
 from a package of the repository, and are only built when they change.
 
 *Native macOS app compiles* runs only when a pull request touches `native/macos`

@@ -3,9 +3,9 @@ name: Validate
 # Every PR is tested, typechecked, and built before it can reach a release.
 # The release builds run the same `pnpm validate`, but only after CI has
 # already committed the version. The native app is only built and tested for the
-# PRs that touch it.
+# PRs that touch it or to populate a missing Rust cache on dev.
 #
-# It also runs on every push to dev, without the native jobs. PRs can only
+# It also runs on every push to dev. PRs can only
 # restore caches saved on their own branch or their base branch, so this is what
 # lets the pnpm and apt caches carry over from one PR to the next.
 
@@ -31,11 +31,11 @@ jobs:
   # passed where a check is required, and one that never started as missing.
   native-changes:
     name: Look for native changes
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      linux: ${{ steps.changes.outputs.linux }}
+      linux: ${{ github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' || steps.changes.outputs.linux == 'true' }}
+      cargo-key: ${{ steps.key.outputs.key }}
       macos: ${{ steps.changes.outputs.macos }}
 
     steps:
@@ -46,8 +46,29 @@ jobs:
         with:
           fetch-depth: 2
 
+      - name: Identify Rust dependencies
+        id: key
+        run: echo "key=validate-linux-$(rustc -V)-${{ hashFiles('native/core/Cargo.toml', 'native/core/Cargo.lock') }}" >> "$GITHUB_OUTPUT"
+
+      # Only dev can seed the cache for other PRs. Skip the build on a hit.
+      - name: Check for compiled dependencies
+        if: github.event_name == 'push'
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          lookup-only: true
+          key: ${{ steps.key.outputs.key }}
+          path: &cargo-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            native/linux/build/cargo/release
+            !native/linux/build/cargo/release/**/pixvitta*
+            !native/linux/build/cargo/release/**/libpixvitta*
+            !native/linux/build/cargo/release/**/corpus-*
+
       # The paths are what each job reads.
       - name: Compare with the base branch
+        if: github.event_name == 'pull_request'
         id: changes
         run: |
           changed() { git diff --quiet HEAD^1 HEAD -- .github/workflows/validate.yml "$@" && echo false || echo true; }
@@ -127,7 +148,7 @@ jobs:
     name: Native Linux app and core tests
     needs: native-changes
     # Runs too if the job above failed, instead of passing as skipped.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.native-changes.outputs.linux != 'false' }}
+    if: ${{ !cancelled() && (needs.native-changes.result == 'failure' || needs.native-changes.outputs.linux == 'true') }}
     # Its Qt, 6.4, is the oldest the app accepts. The package is built with a
     # new one (native-linux-package.yml).
     runs-on: ubuntu-24.04
@@ -178,6 +199,14 @@ jobs:
             docker cp bundled:/bundled native/linux/build/
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # Rebuild the core itself, including the linker flags its build script
+      # writes outside Cargo's target directory.
+      - name: Cache compiled Rust dependencies
+        uses: actions/cache@v6
+        with:
+          key: ${{ needs.native-changes.outputs.cargo-key }}
+          path: *cargo-paths
 
       - name: Build the app
         run: |
