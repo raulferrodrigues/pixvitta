@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 import { addFourChanThread, type RecordedRequest } from "../../src/main/testing/fakeWeb.ts";
 import { expect, test } from "../support/fixtures.ts";
 
@@ -86,12 +87,10 @@ test("HTTP 429 stops every request, tells the user, and quits", async ({ launch,
       return { response: 0, checkboxChecked: false };
     }) as typeof dialog.showMessageBox;
   });
-  const haltMessage = new Promise<string>((resolve) => {
-    app.process().stdout?.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
-      if (text.includes("halt-dialog:")) resolve(text);
-    });
-  });
+  // A dialog line can span several chunks. Read through EOF when the app quits.
+  const stdout = app.process().stdout;
+  if (!stdout) throw new Error("Missing Electron stdout");
+  const output = text(stdout);
 
   await viewer.fillLocation(thread.pageUrl);
   // The app can quit before Playwright hears back from the key press. That
@@ -100,9 +99,9 @@ test("HTTP 429 stops every request, tells the user, and quits", async ({ launch,
     if (!String(error).includes("has been closed")) throw error;
   });
 
-  expect(await haltMessage).toContain("rate-limited");
   expect(await exited, "The app quits cleanly rather than crashing.").toBe(0);
   await submitted;
+  expect(await output).toMatch(/halt-dialog: .*rate-limited/);
   const onWire = web.requests.filter((request) => request.status === 429);
   expect(onWire.map((request) => request.url)).toEqual([thread.mediaUrls[0]]);
   const after = web.requests.slice(web.requests.indexOf(onWire[0]) + 1);
