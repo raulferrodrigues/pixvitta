@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import { autoUpdater } from "electron-updater";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -17,7 +18,7 @@ import {
   type UpdateState
 } from "../../shared/updates";
 import { appBuildInfo } from "../app/buildInfo";
-import { getUpdateChannel, getUpdatesUnavailableReason } from "./updateStatus";
+import { getUpdateChannel, getUpdatesUnavailableReason, isNativeAppUpdate } from "./updateStatus";
 
 /*
  * App updates come from GitHub Releases through electron-updater. Stable builds
@@ -28,6 +29,10 @@ import { getUpdateChannel, getUpdatesUnavailableReason } from "./updateStatus";
  * update state; the Settings modal shows it with a single button that checks,
  * downloads, then restarts to install. A downloaded update also installs when
  * the app quits.
+ *
+ * The native app replaces this one through the same update, which its update
+ * file says. That changes how it installs and restarts: see
+ * prepareForNativeApp and installUpdate.
  *
  * Each check fetches the releases feed and one metadata file from GitHub, so
  * background checks stay hours apart.
@@ -103,6 +108,15 @@ function initializeUpdater(): void {
   });
 }
 
+// The native app needs libraries this one doesn't. electron-updater's own way,
+// dpkg and then apt-get for what is missing, asks for the password twice and
+// leaves a broken package if the second is cancelled. apt does both at once, or
+// changes nothing. This is electron-updater's setting for it, and it also counts
+// for an update that installs when the app quits.
+function prepareForNativeApp(): void {
+  process.env.ELECTRON_BUILDER_LINUX_PACKAGE_MANAGER = "apt";
+}
+
 // Only a check the user asked for shows "checking" and its errors. A background
 // check changes the state only when it finds an update, so being offline does
 // not leave an error in Settings. A user check that joins a running background
@@ -118,7 +132,11 @@ function runCheck(requestedByUser: boolean): Promise<void> {
   activeCheck = (async () => {
     try {
       const result = await autoUpdater.checkForUpdates();
-      if (result?.isUpdateAvailable) setState(onUpdateAvailable(state, result.updateInfo.version));
+      if (result?.isUpdateAvailable) {
+        const isNativeApp = isNativeAppUpdate(result.updateInfo);
+        if (isNativeApp) prepareForNativeApp();
+        setState(onUpdateAvailable(state, result.updateInfo.version, isNativeApp));
+      }
       else if (state.status === "checking") setState(onNoUpdate(state));
     } catch (error: unknown) {
       console.error(`${appBuildInfo.name} update check failed`, error);
@@ -153,13 +171,28 @@ async function downloadUpdate(): Promise<UpdateState> {
 function installUpdate(): void {
   if (resolveUpdateAction(state) !== "install") return;
   isInstalling = true;
+  // A relaunch needs this app's own files, and the native app's package has
+  // removed them by then.
+  autoUpdater.autoRunAppAfterInstall = !state.isNativeApp;
   try {
+    // Returns once the installer has finished; a failure has cleared isInstalling.
     autoUpdater.quitAndInstall();
+    if (state.isNativeApp && isInstalling) startNativeAppOnQuit();
   } catch (error: unknown) {
     isInstalling = false;
     console.error(`${appBuildInfo.name} update install failed`, error);
     setState(onInstallFailure(state, errorMessage(error)));
   }
+}
+
+// Starts after this app has saved everything, as the native app takes over its
+// settings and recent sources the first time it runs. Both packages put the
+// command on the PATH under the same name.
+function startNativeAppOnQuit(): void {
+  const command = appBuildInfo.flavor === "nightly" ? "/usr/bin/pixvitta-nightly" : "/usr/bin/pixvitta";
+  app.once("quit", () => {
+    spawn(command, { detached: true, stdio: "ignore" }).unref();
+  });
 }
 
 export function startAutomaticUpdates(): void {

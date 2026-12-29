@@ -1,8 +1,9 @@
 import { useGT } from "gt-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resolveUpdateAction, type UpdateState } from "../../../shared/updates";
 import { useViewerStore } from "../../state/ViewerStoreProvider";
 import { classNames } from "../../ui/classNames";
+import { NativeAppDialog } from "./NativeAppDialog";
 
 type Translate = ReturnType<typeof useGT>;
 
@@ -16,6 +17,7 @@ export function UpdateRow() {
   const checkForUpdates = useViewerStore((state) => state.checkForUpdates);
   const downloadUpdate = useViewerStore((state) => state.downloadUpdate);
   const installUpdate = useViewerStore((state) => state.installUpdate);
+  const [isExplainingNativeApp, setExplainingNativeApp] = useState(false);
   const hasState = updateState !== null;
 
   // "Check for Updates..." in the app menu opens Settings at this row. Child
@@ -32,7 +34,10 @@ export function UpdateRow() {
   const action = resolveUpdateAction(updateState);
   const onClick = () => {
     if (action === "check") void checkForUpdates();
-    if (action === "download") void downloadUpdate();
+    if (action === "download") {
+      if (updateState.isNativeApp) setExplainingNativeApp(true);
+      else void downloadUpdate();
+    }
     if (action === "install") void installUpdate();
   };
 
@@ -90,6 +95,14 @@ export function UpdateRow() {
       >
         {buttonLabel(gt, updateState)}
       </button>
+      <NativeAppDialog
+        isOpen={isExplainingNativeApp}
+        version={updateState.availableVersion ?? ""}
+        onAnswer={(accepted) => {
+          setExplainingNativeApp(false);
+          if (accepted) void downloadUpdate();
+        }}
+      />
     </div>
   );
 }
@@ -121,6 +134,7 @@ function describe(gt: Translate, state: UpdateState): string {
     case "up-to-date":
       return gt("You're up to date.");
     case "available":
+      if (state.isNativeApp) return gt("Pixvitta {version} is here: rebuilt as a native app, and much faster.", { version: available });
       return gt("Version {version} is available.", { version: available });
     case "downloading":
       return gt("Downloading version {version} ({percent}%)", {

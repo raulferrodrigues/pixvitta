@@ -121,8 +121,12 @@ Those two, and the workflows that call them, have to pass `APT_SIGNING_KEY` on.
 
 Installed Electron apps look for `latest-linux.yml` or `nightly-linux.yml` in a
 release and only find the native app through it. Those releases need one that
-lists the new `.deb`. There is no native AppImage, so decide first what the
-people who use the Electron one should get.
+lists the new `.deb` and says `nativeApp: true` at its top level. That line is
+how the Electron app knows what it found: it explains the move before it
+downloads anything, `apt` installs the package with the libraries it needs, and
+the native app starts afterwards. Versions from before the Electron app knew
+that line ignore it. There is no native AppImage, and the Electron one can't
+update to the native app.
 
 ## The native macOS package
 

@@ -21,6 +21,15 @@ export function getUpdateChannel(flavor: BuildFlavor): UpdateChannel {
   return flavor === "nightly" ? "nightly" : "latest";
 }
 
+/**
+ * Whether a release's update file is for the native app, which replaces this
+ * one. Those files say `nativeApp: true`, and electron-updater passes on the
+ * fields it doesn't know.
+ */
+export function isNativeAppUpdate(updateInfo: object): boolean {
+  return "nativeApp" in updateInfo && updateInfo.nativeApp === true;
+}
+
 /** Why this build cannot update itself, or null when it can. */
 export function getUpdatesUnavailableReason(support: UpdateSupport): UpdateUnavailableReason | null {
   if (!support.isPackaged) return "unpackaged";

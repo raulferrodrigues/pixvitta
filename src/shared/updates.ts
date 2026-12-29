@@ -27,6 +27,8 @@ export type UpdateState = {
   currentVersion: string;
   channel: UpdateChannel;
   availableVersion: string | null;
+  /** The available version is the native app, which replaces this one. */
+  isNativeApp: boolean;
   downloadedVersion: string | null;
   /** 0 to 100 while downloading, otherwise null. */
   downloadPercent: number | null;
@@ -50,6 +52,7 @@ export function createUpdateState(
     channel,
     unavailableReason,
     availableVersion: null,
+    isNativeApp: false,
     downloadedVersion: null,
     downloadPercent: null,
     message: null,
@@ -61,8 +64,8 @@ export function onCheckStart(state: UpdateState): UpdateState {
   return { ...state, status: "checking", message: null, errorContext: null };
 }
 
-export function onUpdateAvailable(state: UpdateState, version: string): UpdateState {
-  return { ...state, status: "available", availableVersion: version, message: null, errorContext: null };
+export function onUpdateAvailable(state: UpdateState, version: string, isNativeApp = false): UpdateState {
+  return { ...state, status: "available", availableVersion: version, isNativeApp, message: null, errorContext: null };
 }
 
 export function onNoUpdate(state: UpdateState): UpdateState {
