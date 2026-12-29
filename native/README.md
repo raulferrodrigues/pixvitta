@@ -191,6 +191,14 @@ the lock is `~/Library/Application Support/Pixvitta Native Web.lock`.
 The first start takes over the Electron app's library as on Linux, from
 `~/Library/Application Support/Pixvitta Dev`, or `Pixvitta` for a stable build.
 
+To time opening a folder and holding Next, in the real app on a hidden display
+(it needs `Xvfb` and `xdotool`), build the app with `-DPIXVITTA_BENCH=ON`, which
+no build that ships has, then:
+
+```sh
+native/bench/scrub.py native/linux/build/pixvitta <folder>
+```
+
 The core's tests need the settings in `core/.cargo/config.toml`, which cargo
 only reads there:
 

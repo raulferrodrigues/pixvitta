@@ -1,5 +1,6 @@
 #include "viewer.h"
 
+#include "bench.h"
 #include "keyring.h"
 
 #include <QClipboard>
@@ -189,6 +190,7 @@ void Viewer::setIndex(int index)
     if (index < 0 || index >= count() || index == m_index)
         return;
     m_index = index;
+    Bench::mark("current", "main", index);
     pv_collection_select(m_collection.get(), size_t(index));
     emit currentChanged();
 }

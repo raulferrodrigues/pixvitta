@@ -2,8 +2,10 @@
 
 #include "fetch.h"
 
+#include <QElapsedTimer>
 #include <QQuickFramebufferObject>
 #include <QSizeF>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 // A QML item that shows the core's video player. libmpv draws each frame
@@ -93,6 +95,11 @@ private:
     std::unique_ptr<Fetch> m_fetch;
     // A source set since the last load, waiting for the render context.
     bool m_loadPending = false;
+    // Holds back the load while the sources change quickly.
+    QTimer m_loadDelay;
+    QElapsedTimer m_sinceSource;
+    // Whether the core has a file, or is loading one.
+    bool m_loaded = false;
     bool m_autoplay = false;
     bool m_looping = true;
     bool m_paused = true;
