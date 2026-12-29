@@ -198,6 +198,14 @@ only reads there:
 cd native/core && cargo test --release
 ```
 
+To time opening a folder and holding Next, in the real app on a hidden display
+(it needs `Xvfb` and `xdotool`), build the app with `-DPIXVITTA_BENCH=ON`, which
+no build that ships has, then:
+
+```sh
+native/bench/scrub.py native/linux/build/pixvitta <folder>
+```
+
 ## The web
 
 Never try the apps against the real sites: they limit requests. This answers

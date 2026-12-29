@@ -15,6 +15,13 @@ void *getProcAddress(void *, const char *name)
     return context ? reinterpret_cast<void *>(context->getProcAddress(name)) : nullptr;
 }
 
+// A source that comes this soon after the last one is one of many being
+// passed, as when Next is held down.
+constexpr int passingMilliseconds = 150;
+// How long such a source has to stay before it is loaded: longer than the
+// time between the repeats of a held key.
+constexpr int settleMilliseconds = 80;
+
 // Lives on the render thread. Its core renderer keeps libmpv alive until Qt
 // deletes it there, with the OpenGL context current, even if the item has
 // already gone.
@@ -96,6 +103,10 @@ VideoItem::VideoItem(QQuickItem *parent)
                                       Qt::QueuedConnection);
         },
         this);
+    m_loadDelay.setSingleShot(true);
+    m_loadDelay.setInterval(settleMilliseconds);
+    // Drawing it again loads it.
+    connect(&m_loadDelay, &QTimer::timeout, this, [this] { update(); });
     // After a refresh the file may be there, under the same id.
     connect(Viewer::instance(), &Viewer::collectionChanged, this, [this] {
         if (m_failed)
@@ -160,6 +171,12 @@ void VideoItem::setSource(const QString &source)
     if (source == m_source)
         return;
     m_source = source;
+    // Loading every video passed would hold up the GUI thread.
+    if (m_sinceSource.isValid() && m_sinceSource.elapsed() < passingMilliseconds)
+        m_loadDelay.start();
+    else
+        m_loadDelay.stop();
+    m_sinceSource.start();
     loadSource();
     emit sourceChanged();
 }
@@ -170,8 +187,9 @@ void VideoItem::loadSource()
     // loaded on the next draw instead (loadPendingSource), once the render
     // context exists; libmpv started without one shows no picture. The one
     // before it must not be heard until then.
-    if (m_player)
+    if (m_player && m_loaded)
         pv_player_stop(m_player);
+    m_loaded = false;
     m_loadPending = false;
     m_fetch.reset();
     updatePlayback();
@@ -191,11 +209,14 @@ void VideoItem::loadSource()
 
 void VideoItem::loadPendingSource(bool reload)
 {
-    if (!m_player || !m_fetch || !(m_loadPending || reload) || m_fetch->pending())
+    if (!m_player || !m_fetch || !(m_loadPending || reload) || m_fetch->pending()
+        || m_loadDelay.isActive())
         return;
     m_loadPending = false;
-    if (m_fetch->ready())
+    if (m_fetch->ready()) {
         pv_player_load(m_player, m_fetch->path(), m_paused);
+        m_loaded = true;
+    }
     updatePlayback();
 }
 

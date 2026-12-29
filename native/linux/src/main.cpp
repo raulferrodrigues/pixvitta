@@ -1,3 +1,4 @@
+#include "bench.h"
 #include "buildinfo.h"
 #include "runningapp.h"
 #include "updates.h"
@@ -65,6 +66,7 @@ int run(int argc, char *argv[])
     Viewer viewer(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation),
                   QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/thumbnails"), web,
                   webLock, electron);
+    Bench::mark("open");
     viewer.open(locations);
 
     QQmlApplicationEngine engine;
@@ -74,6 +76,10 @@ int run(int argc, char *argv[])
         return 1;
 
     const auto window = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
+#ifdef PIXVITTA_BENCH
+    QObject::connect(qobject_cast<QQuickWindow *>(window), &QQuickWindow::frameSwapped, window,
+                     [] { Bench::mark("frame"); }, Qt::DirectConnection);
+#endif
     QObject::connect(&running, &RunningApp::asked, window, [&](const QList<QByteArray> &asked, const Launch &by) {
         viewer.open(asked);
         bringToFront(window, by);

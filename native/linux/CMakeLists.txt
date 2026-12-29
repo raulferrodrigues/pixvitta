@@ -210,6 +210,7 @@ qt_add_qml_module(pixvitta
     RESOURCES
         ${PIXVITTA_ICON}
     SOURCES
+        src/bench.h
         src/build.h
         src/corehandles.h
         src/desktopplayback.h src/desktopplayback.cpp
@@ -245,5 +246,14 @@ target_link_libraries(pixvitta PRIVATE
     PkgConfig::XCB
     pixvitta_core
 )
+
+# Timing points for native/bench. Never on in a build that ships.
+option(PIXVITTA_BENCH "Write timings to $PIXVITTA_BENCH_LOG." OFF)
+if(PIXVITTA_BENCH)
+    if(NOT PIXVITTA_FLAVOR STREQUAL "dev")
+        message(FATAL_ERROR "PIXVITTA_BENCH is only for development builds.")
+    endif()
+    target_compile_definitions(pixvitta PRIVATE PIXVITTA_BENCH)
+endif()
 
 include(package/package.cmake)

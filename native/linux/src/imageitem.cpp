@@ -1,5 +1,6 @@
 #include "imageitem.h"
 
+#include "bench.h"
 #include "fetch.h"
 #include "viewer.h"
 
@@ -129,6 +130,9 @@ struct ImageItem::Reader
 
     // For the log.
     QByteArray name;
+    // For the benchmark: which file, for what.
+    int index = -1;
+    const char *role = "";
     // What to read, each unless it isn't wanted. The `read` ones are only used
     // on the GUI thread, and say that a job has taken it on.
     std::unique_ptr<Fetch> thumbnail, media;
@@ -324,6 +328,9 @@ ImageItem::ReaderHandle ImageItem::startReader(const QString &id, bool preload)
     }
     const auto reader = std::make_shared<Reader>();
     reader->name = itemName(collection, index).toUtf8();
+    reader->index = index;
+    reader->role = m_cover ? "tile" : preload ? "ahead" : "main";
+    Bench::mark("want", reader->role, index);
     reader->video = m_video && !preload;
     reader->thumbnailOnly = m_thumbnailOnly && !preload;
     reader->preload = preload;
@@ -381,8 +388,11 @@ void ImageItem::decodeNext(const ReaderHandle &reader, int priority, bool readTh
     (reader->thumbnailOnly ? thumbnailMakers() : decoders())->start(
         [this, reader, readThumbnail, thumbnailer = Viewer::instance()->thumbnailer()] {
             // `this` may be gone by now: use it only inside tell().
-            if (!reader->wanted())
+            if (!reader->wanted()) {
+                Bench::mark("skip", reader->role, reader->index);
                 return;
+            }
+            const Bench::Work work(reader->role, reader->index, [&] { return reader->wanted(); });
             const auto fail = [&](int status) {
                 qWarning("Could not open %s: %s", reader->name.constData(), pv_error_string(status));
                 reader->tell([this, reader] { readFailed(reader); });
@@ -429,6 +439,7 @@ void ImageItem::thumbnailRead(const ReaderHandle &reader, const QImage &thumbnai
 {
     if (reader != m_reader || m_status != Loading)
         return;
+    Bench::mark("thumbnail", m_cover ? "tile" : "main", reader->index);
     show(thumbnail, contentSize);
     if (reader->thumbnailOnly)
         setStatus(Ready);
@@ -469,6 +480,7 @@ void ImageItem::readFailed(const ReaderHandle &reader)
     // An animation that breaks off stays at its last good frame.
     if (m_status == Ready)
         return;
+    Bench::mark("failed", m_cover ? "tile" : "main", reader->index);
     show(QImage(), QSizeF());
     setStatus(Failed);
 }
@@ -499,6 +511,7 @@ void ImageItem::showPending()
     if (!m_due || m_pending.isNull())
         return;
     const QImage frame = std::exchange(m_pending, QImage());
+    Bench::mark("full", m_cover ? "tile" : "main", m_reader->index);
     show(frame, frame.size());
     setStatus(Ready);
     m_due = false;
@@ -533,6 +546,8 @@ QSGNode *ImageItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         delete oldNode;
         return nullptr;
     }
+    if (m_pictureChanged && m_reader)
+        Bench::mark("paint", m_cover ? "tile" : "main", m_reader->index);
     if (m_cover)
         return updateCoverNode(oldNode);
     auto *node = static_cast<QSGImageNode *>(oldNode);
