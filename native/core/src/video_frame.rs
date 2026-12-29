@@ -8,6 +8,7 @@ use image::{DynamicImage, RgbaImage};
 use std::ffi::{c_int, c_void, CStr};
 use std::path::Path;
 use std::ptr;
+use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 const OPTIONS: &[(&CStr, &CStr)] = &[
@@ -40,7 +41,11 @@ pub fn decode(path: &Path) -> Result<Decoded, DecodeError> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| DecodeError::Io)?;
     unsafe {
+        // Outlives what calls `wake` with it.
+        let waiting = std::thread::current();
+        let waiting_ptr = (&raw const waiting).cast_mut().cast();
         let core = Core::new(OPTIONS).ok_or(DecodeError::Decode)?;
+        mpv::mpv_set_wakeup_callback(core.0, Some(wake), waiting_ptr);
         let mut params = [
             param(mpv::PARAM_API_TYPE, mpv::RENDER_API_TYPE_SW.as_ptr() as *mut c_void),
             param(mpv::PARAM_INVALID, ptr::null_mut()),
@@ -50,11 +55,12 @@ pub fn decode(path: &Path) -> Result<Decoded, DecodeError> {
             return Err(DecodeError::Decode);
         }
         let context = Context(context);
+        mpv::mpv_render_context_set_update_callback(context.0, Some(wake), waiting_ptr);
         let mut load = [c"loadfile".as_ptr(), path.as_ptr(), ptr::null()];
         if mpv::mpv_command(core.0, load.as_mut_ptr()) < 0 {
             return Err(DecodeError::Decode);
         }
-        wait_for_frame(&core)?;
+        wait_for_frame(&core, &context)?;
 
         let number = |name: &CStr| {
             let mut value = 0i64;
@@ -95,15 +101,31 @@ pub fn decode(path: &Path) -> Result<Decoded, DecodeError> {
     }
 }
 
-/// Until mpv, which is paused, has the first frame to show.
-unsafe fn wait_for_frame(core: &Core) -> Result<(), DecodeError> {
+/// For mpv to call from its own threads.
+unsafe extern "C" fn wake(waiting: *mut c_void) {
+    (*waiting.cast::<Thread>()).unpark();
+}
+
+/// Until mpv, which is paused, has the first frame to show. Its core stands
+/// still, and answers nothing, until the frame is taken or 200 ms are over.
+/// So it is taken at once, without drawing it, and can be drawn afterwards.
+unsafe fn wait_for_frame(core: &Core, context: &Context) -> Result<(), DecodeError> {
     let deadline = Instant::now() + TIMEOUT;
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match (*mpv::mpv_wait_event(core.0, left.as_secs_f64())).event_id {
+        if mpv::mpv_render_context_update(context.0) & mpv::RENDER_UPDATE_FRAME != 0 {
+            let (mut skip, mut block): (c_int, c_int) = (1, 0);
+            let mut params = [
+                param(mpv::PARAM_SKIP_RENDERING, (&raw mut skip).cast()),
+                param(mpv::PARAM_BLOCK_FOR_TARGET_TIME, (&raw mut block).cast()),
+                param(mpv::PARAM_INVALID, ptr::null_mut()),
+            ];
+            mpv::mpv_render_context_render(context.0, params.as_mut_ptr());
+        }
+        match (*mpv::mpv_wait_event(core.0, 0.0)).event_id {
             mpv::EVENT_PLAYBACK_RESTART => return Ok(()),
             mpv::EVENT_END_FILE => return Err(DecodeError::Unsupported),
             mpv::EVENT_NONE if Instant::now() >= deadline => return Err(DecodeError::Decode),
+            mpv::EVENT_NONE => std::thread::park_timeout(deadline.saturating_duration_since(Instant::now())),
             _ => {}
         }
     }

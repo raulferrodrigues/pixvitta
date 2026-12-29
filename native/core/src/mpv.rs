@@ -108,6 +108,13 @@ pub struct EventEndFile {
 
 pub const END_FILE_REASON_ERROR: c_int = 4;
 
+/// An int. Unless it is 0, drawing waits for the time the frame is due.
+pub const PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+/// An int. If it is 1, the new frame is taken but not drawn.
+pub const PARAM_SKIP_RENDERING: c_int = 13;
+/// Set by `mpv_render_context_update` when there is a new frame to draw.
+pub const RENDER_UPDATE_FRAME: u64 = 1;
+
 pub const EVENT_NONE: c_int = 0;
 /// A file is about to be opened. Looping doesn't send it again.
 pub const EVENT_START_FILE: c_int = 6;
