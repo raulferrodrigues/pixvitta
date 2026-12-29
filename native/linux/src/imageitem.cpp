@@ -41,7 +41,7 @@ QThreadPool *thumbnailMakers()
 {
     static QThreadPool *pool = [] {
         auto *makers = new QThreadPool(qApp);
-        makers->setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 2, 4));
+        makers->setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 2, 8));
         return makers;
     }();
     return pool;

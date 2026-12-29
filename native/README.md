@@ -198,6 +198,13 @@ only reads there:
 cd native/core && cargo test --release
 ```
 
+To time making thumbnails, with nothing cached and then from the cache, by
+format:
+
+```sh
+cargo run --release --manifest-path native/core/Cargo.toml --example thumbnails -- <folder>
+```
+
 ## The web
 
 Never try the apps against the real sites: they limit requests. This answers
